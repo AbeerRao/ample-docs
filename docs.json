@@ -38,7 +38,7 @@
   "logo": {
     "light": "/images/logo_mark_dark.png",
     "dark": "/images/logo_mark_light.png",
-    "href": "/docs"
+    "href": "/"
   },
   "navbar": {
     "links": [
