@@ -1,0 +1,38 @@
+---
+title: "Service HTTP API"
+description: "Exact HTTP endpoints, MUST-93 Bearer authentication, and operational routes exposed by ample-receipts-service 0.2.1."
+---
+
+`ample-receipts-service` exposes five versioned specification endpoints plus three operational endpoints. Any unknown route returns `HTTP 404` only **after** Bearer authentication (`MUST-93`), so unauthenticated requests receive `HTTP 401` without leaking route structure.
+
+## Specification endpoints (`/v1/*`)
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `POST` | `/v1/statements` | Bearer token | Append a client-signed call statement (`ample-call-statement-v1`, `v1` or `v2`) to the tenant ledger and return a signed acknowledgement (`chain_hash`, `seq`, ledger signature). |
+| `POST` | `/v1/client-keys/introductions` | Bearer token | Introduce a new Ed25519 client public key with a possession proof (`ample-call-key-notice-v1`). |
+| `POST` | `/v1/client-keys/rotations` | Bearer token | Rotate from a current client key to a successor key on the ledger. |
+| `GET` | `/v1/receipts/{receipt_id}` | Bearer token | Fetch one signed canonical receipt (`UUID4`) by its receipt ID. |
+| `GET` | `/v1/keys` | Bearer token | Return the tenant's ledger public keys (`ample.ledger-public-keys.v1`). Note: auditors pin ledger keys out of band rather than trusting `/v1/keys` alone. |
+
+### Response encoding
+
+All JSON responses are serialized using fenced RFC 8785 JSON Canonicalization Scheme (JCS) (`application/json`).
+
+```bash
+curl -fsS \
+  -H "Authorization: Bearer $AMPLE_API_TOKEN" \
+  https://ample.example.com/receipts/t/my-tenant/v1/keys
+```
+
+## Operational endpoints
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/healthz` | None | Liveness probe (`{"status": "ok"}`). |
+| `GET` | `/readyz` | None | Readiness probe verifying database connectivity and ledger state. |
+| `GET` | `/metrics` | Bearer token (`MUST-93`) | Stdlib Prometheus `0.0.4` metrics (`Cache-Control: no-store`). Controlled by `AMPLE_RECEIPTS_METRICS_ENABLED` (`"1"` or `"0"`). |
+
+<Note>
+  For Kubernetes deployments, mount Bearer tokens via Kubernetes Secrets or External Secrets Operator (`OpenBao` / `Vault`) and configure `ServiceMonitor` with `authorization.type: Bearer`. See [Observability and metrics](/deployment/observability).
+</Note>

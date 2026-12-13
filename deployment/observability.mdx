@@ -1,0 +1,46 @@
+---
+title: "Observability and metrics"
+description: "Scrape stdlib Prometheus /metrics from ample-receipts-service and receipts-proxy, and import the Grafana dashboard and alert rules."
+---
+
+Both `ample-receipts-service` (`0.2.1+`) and `receipts-proxy` expose Prometheus text-exposition format (`text/plain; version=0.0.4`) using Python's standard library with zero added runtime dependencies.
+
+## Privacy and cardinality guarantees
+
+Metric labels are strictly bounded to low-cardinality operational enums (`route`, `method`, `status_class`, `terminal`, `stream`, `state`, `kind`). Prompts, answers, reasoning text, API tokens, salts, statement IDs, and client IPs never appear in `/metrics`.
+
+## Service `/metrics` authentication
+
+`ample-receipts-service` enforces MUST-93 Bearer authentication on `GET /metrics` (`HTTP 401` unauthenticated, `HTTP 200` with `Cache-Control: no-store` when authenticated).
+
+Control exposure via `AMPLE_RECEIPTS_METRICS_ENABLED` (`"1"` or `"0"`):
+
+```yaml
+# Helm values.yaml
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    authorization:
+      type: Bearer
+      credentials:
+        name: ample-metrics-bearer
+        key: token
+```
+
+## Proxy `/metrics`
+
+`receipts-proxy` exposes `GET /metrics` alongside `/healthz` and `/readyz`:
+- `ample_proxy_requests_total{terminal,stream,status_class}`
+- `ample_proxy_upstream_latency_seconds` (histogram)
+- `ample_proxy_spool_records{state}` (`PENDING`, `ACKED`, `FAILED`)
+- `ample_proxy_seal_errors_total`
+- `ample_proxy_cached_tokens_total`
+- `ample_proxy_vault_writes_total{kind}`
+- `ample_proxy_key_introduced`
+
+## Grafana dashboard and Prometheus alerts
+
+Import directly from `deploy/observability/`:
+- `grafana-ample-receipts.json` — Service request rates, latency quantiles, ledger head sequence, proxy spool depth, seal errors, and cached tokens.
+- `prometheus-alerts.yaml` — Ready-to-apply alert rules (`AmpleProxySealErrors`, `AmpleProxySpoolBacklog`, `AmpleServiceDown`, `AmpleProxyKeyNotIntroduced`, `AmpleServiceHigh5xxRate`, `AmpleProxyHigh5xxRate`, `AmpleServiceLedgerNotReady`, `AmpleServiceAppendErrors`, `AmpleProxySpoolFailedRecords`).

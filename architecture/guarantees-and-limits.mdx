@@ -1,0 +1,27 @@
+---
+title: "Guarantees and limits"
+description: "What each verification level (C1 through C4 and NONE) proves and what no call receipt proves."
+---
+
+Ample never prints a bare pass. The verifier assigns every call receipt a specific level from `NONE` to `C4` based on which independent trust anchors the reviewer supplies. Each level requires every level below it.
+
+## Receipt levels
+
+| Level | Name | What it shows | What it does not show |
+|---|---|---|---|
+| **C1** | Signed | The holder of the customer's client key signed this statement while that key was current on the ledger. Each committed part can be checked on later reveal. | Does not prove the upstream sent those bytes, that the call occurred, or when it happened. |
+| **C2** | Chained | The receipts service received those exact statement bytes, verified the client key, computed the sequence verdict, and chained + signed the link under the ledger key. | Time and order remain the operator's word unless backed by a held ack kept outside the operator's control or an external anchor. When the customer operates the service, C2 is also the customer's own word. |
+| **C3** | Time-stamped | A pinned RFC 3161 Time-Stamp Authority (such as DigiCert) signed a checkpoint covering the link, bounding from above when the record existed. | Upper bound only — does not show when the record was created. A timestamp alone does not detect a rewritten ledger that was stamped again. |
+| **C4** | Write-once anchored | A checkpoint covering the link appears in a bucket listing that the **auditor** read directly from independent write-once storage (S3 / MinIO Object Lock owned by a third party or auditor). | Does not protect against the operator and bucket owner colluding, or against an operator who owns the bucket (labelled operator-owned / customer-owned storage). |
+| **NONE** | Unverified | Reached no level; the verifier prints the exact finding explaining why (for example missing `--client-keys` or a signature mismatch). | No verification claim holds. |
+
+## What no call receipt shows
+
+Every limit below applies regardless of level (`C1`–`C4`):
+
+1. **Upstream honesty:** A call receipt records what the customer's client or proxy observed. It does not prove an external API provider actually ran a given model.
+2. **Unwrapped traffic:** Any client that bypasses the SDK or proxy is invisible. Sequence gaps appear inside one instance only once a later statement arrives; a lost tail on an ephemeral disk leaves no gap.
+3. **Which weights ran:** A call receipt (`v1` or `v2`) makes **no weights claim**. Proving which model served a call on self-hosted inference requires the separate [Model proof](/verification/model-proof) layer joined via `call_join`.
+4. **Truth or use:** A receipt proves what bytes were committed, not that the model's answer was factually true or acted upon.
+5. **Metadata visible to the operator:** The receipts service sees statement headers (tenant, instance, sequence, claimed times, terminal state, wire kind, part states, labels) and sender IP addresses, never prompt or response plaintext.
+6. **Out-of-band keys:** No key list inside a bundle or fetched from the receipts service is a trust anchor. Reviewers pin client keys, ledger keys, and TSA certificates out of band.

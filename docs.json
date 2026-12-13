@@ -1,0 +1,137 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "Ample",
+  "description": "Tamper-evident cryptographic receipts for LLM calls, agent tool runs, and self-hosted model weights.",
+  "appearance": {
+    "default": "light"
+  },
+  "styling": {
+    "eyebrows": "section",
+    "codeblocks": "dark"
+  },
+  "contextual": {
+    "options": ["copy", "view", "mcp"]
+  },
+  "colors": {
+    "primary": "#337896",
+    "light": "#65C0E8",
+    "dark": "#22455B"
+  },
+  "background": {
+    "color": {
+      "light": "#FFFFFF",
+      "dark": "#06060A"
+    }
+  },
+  "fonts": {
+    "heading": {
+      "family": "Petrona",
+      "weight": 300
+    },
+    "body": {
+      "family": "Host Grotesk",
+      "weight": 400
+    }
+  },
+  "favicon": "/images/logo_icon_square_black.png",
+  "logo": {
+    "light": "/images/logo_mark_dark.png",
+    "dark": "/images/logo_mark_light.png",
+    "href": "/docs"
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "Public releases",
+        "href": "https://releases.ample.isrm.ai"
+      },
+      {
+        "label": "PyPI",
+        "href": "https://pypi.org/project/ample-receipts-verifier/"
+      }
+    ],
+    "primary": {
+      "type": "button",
+      "label": "Quickstart",
+      "href": "/quickstart"
+    }
+  },
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "00 Overview",
+            "pages": [
+              "index",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "01 Guarantees and privacy",
+            "pages": [
+              "architecture/guarantees-and-limits",
+              "architecture/zero-plaintext"
+            ]
+          },
+          {
+            "group": "02 Capture",
+            "pages": [
+              "sdk/python-client",
+              "sdk/proxy-sidecar"
+            ]
+          },
+          {
+            "group": "03 Verify",
+            "pages": [
+              "verification/offline-verifier",
+              "verification/model-proof"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Self-hosting",
+        "groups": [
+          {
+            "group": "04 Deployment",
+            "pages": [
+              "deployment/kubernetes-helm",
+              "deployment/observability"
+            ]
+          },
+          {
+            "group": "05 Security and keys",
+            "pages": [
+              "deployment/security-and-keys"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API and CLI",
+        "groups": [
+          {
+            "group": "06 Service HTTP API",
+            "pages": [
+              "api/service-endpoints"
+            ]
+          },
+          {
+            "group": "07 Releases and verification",
+            "pages": [
+              "releases/public-verification"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "footer": {
+    "socials": {
+      "website": "https://ample.isrm.ai"
+    }
+  }
+}

@@ -1,0 +1,34 @@
+---
+title: "Public release verification"
+description: "Verify signed Ample releases offline against the pinned ISRM Labs AB release signing key."
+---
+
+Every signed release archive from ISRM Labs AB can be checked offline using the public key and verification script hosted at [`https://releases.ample.isrm.ai`](https://releases.ample.isrm.ai).
+
+## Pinned release signing key
+
+- **Key comment:** `ample-release-2026`
+- **Fingerprint:** `SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`
+- **Public key SHA-256:** `948e8ec764eaa263c94a6ef2a064842b734f666b0554f9a351eb56af348f6543`
+- **Check script SHA-256:** `2035947b71b507f61b7355a0cfef6ab35d69a6d44548206431b8d3e2ccc68f0f`
+
+Compare the fingerprint above against your written agreement with ISRM Labs AB before trusting any downloaded archive.
+
+## Verify a release archive
+
+```bash
+curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
+curl -fsSLO https://releases.ample.isrm.ai/check-release.sh
+
+# Confirm the key fingerprint
+awk '{print $3, $4, $5}' release-signing-key.pub | ssh-keygen -l -f -
+
+# Unpack and verify signature + every file checksum (must end with "OK")
+tar -xzf ample-receipts-verifier-0.5.1.tar.gz
+sh check-release.sh ample-receipts-verifier-0.5.1 release-signing-key.pub SHA256SUMS.sig
+```
+
+## Public vs. licensed distributions
+
+- **Public (Apache-2.0):** `ample-receipts-client` (PyPI) and `ample-receipts-verifier` (PyPI and `https://releases.ample.isrm.ai`).
+- **Proprietary (`LicenseRef-Ample-Proprietary`):** `ample-receipts-service` and `ample_model_proof_host` are distributed privately under written agreement and verified offline against the same `release-signing-key.pub` and `check-release.sh` above.

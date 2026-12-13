@@ -1,0 +1,30 @@
+---
+title: "Zero-plaintext commitments"
+description: "How salted SHA-256 commitments, selective reveal, and private reasoning vaults keep prompts and answers off the ledger."
+---
+
+The Ample receipts service never receives prompt text, model responses, or chain-of-thought reasoning.
+
+## How parts are committed
+
+For each LLM exchange, the client or proxy splits the call into discrete parts:
+
+- `request_body`, `request_head`, `upstream`
+- `response_body`, `response_head`, `parsed_answer`, `reported_model`, `usage`, `upstream_request_id`
+- In statement `v2`: `tool_calls` and `tool_results`
+
+For each part, the client derives a unique per-part salt via HKDF from a local `salt.key` (which never leaves the customer's boundary) and computes a salted SHA-256 commitment. Only the commitment digest and part state (`COMMITTED` or `NOT_REPORTED`) are sent to the receipts service.
+
+## Selective reveal
+
+When an auditor asks to inspect call #42's response (or one tool result):
+
+1. The customer exports that single part's decoded bytes and its per-part salt from their local vault (or app storage).
+2. The auditor runs `ample_replay.verify reveal-call` against the signed receipt in the bundle.
+3. Every other call and every unrevealed part in the ledger stays opaque.
+
+## Reasoning and logprobs vaults
+
+On self-hosted reasoning models, `receipts-proxy` can capture:
+- **Reasoning (`--capture-reasoning`, optional `--strip-reasoning`):** Hashes `reasoning_content` / `<think>` blocks into a signed `ample-reasoning-proof-v1` record while keeping raw reasoning text in a local `0600` vault. Reveals verify offline via `proxy.py reasoning-verify` against the signed call receipt and pinned client keys.
+- **Top-k logprobs (`--inject-logprobs --top-logprobs 5`):** Requests top-5 per-token logprobs from the inference engine, strips them before returning the reply to the client, commits their hash in the call receipt labels (`logprobs_commitment`), and stores the vault locally for [Model proof](/verification/model-proof) rescoring.

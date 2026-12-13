@@ -1,0 +1,53 @@
+---
+title: "Offline verifier and HTML report"
+description: "Verify receipt bundles, selective reveals, agent runs, and generate self-contained offline HTML audit reports."
+---
+
+`ample-receipts-verifier` (`0.5.1`, Apache-2.0) is standard-library-only for core verification and runs 100% offline.
+
+## 01 Verify a bundle (`C1`–`C4`) + HTML report
+
+```bash
+python -I -B -m ample_replay.verify bundle ./bundle \
+  --keys ./for-auditor/ledger-keys.json \
+  --client-keys ./for-auditor/client-keys.json \
+  --held-acks ./for-auditor/held-acks.jsonl \
+  --check-anchors --tsa-cert ./tsa-root.der \
+  --bucket-listing ./bucket-listing \
+  --report ./audit-report.html
+```
+
+Exit codes:
+- `0` — `INTACT` (zero findings).
+- `1` — `FINDINGS` (one or more signature, chain, manifest, anchor, or sequence defects detected).
+- `2` — Refused (unreadable input, symlink/directory refusal on `--report`, or invalid arguments).
+
+### What `--report` produces
+
+The generated HTML file is self-contained and air-gap safe:
+- Strict Content Security Policy (`default-src 'none'; style-src 'unsafe-inline'; img-src data:;`) with zero JavaScript and zero external network requests.
+- Displays the exact verdict (`INTACT` or `FINDINGS (N)`), `C4`/`C3`/`C2`/`C1`/`NONE` counts with the full level legend, anchor proof table, highlighted tamper findings, and a collapsible per-receipt table for 500+ calls.
+
+## 02 Verify an agent tool-use run
+
+```bash
+python -I -B -m ample_replay.verify agent-run ./bundle \
+  --keys ./for-auditor/ledger-keys.json \
+  --client-keys ./for-auditor/client-keys.json \
+  --manifest ./run-manifest.json
+```
+
+Detects missing steps, unanswered tool calls, mutated tool results (`TOOL_RESULT_DIFFERS`), tampered P2 tool reveals (`TOOL_REVEAL_MISMATCH`), and unrevealed tool records (`NO_REVEAL`).
+
+## 03 Unified `ample` CLI
+
+When installed from a source checkout (`pyproject.toml`), `ample` wraps the core workflows under one entrypoint:
+
+```bash
+ample version --json
+ample verify bundle ./bundle --keys ... --report ./audit-report.html
+ample reveal --receipt ./receipt.txt --part response_body --data-file ... --salt-file ...
+ample model-proof logprobs --help
+ample model-proof join --help
+ample k8s --help
+```

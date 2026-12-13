@@ -1,0 +1,43 @@
+---
+title: "Model proof"
+description: "Verify which model weights served an individual call on self-hosted open-weight inference, and understand hosted API limits."
+---
+
+<div className="ample-hero">
+  <img src="/images/steps_1.jpg" alt="Ample abstract disc render on obsidian background" />
+  <div className="ample-hero-body">
+    <div className="ample-hero-label">03 &nbsp; Model identity verification</div>
+    <div className="ample-hero-title">Binding each call to the loaded weights</div>
+    <p className="ample-hero-lead">
+      A call receipt alone records only the upstream reported_model string. Model proof adds startup weight manifests, runtime swap refusal, calibrated per-token logprobs rescoring, and a detached signed join.
+    </p>
+  </div>
+</div>
+
+## How per-call model verification works (self-hosted)
+
+Three linked artifacts prove which weights served call `#N`:
+
+1. **Startup weights proof (`ample_model_proof_host`, `plugin-v0.3.1`):**
+   - At engine startup (SGLang / vLLM), the plugin computes a SHA-256 Merkle manifest over the model weight directory (including Hugging Face relative symlink snapshots) and signs a `SignedLoadRecord` with the inference pod key.
+   - Blocks runtime weight hot-swap endpoints (`/update_weights_from_disk`, `/update_weights_from_tensor`), verified by `weights_tamper_drill.py --fast-verify`.
+2. **Per-call execution proof (`logprobs_call.py`):**
+   - `receipts-proxy` captures top-5 per-token logprobs for each call, strips them before replying to the client, commits their hash in the call receipt, and vaults them locally.
+   - An independent reviewer with a reference copy of the claimed weights rescores the call's tokens against a calibrated tolerance policy (including MoE outlier tolerance for Mixture-of-Experts models). Silent model substitution or quantization downgrades fail rescoring even against a dishonest host.
+3. **Detached signed join (`call_join.py`):**
+   - Cryptographically binds all six artifacts — `join_signature`, `statement`, `load_record`, `weights_manifest`, `logprobs_proof`, and `reasoning_proof` — under the same pod key.
+   - Fails closed on missing manifests (`WEIGHTS_MANIFEST_MISSING`) or mismatched pod keys (`POD_KEY_MISMATCH`).
+
+## Hosted APIs vs. self-hosted open-weight inference
+
+| Verification layer | Hosted closed-weight API | Self-hosted open-weight (SGLang / vLLM) |
+|---|---|---|
+| Call receipt (`C1`–`C4`) | Supported | Supported |
+| Agent tool-use and browser audit (`v2` + `P2`) | Supported | Supported |
+| Model identifier exposed | Unauthenticated `model` string (sometimes `system_fingerprint`) | Weight files Merkle manifest + `SignedLoadRecord` + swap refusal |
+| Per-token `logprobs` | Absent or partial; unverifiable without access to weights | Full top-k logprobs captured; reviewer rescores against reference weights |
+| Reasoning / chain-of-thought | Hidden, summarized, or opaque provider-encrypted blocks | Raw `reasoning_content` hash-committed for selective reveal |
+
+<Note>
+  Without hardware GPU TEE attestation, `SignedLoadRecord` assumes the inference host was not rooted while holding its signing key. Independent `logprobs` rescoring catches silent model substitution even against a compromised host.
+</Note>

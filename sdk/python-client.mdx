@@ -1,0 +1,39 @@
+---
+title: "Python client SDK"
+description: "Instrument Python applications and multi-step agent runs with ample-receipts-client (Apache-2.0)."
+---
+
+`ample-receipts-client` (`0.5.1`, Apache-2.0) runs inside your Python process, wraps HTTP calls to hosted or self-hosted LLM endpoints, spools statements locally in SQLite, signs them with your Ed25519 client key, and submits them asynchronously to your receipts service.
+
+## Install
+
+```bash
+pip install ample-receipts-client==0.5.1
+```
+
+## Key capabilities
+
+- **Local durable spool (`SQLite`):** Buffers statements and verifies every service acknowledgement (`held-acks.jsonl`) against pinned ledger public keys.
+- **Statement v2 tool parts:** Records `tool_calls` (name, arguments, call ID) and `tool_results` (call ID, result fingerprint) so multi-step agent links can be audited without revealing full conversation prompts.
+- **P2 tool-run records (`ample-agent-run-manifest-2`):** Records local non-HTTP tools (file reads/edits, shell executions, headless browser actions and screenshot digests) alongside model steps. The offline `agent-run` walker checks that the tool result passed into step `N+1` matches the P2 record written when the tool ran, catching post-recording rewrites, truncations, or cross-call swaps.
+
+## Exporting auditor handover files
+
+Once a run finishes, export the public verification files (zero private keys, zero salts, zero prompts):
+
+```bash
+ample-receipts status --dir ./receipts
+ample-receipts handover --dir ./receipts --out ./for-auditor
+```
+
+Export held acknowledgements from one or more spools:
+
+```bash
+python -m ample_receipts_client.held_acks \
+  --spool ./receipts/spool.sqlite \
+  --out ./for-auditor/held-acks.jsonl
+```
+
+<Note>
+  Keep `client.key` and `salt.key` (`0600`) strictly inside your boundary. Hand only `for-auditor/` (public keys and `held-acks.jsonl`) plus the exported bundle to an auditor.
+</Note>

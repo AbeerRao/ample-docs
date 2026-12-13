@@ -1,0 +1,39 @@
+---
+title: "Kubernetes and Helm deployment"
+description: "Deploy rootless Ample receipts infrastructure with the Helm v3 chart, CloudNativePG TLS, OpenBao ESO, and MinIO C4 Object Lock."
+---
+
+The Helm chart at `deploy/charts/ample-receipts/` deploys `ample-receipts-service`, the anchor worker, bootstrap migrations, optional `NetworkPolicy`, `PodDisruptionBudget`, `ServiceMonitor`, and optional `receipts-proxy`.
+
+## Security defaults
+
+Every container and initContainer runs with strict rootless defaults:
+- `runAsNonRoot: true`, UID/GID `10001`
+- `readOnlyRootFilesystem: true` (bootstrap `/tmp` `emptyDir` `256Mi`)
+- `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`
+- `seccompProfile.type: RuntimeDefault`
+- Explicit CPU and memory `requests` and `limits`
+- Digest-pinned OCI images (`ops/release/oci-release.sh` refuses `:latest` tags)
+
+## Install or upgrade via Helm
+
+```bash
+helm upgrade --install ample ./deploy/charts/ample-receipts \
+  --namespace ample-receipts --create-namespace \
+  -f ./deploy/charts/ample-receipts/examples/values-production.yaml
+```
+
+Included production example profiles in `deploy/charts/ample-receipts/examples/`:
+- `values-cnpg-tls.yaml` — External CloudNativePG cluster with TLS (`sslrootcert` Secret projection and normalized `receipts_<tenant>` database naming).
+- `values-minio-c4.yaml` — MinIO / S3 Object Lock (`C4`) anchoring with custom internal-CA `AWS_CA_BUNDLE` (`caConfigMap` / `caSecret`) and cluster-local HTTP guard.
+- `values-openbao-eso.yaml` — External Secrets Operator (`ClusterSecretStore` -> OpenBao) projecting keys cleanly without committing secrets.
+- `values-hermes-proxy-sidecar.yaml` — Sidecar configuration using container-internal `exec` loopback probes, RAM `emptyDir` secret staging, and `64 MiB` / `300s` defaults.
+- `values-production.yaml` — Combined CNPG + MinIO C4 + OpenBao ESO + authenticated Prometheus `ServiceMonitor`.
+
+## Verifying signed OCI releases
+
+```bash
+ops/release/oci-release.sh --verify-only --manifest ./oci-digests.json
+```
+
+All container images and chart archives are pinned by immutable SHA-256 digest and verified with Cosign before rollout.

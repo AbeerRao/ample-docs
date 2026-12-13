@@ -1,0 +1,47 @@
+---
+title: "Ample documentation"
+description: "Tamper-evident cryptographic receipts for LLM calls, agent tool runs, and self-hosted model weights."
+---
+
+<div className="ample-hero">
+  <img src="/images/ring_1.jpg" alt="Ample signature disc render on obsidian background" />
+  <div className="ample-hero-body">
+    <div className="ample-hero-label">00 &nbsp; ISRM Labs AB &middot; Cryptographic AI evidence</div>
+    <div className="ample-hero-title">Tamper-evident receipts for every model call</div>
+    <p className="ample-hero-lead">
+      Record signed, hash-chained, independently verifiable evidence of LLM requests, responses, tool calls, and self-hosted weights without sending prompt or answer plaintext to the ledger.
+    </p>
+  </div>
+</div>
+
+## What Ample produces
+
+Ample separates **recording**, **anchoring**, and **offline verification** so an independent reviewer can audit a run without trusting the service operator.
+
+<CardGroup cols={2}>
+  <Card title="01 Quickstart" icon="terminal" href="/quickstart">
+    Install the Apache-2.0 client and verifier, record a call, and inspect an offline HTML audit report.
+  </Card>
+  <Card title="02 Guarantees and limits" icon="shield-check" href="/architecture/guarantees-and-limits">
+    Read exact definitions for C1 through C4, NONE, and every stated limit of a call receipt.
+  </Card>
+  <Card title="03 Proxy and SDK capture" icon="layers" href="/sdk/proxy-sidecar">
+    Wrap Python clients directly or run the transparent OpenAI-compatible sidecar proxy with reasoning and logprobs vaults.
+  </Card>
+  <Card title="04 Self-hosted Kubernetes" icon="server" href="/deployment/kubernetes-helm">
+    Deploy rootless Ample services via Helm with CloudNativePG TLS, OpenBao ESO, MinIO C4 Object Lock, and Prometheus metrics.
+  </Card>
+</CardGroup>
+
+## Open verification, private infrastructure
+
+| Component | License | Distribution | Role |
+|---|---|---|---|
+| `ample-receipts-client` | Apache-2.0 | PyPI | Signs call statements (`C1`), records v2 tool parts and P2 tool-run records, keeps salted commitments local. |
+| `ample-receipts-verifier` | Apache-2.0 | PyPI & `releases.ample.isrm.ai` | Verifies bundles (`C1`–`C4`), selective reveals, agent runs, and offline HTML reports with zero network calls. |
+| `ample-receipts-service` | Proprietary | Licensed distribution | Runs the append-only ledger (`C2`), RFC 3161 TSA timestamping (`C3`), write-once S3/MinIO anchoring (`C4`), and authenticated `/metrics`. |
+| `ample_model_proof_host` | Proprietary | Licensed distribution | Hashes inference weights on load, signs `SignedLoadRecord`, refuses runtime weight swaps, and joins to per-call logprobs proofs. |
+
+<Note>
+  Every receipt bundle is **tamper-evident, not tamper-proof**. An independent reviewer checks bundles offline using `ample-receipts-verifier` and pinned public keys obtained out of band.
+</Note>

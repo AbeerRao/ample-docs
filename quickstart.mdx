@@ -1,0 +1,98 @@
+---
+title: "Quickstart"
+description: "Install the Apache-2.0 client and offline verifier, check a bundle offline, and test a selective reveal."
+---
+
+Follow these four steps to install the open-source Python packages, verify an exported receipt bundle offline, generate a standalone HTML audit report, and test tamper detection.
+
+<Steps>
+  <Step title="Install the Apache-2.0 client and verifier">
+    Both packages require Python 3.12+ and are published on PyPI.
+
+    <CodeGroup>
+    ```bash pip
+    pip install ample-receipts-client==0.5.1 ample-receipts-verifier==0.5.1
+    ```
+
+    ```bash uv
+    uv pip install ample-receipts-client==0.5.1 ample-receipts-verifier==0.5.1
+    ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Verify an exported receipt bundle offline">
+    Run the verifier in isolated mode (`python -I -B`) with zero network access against an exported bundle, pinned keys obtained out of band, held acknowledgements, a pinned TSA certificate (`C3`), and an independent write-once bucket listing (`C4`).
+
+    <Tabs>
+      <Tab title="Offline verifier module">
+        ```bash
+        python -I -B -m ample_replay.verify bundle ./bundle \
+          --keys ./for-auditor/ledger-keys.json \
+          --client-keys ./for-auditor/client-keys.json \
+          --held-acks ./for-auditor/held-acks.jsonl \
+          --check-anchors --tsa-cert ./tsa-root.der \
+          --bucket-listing ./bucket-listing \
+          --report ./audit-report.html
+        ```
+      </Tab>
+      <Tab title="Unified ample CLI">
+        ```bash
+        ample verify bundle ./bundle \
+          --keys ./for-auditor/ledger-keys.json \
+          --client-keys ./for-auditor/client-keys.json \
+          --held-acks ./for-auditor/held-acks.jsonl \
+          --check-anchors --tsa-cert ./tsa-root.der \
+          --bucket-listing ./bucket-listing \
+          --report ./audit-report.html
+        ```
+      </Tab>
+    </Tabs>
+
+    A clean `C4` bundle exits `0` and prints:
+
+    ```text
+    verdict: INTACT; call receipts by level: C4 510, C3 0, C2 0, C1 0, NONE 0
+    Tamper-evident, not tamper-proof.
+    ```
+
+    Open `./audit-report.html` in any browser offline. The file embeds zero external fonts, scripts, or network requests and enforces a strict Content Security Policy.
+  </Step>
+
+  <Step title="Verify one selectively revealed part">
+    The ledger stores only salted SHA-256 commitments. To prove what one call returned without revealing any other call in the ledger, check the revealed bytes and salt against the receipt:
+
+    ```bash
+    python -I -B -m ample_replay.verify reveal-call \
+      --receipt ./reveal/receipt.txt \
+      --part response_body \
+      --data-file ./reveal/response_body.bin \
+      --salt-file ./reveal/response_body.salt
+    ```
+
+    Clean bytes exit `0` and print `MATCH`.
+  </Step>
+
+  <Step title="Test tamper detection">
+    Edit a single character in a copy of `response_body.bin` and re-run `reveal-call`:
+
+    ```bash
+    sed 's/fast/slow/' ./reveal/response_body.bin > /tmp/response_body_edited.bin
+    python -I -B -m ample_replay.verify reveal-call \
+      --receipt ./reveal/receipt.txt \
+      --part response_body \
+      --data-file /tmp/response_body_edited.bin \
+      --salt-file ./reveal/response_body.salt
+    ```
+
+    The verifier exits `1` and prints `MISMATCH: COMMITMENT_DIFFERS`.
+  </Step>
+</Steps>
+
+<AccordionGroup>
+  <Accordion title="What do C1 through C4 mean?">
+    `C1` proves the customer's client key signed the statement. `C2` proves the receipts service chained and signed it. `C3` bounds its existence in time via a pinned RFC 3161 TSA. `C4` anchors the chain in independent write-once object storage. See [Guarantees and limits](/architecture/guarantees-and-limits).
+  </Accordion>
+  <Accordion title="Does Ample send prompts or answers to the ledger?">
+    No. Only salted SHA-256 commitments and operational headers reach the receipts service. Raw prompt, answer, and reasoning bytes stay inside the customer's boundary until explicitly revealed. See [Zero-plaintext commitments](/architecture/zero-plaintext).
+  </Accordion>
+</AccordionGroup>

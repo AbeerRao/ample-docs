@@ -1,0 +1,40 @@
+---
+title: "Proxy sidecar"
+description: "Capture OpenAI-compatible LLM traffic transparently without changing agent code."
+---
+
+`receipts-proxy` runs as a localhost sidecar (`127.0.0.1:8088`) between any OpenAI-compatible client or coding agent and an inference server (SGLang, vLLM, or a hosted API).
+
+## What the proxy handles automatically
+
+- **Zero code changes in agents:** Point `OPENAI_BASE_URL` (or your agent's model base URL) at `http://127.0.0.1:8088/v1`.
+- **SSE streaming accuracy:** Bounded post-terminal SSE drain (`2.0s` / `256 KiB`) captures `usage` and `cached_tokens` cleanly even when SDKs close the TCP socket immediately after `[DONE]`.
+- **Correlation header:** Echoes `X-Ample-Statement-Id` on every downstream response while preserving upstream gateway `X-Request-Id` headers.
+- **Background key introduction:** `--auto-introduce-key` retries automatically if the receipts service starts after the proxy.
+- **Vault retention and disk safety:** Prunes `ACKED` logprobs proofs on a configurable retention window (`24h` default) with `wal_checkpoint(TRUNCATE)`, tracks `ENOSPC` via `seal_errors`, and exposes `/readyz` + `/metrics`.
+- **Large multimodal context defaults:** `64 MiB` max body size and `300s` upstream timeout by default.
+
+## Example startup flags
+
+```bash
+python proxy.py \
+  --listen-host 127.0.0.1 --listen-port 8088 \
+  --upstream http://llm-backend-service.vllm.svc.cluster.local \
+  --spool /var/lib/ample-receipts-proxy/spool.db \
+  --salt-key /run/ample-secrets/salt.key \
+  --client-key /run/ample-secrets/client.key \
+  --receipts-service http://ample-receipts-api.ample-receipts.svc.cluster.local:8480 \
+  --api-key-file /run/ample-secrets/api.token \
+  --ledger-keys /etc/ample-proxy/ledger-public.json \
+  --auto-introduce-key \
+  --inject-logprobs --top-logprobs 5 \
+  --logprobs-vault-dir /var/lib/ample-receipts-proxy/lp-vault \
+  --capture-reasoning \
+  --reasoning-vault-dir /var/lib/ample-receipts-proxy/reas-vault \
+  --reasoning-proofs-dir /var/lib/ample-receipts-proxy/reas-proofs \
+  --forward-sglang-rid
+```
+
+<Warning>
+  When binding `--listen-host 127.0.0.1` inside a Kubernetes sidecar, use container-internal `exec` probes (`urllib.request.urlopen('http://127.0.0.1:8088/healthz')`) rather than kubelet `httpGet` probes. Kubelet probes run from the host network namespace and fail against pod loopback.
+</Warning>
