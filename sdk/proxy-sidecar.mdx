@@ -1,40 +1,81 @@
 ---
 title: "Proxy sidecar"
-description: "Capture OpenAI-compatible LLM traffic transparently without changing agent code."
+description: "Complete reference for receipts-proxy: OpenAI-compatible capture, SSE drain, CLI flags, env vars, TLS/mTLS, reasoning reveal/verify, and metrics."
 ---
 
-`receipts-proxy` runs as a localhost sidecar (`127.0.0.1:8088`) between any OpenAI-compatible client or coding agent and an inference server (SGLang, vLLM, or a hosted API).
+`receipts-proxy` (`deploy/receipts-proxy/proxy.py`) runs as a transparent HTTP/SSE proxy between any OpenAI-compatible agent or application and an upstream inference engine (SGLang, vLLM, or a hosted API). It requires zero code changes in your agent: point `OPENAI_BASE_URL` at `http://127.0.0.1:<port>/v1`.
 
-## What the proxy handles automatically
+It emits `ample-call-statement-v1` (v1) statements with `capture_basis="REPORTED_AFTER_THE_FACT"`, and optional reasoning/logprobs sidecars marked `provenance="HOST_PROXY_REPORT"`.
 
-- **Zero code changes in agents:** Point `OPENAI_BASE_URL` (or your agent's model base URL) at `http://127.0.0.1:8088/v1`.
-- **SSE streaming accuracy:** Bounded post-terminal SSE drain (`2.0s` / `256 KiB`) captures `usage` and `cached_tokens` cleanly even when SDKs close the TCP socket immediately after `[DONE]`.
-- **Correlation header:** Echoes `X-Ample-Statement-Id` on every downstream response while preserving upstream gateway `X-Request-Id` headers.
-- **Background key introduction:** `--auto-introduce-key` retries automatically if the receipts service starts after the proxy.
-- **Vault retention and disk safety:** Prunes `ACKED` logprobs proofs on a configurable retention window (`24h` default) with `wal_checkpoint(TRUNCATE)`, tracks `ENOSPC` via `seal_errors`, and exposes `/readyz` + `/metrics`.
-- **Large multimodal context defaults:** `64 MiB` max body size and `300s` upstream timeout by default.
+## 01 Endpoints and headers
 
-## Example startup flags
+| Method | Path | Behavior |
+|---|---|---|
+| `POST` | `/v1/chat/completions` | Proxied to upstream, captured, signed, spooled, and submitted. Always echoes `X-Ample-Statement-Id: <statement_id>` both upstream and on downstream responses (including `502`/`504`). Preserves incoming `X-Request-Id` verbatim (injects `statement_id` only when omitted). |
+| `GET` | `/v1/models` | Read-only pass-through (no receipt; non-GET returns `405`). |
+| `GET` | `/healthz` | Liveness check (`{"status": "ok"}`). |
+| `GET` | `/readyz` | Readiness + spool counters: `{"status": "ready"\|"degraded", "spool_pending", "spool_acked", "spool_refused", "spool_ack_failed", "seal_errors"}` (`degraded` if `ack_failed > 0`, `refused > 0`, or `seal_errors > 0`). |
+| `GET` | `/metrics` | Prometheus text `0.0.4` (`Cache-Control: no-store`, 9 low-cardinality metrics). See [Observability](/deployment/observability). |
+
+## 02 Streaming SSE drain and SQLite pruning
+
+- **Post-terminal SSE drain:** When a client SDK closes its TCP connection immediately upon seeing `finish_reason` or `[DONE]`, the proxy drains upstream for up to **`2.0s`** or **`256 KiB`** (`DEFAULT_SSE_DRAIN_TIMEOUT_SECONDS`, `DEFAULT_SSE_DRAIN_MAX_BYTES`) so trailing `usage` and `cached_tokens` chunks are captured cleanly. Mid-stream disconnects before a terminal signal cancel upstream immediately and remain `OUTCOME_UNKNOWN`.
+- **SQLite `logprobs_proofs` pruning (important distinction):** `--logprobs-proof-retention-hours` (default `24.0`, `0` disables) prunes only the `logprobs_proofs` **SQLite BLOB column** on already-`ACKED` rows inside `spool.db` (paired with `PRAGMA wal_checkpoint(TRUNCATE)` every `300s`). It does **not** delete files in `--logprobs-vault-dir` or `--reasoning-vault-dir` — rotate or archive those directories separately on your PVC.
+
+## 03 CLI flags and environment variables
+
+| CLI flag | Environment variable | Default / notes |
+|---|---|---|
+| `--listen-host` | `RECEIPTS_PROXY_LISTEN_HOST` | `127.0.0.1` (`Containerfile` CMD sets `0.0.0.0`) |
+| `--listen-port` | `RECEIPTS_PROXY_LISTEN_PORT` | **`8080`** |
+| `--upstream` | `RECEIPTS_PROXY_UPSTREAM` | Required upstream base URL |
+| `--spool` | `RECEIPTS_PROXY_SPOOL` | `/var/lib/ample-receipts-proxy/spool.db` |
+| `--salt-key` | `RECEIPTS_PROXY_SALT_KEY` | Required (`0600` `ample.call-salt-key.v1`) |
+| `--client-key` | `RECEIPTS_PROXY_CLIENT_KEY` | Required (`0600` `ample.call-client-signing-key.v1`) |
+| `--receipts-service` | `RECEIPTS_PROXY_RECEIPTS_SERVICE` | Optional (local spool-only mode if omitted) |
+| `--api-key-file` | `RECEIPTS_PROXY_API_KEY_FILE` | Required with `--receipts-service` (`0600`) |
+| `--ledger-keys` | `RECEIPTS_PROXY_LEDGER_KEYS` | Required with `--receipts-service` (MUST-107 pinned keys) |
+| `--auto-introduce-key` | `RECEIPTS_PROXY_AUTO_INTRODUCE_KEY` | `False` (retries in background if service starts later) |
+| `--inject-logprobs` | `RECEIPTS_PROXY_INJECT_LOGPROBS` | `False` (requests top-k logprobs, strips before client reply) |
+| `--top-logprobs` | `RECEIPTS_PROXY_TOP_LOGPROBS` | `5` (`1..20`) |
+| `--logprobs-dir` | `RECEIPTS_PROXY_LOGPROBS_DIR` | `None` (`*.logprobs.json` proofs) |
+| `--logprobs-vault-dir` | `RECEIPTS_PROXY_LOGPROBS_VAULT_DIR` | `None` (`0700` dir, `0600` micro-nat `ample-proxy-logprobs-export-v1`) |
+| `--logprobs-proof-retention-hours` | `RECEIPTS_PROXY_LOGPROBS_RETENTION_HOURS` | `24.0` (`0` disables SQLite BLOB pruning) |
+| `--capture-reasoning` | `RECEIPTS_PROXY_CAPTURE_REASONING` | `False` (captures `reasoning_content`, `reasoning`, `<think>`) |
+| `--strip-reasoning` | `RECEIPTS_PROXY_STRIP_REASONING` | `False` (strips reasoning before replying to client) |
+| `--reasoning-vault-dir` | `RECEIPTS_PROXY_REASONING_VAULT_DIR` | `None` (`0700` dir, `0600` plaintext vault files) |
+| `--reasoning-proofs-dir` | `RECEIPTS_PROXY_REASONING_PROOFS_DIR` | `None` (signed `ample-reasoning-proof-v1`) |
+| `--forward-sglang-rid` | `RECEIPTS_PROXY_FORWARD_SGLANG_RID` | `False` (injects `"rid": "<statement_id>"` for SGLang) |
+| `--max-body-bytes` | `RECEIPTS_PROXY_MAX_BODY_BYTES` | `67108864` (`64 MiB`) |
+| `--upstream-timeout` | `RECEIPTS_PROXY_UPSTREAM_TIMEOUT` | `300.0` s |
+| `--receipts-timeout` | `RECEIPTS_PROXY_RECEIPTS_TIMEOUT` | `15.0` s |
+| `--label NAME=VALUE` | *(flag only)* | Repeatable; shares 8-label cap with reserved proxy labels (`cached_tokens`, `logprobs_commitment`, `reasoning_commitment`) |
+| `--tls-cert`, `--tls-key`, `--tls-client-ca` | *(flags only)* | Inbound TLS / mTLS |
+| `--upstream-ca`, `--upstream-cert`, `--upstream-key` | *(flags only)* | Outbound TLS / mTLS to inference server |
+| `--receipts-ca`, `--receipts-cert`, `--receipts-key` | *(flags only)* | Outbound TLS / mTLS to receipts service |
+| `--log-level` | `RECEIPTS_PROXY_LOG_LEVEL` | `INFO` (`DEBUG\|INFO\|WARNING\|ERROR`) |
+
+## 04 Selective reasoning reveal and offline verification
+
+When `--capture-reasoning`, `--reasoning-vault-dir`, and `--reasoning-proofs-dir` are enabled, export and verify a single call's reasoning offline without exposing any other call:
 
 ```bash
-python proxy.py \
-  --listen-host 127.0.0.1 --listen-port 8088 \
-  --upstream http://llm-backend-service.vllm.svc.cluster.local \
+# 1. Export single-call reveal + matching signed call receipt from spool (exit 0 ok, 2 error)
+python deploy/receipts-proxy/proxy.py reasoning-reveal \
+  --vault-dir /var/lib/ample-receipts-proxy/reas-vault \
   --spool /var/lib/ample-receipts-proxy/spool.db \
-  --salt-key /run/ample-secrets/salt.key \
-  --client-key /run/ample-secrets/client.key \
-  --receipts-service http://ample-receipts-api.ample-receipts.svc.cluster.local:8480 \
-  --api-key-file /run/ample-secrets/api.token \
-  --ledger-keys /etc/ample-proxy/ledger-public.json \
-  --auto-introduce-key \
-  --inject-logprobs --top-logprobs 5 \
-  --logprobs-vault-dir /var/lib/ample-receipts-proxy/lp-vault \
-  --capture-reasoning \
-  --reasoning-vault-dir /var/lib/ample-receipts-proxy/reas-vault \
-  --reasoning-proofs-dir /var/lib/ample-receipts-proxy/reas-proofs \
-  --forward-sglang-rid
+  --statement-id <STATEMENT_UUID> \
+  --out /tmp/call-reveal.json \
+  --receipt-out /tmp/call-receipt.json
+
+# 2. Verify offline against pinned client keys + signed call receipt (0=MATCH, 1=MISMATCH, 2=REFUSED)
+python deploy/receipts-proxy/proxy.py reasoning-verify \
+  --reveal /tmp/call-reveal.json \
+  --receipt /tmp/call-receipt.json \
+  --client-keys ./client-public-keys.json \
+  --commitment /var/lib/ample-receipts-proxy/reas-proofs/<STATEMENT_UUID>.reasoning-proof.json
 ```
 
 <Warning>
-  When binding `--listen-host 127.0.0.1` inside a Kubernetes sidecar, use container-internal `exec` probes (`urllib.request.urlopen('http://127.0.0.1:8088/healthz')`) rather than kubelet `httpGet` probes. Kubelet probes run from the host network namespace and fail against pod loopback.
+  In Kubernetes sidecar deployments binding `--listen-host 127.0.0.1`, always use container-internal `exec` probes (`python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"`) rather than kubelet `httpGet` probes. Kubelet probes run from the host network namespace and fail against pod loopback.
 </Warning>

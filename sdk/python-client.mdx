@@ -1,39 +1,182 @@
 ---
 title: "Python client SDK"
-description: "Instrument Python applications and multi-step agent runs with ample-receipts-client (Apache-2.0)."
+description: "Complete guide to ample-receipts-client (0.5.1, Apache-2.0): quick setup, OpenAI/Anthropic [httpx2], AgentRun, P2 tool records, encrypted Vault, reveals, and CLI."
 ---
 
-`ample-receipts-client` (`0.5.1`, Apache-2.0) runs inside your Python process, wraps HTTP calls to hosted or self-hosted LLM endpoints, spools statements locally in SQLite, signs them with your Ed25519 client key, and submits them asynchronously to your receipts service.
+`ample-receipts-client` (`0.5.1`, Apache-2.0, Python 3.12+) runs in-process inside your Python application. It wraps HTTP calls to hosted or self-hosted LLM endpoints, computes salted SHA-256 commitments locally, spools statements durably in SQLite, signs them with your Ed25519 `client.key`, submits them asynchronously to your receipts service, and verifies every returned acknowledgement against pinned ledger keys.
 
-## Install
+## 01 Install
 
-```bash
+Base dependencies are `httpx>=0.27,<0.29` and `cryptography>=50.0.0,<51`. Add the `[httpx2]` extra (`httpx2>=2.16.0,<2.17`) when wrapping the official `openai` or `anthropic` Python SDKs:
+
+<CodeGroup>
+```bash pip (OpenAI / Anthropic SDKs)
+pip install "ample-receipts-client[httpx2]==0.5.1"
+```
+
+```bash pip (httpx only)
 pip install ample-receipts-client==0.5.1
 ```
+</CodeGroup>
 
-## Key capabilities
-
-- **Local durable spool (`SQLite`):** Buffers statements and verifies every service acknowledgement (`held-acks.jsonl`) against pinned ledger public keys.
-- **Statement v2 tool parts:** Records `tool_calls` (name, arguments, call ID) and `tool_results` (call ID, result fingerprint) so multi-step agent links can be audited without revealing full conversation prompts.
-- **P2 tool-run records (`ample-agent-run-manifest-2`):** Records local non-HTTP tools (file reads/edits, shell executions, headless browser actions and screenshot digests) alongside model steps. The offline `agent-run` walker checks that the tool result passed into step `N+1` matches the P2 record written when the tool ran, catching post-recording rewrites, truncations, or cross-call swaps.
-
-## Exporting auditor handover files
-
-Once a run finishes, export the public verification files (zero private keys, zero salts, zero prompts):
+## 02 Initialize the folder (`ample-receipts` CLI)
 
 ```bash
-ample-receipts status --dir ./receipts
-ample-receipts handover --dir ./receipts --out ./for-auditor
+ample-receipts init \
+  --dir ./receipts \
+  --tenant my-tenant \
+  --service-url https://ample.example.com/receipts/t/my-tenant \
+  --api-key-file ./api.token \
+  --ledger-keys ./ledger-public.json \
+  [--ca-file ./internal-ca.pem]
+
+ample-receipts status --dir ./receipts [--offline]
 ```
 
-Export held acknowledgements from one or more spools:
+This initializes `receipts.json` (`ample.receipts-folder.v1`), `client.key` (`0600`), and `salt.key` (`0600`). At runtime, `setup()` creates `spool.sqlite` (with G3 `hold`), `tool-spool.sqlite` (for P2 tool-run records with `REPORTED_AFTER_THE_FACT` and `hold=False`), `client-keys.json`, and `held-acks.jsonl`.
 
-```bash
-python -m ample_receipts_client.held_acks \
-  --spool ./receipts/spool.sqlite \
-  --out ./for-auditor/held-acks.jsonl
+## 03 Quick setup (`ar.setup`) and HTTP clients
+
+`AMPLE_RECEIPTS_DIR` is the only environment variable read by the library, and only inside `setup()` (never at import or by the `ample-receipts` CLI).
+
+```python
+import ample_receipts_client as ar
+from openai import OpenAI
+from anthropic import Anthropic
+
+with ar.setup(
+    dir="./receipts",          # or omit when AMPLE_RECEIPTS_DIR is set
+    labels={"env": "prod"},    # up to 8 labels total
+    hold=True,                 # G3 durable-before-delivery hold (fails open)
+    hold_deadline_ms=250,      # 1..10_000 ms
+    statement_version=2,       # 1 (default) or 2 (adds tool_calls & tool_results)
+    opaque_hosts=(),           # hostnames recorded as OPAQUE
+    exit_timeout_s=20.0,
+) as receipts:
+    # OpenAI / Anthropic SDKs require [httpx2] extra:
+    oai = OpenAI(http_client=receipts.httpx2_client())
+    ant = Anthropic(http_client=receipts.httpx2_client())
+
+    # Raw httpx clients (sync or async):
+    raw = receipts.httpx_client()
+    # async variants: receipts.async_httpx_client(), receipts.async_httpx2_client()
 ```
 
 <Note>
-  Keep `client.key` and `salt.key` (`0600`) strictly inside your boundary. Hand only `for-auditor/` (public keys and `held-acks.jsonl`) plus the exported bundle to an auditor.
+  `httpx_client()`, `async_httpx_client()`, `httpx2_client()`, and `async_httpx2_client()` refuse `mounts=` and `proxies=` so wrapped traffic cannot bypass the tee transport. Call `receipts.close()` (or use `with ar.setup(...) as receipts:`) to flush spools and write `held-acks.jsonl` (`CloseReport`: `flushed`, `standby`, `backlog`, `held_acks`, `held_acks_file`).
 </Note>
+
+## 04 Multi-step agent runs and P2 tool-run records
+
+Use `receipts.agent_run()` with `statement_version=2` to label LLM steps and link tool calls to tool executions (`ample-agent-run-manifest-2`).
+
+```python
+import ample_receipts_client as ar
+from ample_receipts_client import capture_tool
+
+@capture_tool
+def lookup_balance(account_id: str) -> dict[str, object]:
+    return {"account_id": account_id, "balance_eur": 4200}
+
+with ar.setup(dir="./receipts", statement_version=2) as receipts:
+    run = receipts.agent_run()  # optional run_id=...
+    tools = receipts.tool_run_recorder(run, retain_copies=True)
+
+    with run.scope():
+        with run.step(1):
+            # Model call 1 emits a tool call with id="call_abc123"
+            ...
+
+        # Execute local tool and record a P2 tool-run record (ample-tool-run-1)
+        with run.tool("call_abc123", step=1):
+            result = lookup_balance("acct-01")
+            tools.record(
+                step=1,
+                tool_call_id="call_abc123",
+                content=result,
+                invocation=lookup_balance.last_invocation(),
+            )
+
+        with run.step(2):
+            # Model call 2 sends result back as a tool message for call_abc123
+            ...
+```
+
+Key rules enforced by `AgentRun` and `ToolRunRecorder`:
+- **Labels:** `call_labels(**labels)` is a nestable `ContextVar` manager enforcing `[a-z][a-z0-9_]{0,31}` keys, `[A-Za-z0-9._:/-]{1,64}` values, and an 8-label cap (`label_form(tool_call_id)` hashes non-conforming IDs to `"h:" + sha256[:32]`).
+- **P2 label budget:** `ToolRunRecorder` enforces `<= 4` builder labels so reserved run/step/tool labels always fit.
+- **Sub-agents:** Opening `run.step()` inside `run.tool()` raises `ValueError`; spawn a separate `receipts.agent_run()` for a sub-agent.
+- **`@capture_tool`:** Supports both sync and async functions, records `ToolIdentity(module, qualname, package, version, source_sha256)`, and exposes `.last_invocation()` / `.clear_invocation()` via `ContextVar`.
+
+## 05 Opt-in local encrypted vault (`G5`)
+
+The SDK never writes plaintext bodies to disk unless you explicitly enable `Vault` (AES-256-GCM with HKDF-SHA256 per-record keys `ample-call-vault-record-v1`, `0700` dirs, write-once `0600` files, key stored strictly outside the vault root):
+
+```python
+from pathlib import Path
+from ample_receipts_client import VaultConfig, VaultKey, Retention, open_vault
+
+key_path = Path("./vault.key")
+VaultKey.generate().write_file(key_path)
+
+vault = open_vault(
+    VaultConfig(
+        enabled=True,
+        root=Path("./local-vault"),
+        tenant="my-tenant",
+        retention=Retention.for_days(30),
+        key_file=key_path,
+    )
+)
+```
+
+`Vault` stores `request_body` / `response_body` via `.put(...)` / `.put_capture(...)` / `.get(...)` / `.delete(...)` / `.sweep()`, plus optional proof records (`toploc-call`, `canary-result`) via `.put_proof(...)` / `.get_proof(...)` / `.sweep_proofs()`.
+
+## 06 Auditor handover, held acks, and reveals
+
+1. **Handover (recommended — merges BOTH `spool.sqlite` and `tool-spool.sqlite`):**
+   ```bash
+   ample-receipts handover --dir ./receipts --out ./for-auditor
+   ```
+2. **Manual held-acks export (pass `--spool` for every spool; refuses to overwrite an existing `--out`):**
+   ```bash
+   python -m ample_receipts_client.held_acks \
+     --spool ./receipts/spool.sqlite \
+     --spool ./receipts/tool-spool.sqlite \
+     --out ./held-acks.jsonl
+   ```
+3. **Single-part selective reveal (`0` written, `1` MISMATCH, `2` usage):**
+   ```bash
+   python -m ample_receipts_client.reveal \
+     --salt-key-file ./receipts/salt.key \
+     --held-acks ./for-auditor/held-acks.jsonl \
+     --statement-id <STATEMENT_UUID> \
+     --part response_body \
+     --vault-dir ./local-vault --vault-key-file ./vault.key \
+     --out ./reveal-call-01
+   ```
+   *(Pass `--data-file FILE` instead of `--vault-dir`/`--vault-key-file` when revealing from your own copy.)*
+4. **Full agent-run reveal manifest (`ample-agent-run-manifest-1` / `-2`):**
+   ```bash
+   python -m ample_receipts_client.run_reveal \
+     --held-acks ./for-auditor/held-acks.jsonl \
+     --run <RUN_UUID> \
+     --salt-key-file ./receipts/salt.key \
+     --vault-dir ./local-vault --vault-key-file ./vault.key \
+     --out ./run-reveal
+   ```
+   *(Or in Python without a vault: `write_run_reveal(out, receipts=..., run_id=..., salt_key=..., tool_copies=tools.copies())`.)*
+5. **After-the-fact batch submission from JSONL pairs (v1 statements):**
+   ```bash
+   python -m ample_receipts_client.submit ./pairs.jsonl \
+     --spool ./spool.sqlite \
+     --salt-key ./receipts/salt.key \
+     --client-key ./receipts/client.key \
+     --service https://ample.example.com/receipts/t/my-tenant \
+     --api-key-file ./api.token \
+     --ledger-keys ./ledger-public.json
+   ```
+
+## 07 Manual low-level wiring
+
+For custom transports or non-interactive daemons, compose `SaltKey`, `ClientKey`, `CoreStatementBuilder`, `Spool`, `TeeTransport` / `Httpx2TeeTransport` (or after-the-fact `Recorder`), `HttpxPoster`, and `Submitter` directly (`introduction_request`, `rotation_request`, `load_ledger_public_keys`, `check_ack`).

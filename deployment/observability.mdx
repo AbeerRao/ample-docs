@@ -1,22 +1,36 @@
 ---
 title: "Observability and metrics"
-description: "Scrape stdlib Prometheus /metrics from ample-receipts-service and receipts-proxy, and import the Grafana dashboard and alert rules."
+description: "Complete reference for all 12 ample-receipts-service metrics, all 9 receipts-proxy metrics, Grafana dashboard JSON, and all 9 Prometheus alert rules."
 ---
 
-Both `ample-receipts-service` (`0.2.1+`) and `receipts-proxy` expose Prometheus text-exposition format (`text/plain; version=0.0.4`) using Python's standard library with zero added runtime dependencies.
+Both `ample-receipts-service` (`0.2.1+`) and `receipts-proxy` expose Prometheus text exposition format (`text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`) using Python's standard library with **zero added runtime pip dependencies**.
 
-## Privacy and cardinality guarantees
+## 01 Privacy and cardinality guarantees
 
-Metric labels are strictly bounded to low-cardinality operational enums (`route`, `method`, `status_class`, `terminal`, `stream`, `state`, `kind`). Prompts, answers, reasoning text, API tokens, salts, statement IDs, and client IPs never appear in `/metrics`.
+Every metric enforces a closed, low-cardinality label allowlist in code. Prompts, answers, reasoning text, API tokens, salts, customer/org names, license IDs, statement IDs, and client IPs **never** appear in `/metrics`.
 
-## Service `/metrics` authentication
+## 02 `ample-receipts-service` metrics (12 total)
 
-`ample-receipts-service` enforces MUST-93 Bearer authentication on `GET /metrics` (`HTTP 401` unauthenticated, `HTTP 200` with `Cache-Control: no-store` when authenticated).
+`GET /metrics` enforces **MUST-93 Bearer authentication** (`HTTP 401` unauthenticated; `HTTP 404` when disabled). Controlled by `AMPLE_RECEIPTS_METRICS_ENABLED` (service default `true`; Helm chart `metrics.enabled` defaults to `false` and explicitly sets `"0"` unless enabled).
 
-Control exposure via `AMPLE_RECEIPTS_METRICS_ENABLED` (`"1"` or `"0"`):
+| Metric | Type | Labels (closed allowlist) |
+|---|---|---|
+| `ample_receipts_http_requests_total` | Counter | `method` (`GET\|POST\|PUT\|DELETE\|PATCH\|HEAD\|OPTIONS\|OTHER`), `route` (the 5 `/v1/*` templates, `/metrics`, `/readyz`, `unmatched`), `status_class` (`2xx\|3xx\|4xx\|5xx\|other`) |
+| `ample_receipts_http_request_duration_seconds` | Histogram (`0.005..10.0`s) | `method`, `route` |
+| `ample_receipts_appends_total` | Counter | `kind` (`statement\|key_request`), `outcome` (`acked\|refused\|error`) |
+| `ample_receipts_append_errors_total` | Counter | `kind` (`statement\|key_request`) |
+| `ample_receipts_ledger_head_seq` | Gauge | *(none)* |
+| `ample_receipts_ledger_ready` | Gauge (`1` / `0`) | *(none)* |
+| `ample_receipts_process_start_time_seconds` | Gauge | *(none)* |
+| `ample_receipts_process_uptime_seconds` | Gauge | *(none)* |
+| `ample_license_valid` | Gauge (`1` / `0`) | *(none)* |
+| `ample_license_days_remaining` | Gauge (float; negative in grace/expired, `0` when unconfigured/invalid) | *(none)* |
+| `ample_license_state` | Gauge (`1` / `0`) | `state` (`UNCONFIGURED\|VALID\|EXPIRING_SOON\|IN_GRACE\|EXPIRED\|INVALID`) |
+| `ample_license_clock_rollback` | Gauge (`1` / `0`) | *(none)* |
+
+### Kubernetes `ServiceMonitor` with Bearer auth
 
 ```yaml
-# Helm values.yaml
 metrics:
   enabled: true
   serviceMonitor:
@@ -28,19 +42,26 @@ metrics:
         key: token
 ```
 
-## Proxy `/metrics`
+## 03 `receipts-proxy` metrics (9 total)
 
-`receipts-proxy` exposes `GET /metrics` alongside `/healthz` and `/readyz`:
-- `ample_proxy_requests_total{terminal,stream,status_class}`
-- `ample_proxy_upstream_latency_seconds` (histogram)
-- `ample_proxy_spool_records{state}` (`PENDING`, `ACKED`, `FAILED`)
-- `ample_proxy_seal_errors_total`
-- `ample_proxy_cached_tokens_total`
-- `ample_proxy_vault_writes_total{kind}`
-- `ample_proxy_key_introduced`
+Exposed on `GET /metrics` alongside `/healthz` and `/readyz`:
 
-## Grafana dashboard and Prometheus alerts
+| Metric | Type | Labels (closed allowlist) |
+|---|---|---|
+| `ample_proxy_requests_total` | Counter | `terminal` (`COMPLETED\|HTTP_ERROR\|TRANSPORT_FAILURE\|OUTCOME_UNKNOWN\|REJECTED`), `stream` (`true\|false`), `status_class` |
+| `ample_proxy_upstream_latency_seconds` | Histogram (`0.05..300.0`s) | `stream` (`true\|false`) |
+| `ample_proxy_spool_records` | Gauge | `state` (`PENDING\|ACKED\|FAILED`) |
+| `ample_proxy_seal_errors_total` | Counter | *(none)* |
+| `ample_proxy_cached_tokens_total` | Counter | *(none)* |
+| `ample_proxy_vault_writes_total` | Counter | `kind` (`logprobs_sidecar\|logprobs_vault\|reasoning_vault\|reasoning_proof`) |
+| `ample_proxy_key_introduced` | Gauge (`1` / `0`) | *(none)* |
+| `ample_proxy_process_start_time_seconds` | Gauge | *(none)* |
+| `ample_proxy_process_uptime_seconds` | Gauge | *(none)* |
 
-Import directly from `deploy/observability/`:
-- `grafana-ample-receipts.json` — Service request rates, latency quantiles, ledger head sequence, proxy spool depth, seal errors, and cached tokens.
-- `prometheus-alerts.yaml` — Ready-to-apply alert rules (`AmpleProxySealErrors`, `AmpleProxySpoolBacklog`, `AmpleServiceDown`, `AmpleProxyKeyNotIntroduced`, `AmpleServiceHigh5xxRate`, `AmpleProxyHigh5xxRate`, `AmpleServiceLedgerNotReady`, `AmpleServiceAppendErrors`, `AmpleProxySpoolFailedRecords`).
+## 04 Grafana dashboard and Prometheus alert rules
+
+Ready-to-import assets live in `deploy/observability/`:
+- **`grafana-ample-receipts.json`** — Service request rates, p50/p95 latency, ledger head sequence, proxy spool backlog, seal errors, and cached tokens.
+- **`prometheus-alerts.yaml`** — 9 rules across 2 groups (wrap in a `PrometheusRule` CRD for Prometheus Operator):
+  - **`ample_receipts_service`:** `AmpleServiceDown`, `AmpleServiceLedgerNotReady`, `AmpleServiceHigh5xxRate`, `AmpleServiceAppendErrors`
+  - **`ample_receipts_proxy`:** `AmpleProxySealErrors`, `AmpleProxySpoolBacklog` (`PENDING > 100` for `5m`), `AmpleProxySpoolFailedRecords`, `AmpleProxyKeyNotIntroduced` *(silence when running in local spool-only mode without `--receipts-service`)*, `AmpleProxyHigh5xxRate`

@@ -1,30 +1,56 @@
 ---
-title: "Zero-plaintext commitments"
-description: "How salted SHA-256 commitments, selective reveal, and private reasoning vaults keep prompts and answers off the ledger."
+title: "Zero-plaintext commitments and vaults"
+description: "Exact call statement parts (v1 and v2), all 7 part states, salted SHA-256 commitments, RFC 9162 Merkle roots, and local vaults."
 ---
 
-The Ample receipts service never receives prompt text, model responses, or chain-of-thought reasoning.
+The Ample receipts service never receives prompt text, model responses, tool arguments, tool outputs, or chain-of-thought reasoning.
 
-## How parts are committed
+## Call statement parts (`v1` and `v2`)
 
-For each LLM exchange, the client or proxy splits the call into discrete parts:
+A call statement splits each HTTP exchange into fixed, ordered parts:
 
-- `request_body`, `request_head`, `upstream`
-- `response_body`, `response_head`, `parsed_answer`, `reported_model`, `usage`, `upstream_request_id`
-- In statement `v2`: `tool_calls` and `tool_results`
+| Position | Part name | Form | Commitment rule | Schema version |
+|---|---|---|---|---|
+| 1 | `request_body` | Bytes (`DECODED` or `WIRE`) | `SHA-256("ample-call-bytes-v1\0" \|\| salt \|\| u64be(len) \|\| data)` | v1, v2 |
+| 2 | `request_head` | JSON (allowlisted headers + masked URL) | `SHA-256("ample-trace-commitment-v1\0" \|\| salt \|\| JCS({"data": ..., "part": name}))` | v1, v2 |
+| 3 | `upstream` | JSON (scheme, host, port; userinfo stripped) | Trace JSON commitment | v1, v2 |
+| 4 | `response_body` | Bytes (`DECODED` or `WIRE`) | Byte commitment | v1, v2 |
+| 5 | `response_head` | JSON (status + allowlisted response headers) | Trace JSON commitment | v1, v2 |
+| 6 | `upstream_request_id` | JSON (allowlisted request-ID headers) | Trace JSON commitment | v1, v2 |
+| 7 | `parsed_answer` | JSON (extracted assistant content) | Trace JSON commitment | v1, v2 |
+| 8 | `reported_model` | JSON (upstream `model` string) | Trace JSON commitment | v1, v2 |
+| 9 | `usage` | JSON (token counts) | Trace JSON commitment | v1, v2 |
+| 10 | `tool_calls` | JSON (function/`tool_use` calls: id, name, arguments/input) | Trace JSON commitment | **v2 only** |
+| 11 | `tool_results` | JSON (ordered list of tool call id + **unsalted** SHA-256 result fingerprint) | Trace JSON commitment | **v2 only** |
 
-For each part, the client derives a unique per-part salt via HKDF from a local `salt.key` (which never leaves the customer's boundary) and computes a salted SHA-256 commitment. Only the commitment digest and part state (`COMMITTED` or `NOT_REPORTED`) are sent to the receipts service.
+All committed part digests are folded in part order into an **RFC 9162 Merkle Tree Hash (`rfc9162-sha256`)** stored as the statement's `root`.
 
-## Selective reveal
+## The 7 closed part states (`PartStateName`)
 
-When an auditor asks to inspect call #42's response (or one tool result):
+Every part in a statement carries one of exactly seven states:
 
-1. The customer exports that single part's decoded bytes and its per-part salt from their local vault (or app storage).
-2. The auditor runs `ample_replay.verify reveal-call` against the signed receipt in the bundle.
-3. Every other call and every unrevealed part in the ledger stays opaque.
+- `COMMITTED` — part was captured, encoded, and committed with a per-part salt derived via HKDF-SHA256 (`ample-call-salt-v1`) from `salt.key`.
+- `UNENCODABLE` — part could not be deterministically encoded (for example invalid JSON/non-UTF-8).
+- `NOT_CAPTURED` — exceeded capture limit (`16 MiB` default minimum in SDK) or omitted.
+- `NO_RESPONSE` — transport failed before a response arrived.
+- `NOT_REPORTED` — upstream did not return the field (for example no `usage` or `upstream_request_id`).
+- `NOT_APPLICABLE` — wire kind does not define this part (for example `OPAQUE` calls).
+- `NOT_PARSED` — body was recorded in `WIRE` form or could not be parsed into structured fields.
 
-## Reasoning and logprobs vaults
+## Header allowlists and credential masking
 
-On self-hosted reasoning models, `receipts-proxy` can capture:
-- **Reasoning (`--capture-reasoning`, optional `--strip-reasoning`):** Hashes `reasoning_content` / `<think>` blocks into a signed `ample-reasoning-proof-v1` record while keeping raw reasoning text in a local `0600` vault. Reveals verify offline via `proxy.py reasoning-verify` against the signed call receipt and pinned client keys.
-- **Top-k logprobs (`--inject-logprobs --top-logprobs 5`):** Requests top-5 per-token logprobs from the inference engine, strips them before returning the reply to the client, commits their hash in the call receipt labels (`logprobs_commitment`), and stores the vault locally for [Model proof](/verification/model-proof) rescoring.
+- Only closed allowlists of safe headers (`REQUEST_HEADERS`, `RESPONSE_HEADERS`, `REQUEST_ID_HEADERS`) enter `request_head`, `response_head`, and `upstream_request_id`. Authorization/API key headers are excluded by design.
+- Query-string parameters matching `credential_query_names` are replaced with `MASKED` before commitment; URL userinfo (`user:pass@host`) is stripped.
+- **Note on v2 `tool_results`:** While the `tool_results` part is salted on the ledger (invisible to the operator), each individual entry inside a *revealed* `tool_results` payload holds an unsalted SHA-256 fingerprint of the tool output so `agent-run` can match it against P2 tool-run records without revealing the full prompt.
+
+## Local vaults (SDK vs. Proxy)
+
+Ample keeps plaintext strictly inside the customer's boundary using two distinct vault mechanisms depending on how you capture calls:
+
+1. **Client SDK opt-in encrypted vault (`G5`, `ample_receipts_client.vault`):**
+   - Off by default (`open_vault(VaultConfig())` returns `None`).
+   - Encrypts byte parts (`request_body`, `response_body`) and optional proof records (`toploc-call`, `canary-result`) locally using **AES-256-GCM** with HKDF-SHA256 per-record keys (`ample-call-vault-record-v1`).
+   - Uses a dedicated `VaultKey` (`ample.call-vault-key.v1`) stored strictly outside the vault root, supports `Retention.for_days(...)` / `.for_seconds(...)` / `.until_deleted()`, key rotation (`previous_key_files`), and `.sweep()`.
+2. **`receipts-proxy` local reasoning and logprobs vaults:**
+   - **Reasoning (`--capture-reasoning`, optional `--strip-reasoning`):** Captures `reasoning_content`, `reasoning`, or `<think>...</think>` blocks, generates a fresh per-call **32-byte CSPRNG salt** (separate from `salt.key`), writes a signed `ample-reasoning-proof-v1` commitment, records `reasoning_commitment` in call statement labels, and stores plaintext reasoning only in a local `0700`/`0600` vault (`--reasoning-vault-dir`). Selective reveal uses `proxy.py reasoning-reveal` and offline verification uses `proxy.py reasoning-verify --client-keys ... --receipt ...`.
+   - **Top-k logprobs (`--inject-logprobs --top-logprobs 5`):** Requests top-5 per-token logprobs, strips them from the client reply, records `logprobs_commitment` in call statement labels, and writes micro-nat quantized (`round(lp * 1e6)`) `0600` files (`ample-proxy-logprobs-export-v1`) to `--logprobs-vault-dir` for [Model proof](/verification/model-proof).

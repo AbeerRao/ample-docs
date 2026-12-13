@@ -1,27 +1,46 @@
 ---
 title: "Guarantees and limits"
-description: "What each verification level (C1 through C4 and NONE) proves and what no call receipt proves."
+description: "Normative definitions of C1 through C4 and NONE, plus every stated limit of a call receipt and agent-run walk."
 ---
 
-Ample never prints a bare pass. The verifier assigns every call receipt a specific level from `NONE` to `C4` based on which independent trust anchors the reviewer supplies. Each level requires every level below it.
+Ample never prints a bare pass. The verifier computes a level from `NONE` to `C4` for every call receipt individually based on which independent inputs the reviewer supplies. Each level requires every level below it.
 
-## Receipt levels
+## Claim ladder (`G1`: `C1`–`C4` and `NONE`)
 
-| Level | Name | What it shows | What it does not show |
+| Level | Name | What it requires and shows | What it does **not** show |
 |---|---|---|---|
-| **C1** | Signed | The holder of the customer's client key signed this statement while that key was current on the ledger. Each committed part can be checked on later reveal. | Does not prove the upstream sent those bytes, that the call occurred, or when it happened. |
-| **C2** | Chained | The receipts service received those exact statement bytes, verified the client key, computed the sequence verdict, and chained + signed the link under the ledger key. | Time and order remain the operator's word unless backed by a held ack kept outside the operator's control or an external anchor. When the customer operates the service, C2 is also the customer's own word. |
-| **C3** | Time-stamped | A pinned RFC 3161 Time-Stamp Authority (such as DigiCert) signed a checkpoint covering the link, bounding from above when the record existed. | Upper bound only — does not show when the record was created. A timestamp alone does not detect a rewritten ledger that was stamped again. |
-| **C4** | Write-once anchored | A checkpoint covering the link appears in a bucket listing that the **auditor** read directly from independent write-once storage (S3 / MinIO Object Lock owned by a third party or auditor). | Does not protect against the operator and bucket owner colluding, or against an operator who owns the bucket (labelled operator-owned / customer-owned storage). |
-| **NONE** | Unverified | Reached no level; the verifier prints the exact finding explaining why (for example missing `--client-keys` or a signature mismatch). | No verification claim holds. |
+| **C1** | Signed | The holder of the customer's client key (loaded from `--client-keys`, never from the bundle or service) signed this statement while that key was current on the ledger. Committed parts can be verified on later reveal. | Customer's own account only: does not prove the upstream sent those bytes, that the call occurred, or when it happened. `--trust-bundle-keys` caps every call receipt at `C1`. |
+| **C2** | Chained | The receipts service received those exact statement bytes, checked that the client key was current, recorded the sequence verdict (which the verifier recomputes), and chained + signed the link under the pinned ledger key (`--keys`). `KEYS_DIFFER` is the only bundle-file finding tolerated; rolled-back ledger `seq` gaps are valid (`INTACT`). | Time and order remain the operator's word unless backed by a held ack kept outside the operator's control or an external anchor. When the customer operates the service, C2 is also the customer's own word. |
+| **C3** | Time-stamped | A pinned RFC 3161 Time-Stamp Authority (`--check-anchors --tsa-cert`) signed a checkpoint covering the link, establishing an **upper bound** on when the record existed. | Upper bound only — does not prove when the record was created or when the ledger began. TSA certificate validity dates and revocation are **not** checked (pinned cert only). An operator-run TSA passes every check unless the auditor verifies authority independence. A timestamp alone does not catch a rewrite that was stamped again. |
+| **C4** | Write-once anchored | A checkpoint covering the link appears in an auditor-fetched bucket listing (`--bucket-listing`) from S3/MinIO Object Lock in **`COMPLIANCE`** mode with default retention `>=` declared days (`GOVERNANCE` does not count) and zero bucket findings anywhere in the listing. Exposes a later rewrite by the operator alone **only when someone other than the operator owns the bucket**. | Does not protect against the operator and bucket owner colluding, or against an operator who owns the bucket (labelled operator-owned / customer-owned storage). The listing itself never proves who owns the bucket; ownership comes from `declared_by` and the auditor's own knowledge. |
+| **NONE** | Unverified | Reached no level; the verifier prints the exact finding explaining why (for example missing/unusable `--client-keys` or a broken signature). | No verification claim holds. |
 
-## What no call receipt shows
+## What no call receipt shows (normative limits)
 
-Every limit below applies regardless of level (`C1`–`C4`):
+Every limit below holds at every level (`C1`–`C4`):
 
-1. **Upstream honesty:** A call receipt records what the customer's client or proxy observed. It does not prove an external API provider actually ran a given model.
-2. **Unwrapped traffic:** Any client that bypasses the SDK or proxy is invisible. Sequence gaps appear inside one instance only once a later statement arrives; a lost tail on an ephemeral disk leaves no gap.
-3. **Which weights ran:** A call receipt (`v1` or `v2`) makes **no weights claim**. Proving which model served a call on self-hosted inference requires the separate [Model proof](/verification/model-proof) layer joined via `call_join`.
-4. **Truth or use:** A receipt proves what bytes were committed, not that the model's answer was factually true or acted upon.
-5. **Metadata visible to the operator:** The receipts service sees statement headers (tenant, instance, sequence, claimed times, terminal state, wire kind, part states, labels) and sender IP addresses, never prompt or response plaintext.
-6. **Out-of-band keys:** No key list inside a bundle or fetched from the receipts service is a trust anchor. Reviewers pin client keys, ledger keys, and TSA certificates out of band.
+1. **The call itself:** A call receipt never proves that an upstream provider sent those bytes or that the call actually happened.
+2. **Time before the service:** Claimed timestamps before service receipt are the customer's own clock with no enforced ordering.
+3. **Completeness and lost tails:** Any client that does not go through the SDK or proxy is invisible. A sequence hole appears inside one instance only once a later statement from that instance arrives. A lost tail on a dead or ephemeral disk (serverless functions, ephemeral containers) or a deleted spool leaves no trace.
+4. **Streaming delivery (`G3`):** `G3` guards completion of a reply, not every streamed byte already displayed to a user before the stream ended.
+5. **Attempt granularity:** Retries and redirects produce one statement per HTTP attempt; nothing groups them. Realtime and Batch APIs are outside scope.
+6. **Which weights ran:** A call receipt (`v1` or `v2`) makes **no weights claim at all** (its `weights` member is reserved and refused). Proving model weights on self-hosted inference requires the separate [Model proof](/verification/model-proof) layer.
+7. **Truth or use:** A receipt proves committed bytes, not that an answer is true or that downstream code used it.
+8. **Metadata visible to the operator:** The receipts service sees statement headers (tenant, instance, sequence, claimed times, terminal state, wire kind, hold outcome, part states, up to 8 labels) and sender IP addresses.
+9. **Ledger restarts and forks:** Pinned ledger keys expose a ledger restarted under a *new* key, not one restarted under the *same* key, a fork, or a parallel ledger. `--genesis-pin` catches same-key restarts and rewrites of pinned links, though not post-genesis forks unless checkpoints land under the same audited bucket prefix.
+10. **No key revocation in pilot:** Lost client keys or ledger keys cannot be revoked; a lost key closes that ledger (`receipts-kit close-ledger`).
+11. **Single per-tenant salt key:** You cannot cryptographically shred a single call's commitments; destroying `salt.key` ends all future reveals for that tenant.
+12. **Unrecognised credentials:** A credential format not covered by the masking rules is committed as sent; revealing that part hands it over.
+13. **Out-of-band keys and held acks:** No key list inside a bundle, on the ledger, or returned by `GET /v1/keys` (`"trust_anchor": false`) is a trust anchor. Held acks kept by a customer who is also the operator catch nothing that party did itself.
+
+## Additional limits of v2 tool parts and `agent-run` walks
+
+- **Labels are the customer's word:** Run IDs, step numbers, and tool call IDs are signed inside the statement (as strong as `C1`), visible in the operator header, and not independently verified against the model provider.
+- **Unsalted `tool_results` fingerprints:** Each entry in v2 `tool_results` carries an unsalted SHA-256 digest of the tool result value, so anyone shown a revealed `tool_results` part can test guesses against low-entropy values such as `"yes"`, `"no"`, or small integers. (The `tool_results` part itself is salted on the ledger, so the operator still sees nothing.)
+- **P2 tool-run records compare customer-signed records:** `agent-run` verifies that the tool result passed into step `N+1` matches the P2 record written when the tool ran, catching post-recording rewrites or swaps — not a customer fabricating the same result in both records.
+- **Server-side provider history:** History stored by a provider behind `previous_response_id` is in no committed part.
+- **Verifier compatibility:** Verifiers `<= 0.2.0rc3` reject `v2` receipts as `CALL_RECEIPT_MALFORMED`.
+
+---
+
+*Tamper-evident, not tamper-proof.*

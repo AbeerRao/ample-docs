@@ -1,0 +1,85 @@
+---
+title: "Architecture overview"
+description: "System layers, G1 through G5 glossary, canonical encoding, and how capture, anchoring, verification, and model proof fit together."
+---
+
+Ample is split into decoupled layers so no single component has to be trusted blindly: the client holds secrets and plaintext, the service appends hash-chained commitments, external anchors bound time and prevent silent rewrites, and an offline open-source verifier checks every signature and digest independently.
+
+## Core design pillars (`G1`–`G5`)
+
+Ample specifications use five shorthand labels (`G1`–`G5`) that appear throughout CLI help, specs, and audits:
+
+| Code | Name | Meaning |
+|---|---|---|
+| **G1** | Claim ladder (`C1`–`C4`, `NONE`) | The verifier never prints a bare pass; every call receipt receives an explicit level from `NONE` to `C4` based on which independent trust anchors were verified. |
+| **G2** | Write-once object-store anchor | Anchor destination backed by S3/MinIO versioning + Object Lock in `COMPLIANCE` mode (`C4` when owned independently of the operator). |
+| **G3** | Durable-before-delivery hold | Optional client-side hold (`hold=True`, `hold_deadline_ms=250` in `1..10000` ms) that waits for the statement to be durably written to SQLite before delivering the response to application code (fails open, records `HELD`, `MISSED`, or `OFF`). |
+| **G4** | Declared-loss statements | When a spool cannot record or submit a call (`NOT_SPOOLED`, `SPOOL_DAMAGED`, `REFUSED_BY_SERVICE`), the client emits a signed `DECLARED_LOSS` statement rather than leaving an unexplained sequence gap. |
+| **G5** | Opt-in local encrypted vault | Client-side AES-256-GCM encrypted store (`Vault`) for keeping `request_body` and `response_body` bytes locally for later selective reveal. Off by default. |
+
+## Data and trust boundaries
+
+```mermaid
+flowchart TB
+  subgraph Customer["Customer boundary (plaintext + client.key + salt.key)"]
+    App["Application / Agent"]
+    SDK["ample-receipts-client or receipts-proxy"]
+    Spool[("SQLite spool + held-acks.jsonl")]
+    Vault[("Optional encrypted Vault / reasoning & logprobs vaults")]
+    App --> SDK
+    SDK --> Spool
+    SDK -.->|"Opt-in local bytes"| Vault
+  end
+
+  subgraph Operator["Receipts operator boundary (zero plaintext + ledger.key)"]
+    API["ample-receipts-service (MUST-93 Bearer auth)"]
+    DB[("PostgreSQL 16 ledger_events / receipts / ledger_signatures")]
+    Worker["Anchor worker"]
+    API --> DB
+    DB --> Worker
+  end
+
+  subgraph External["Independent external anchors"]
+    TSA["Pinned RFC 3161 TSA (C3)"]
+    Bucket["Independent WORM Object Lock Bucket (C4)"]
+  end
+
+  subgraph Auditor["Independent auditor (100% offline)"]
+    Verify["ample-receipts-verifier (bundle, reveal-call, agent-run, --report)"]
+  end
+
+  Spool -->|"POST /v1/statements (salted SHA-256 commitments)"| API
+  API -->|"Signed ack (seq, chain_hash, sig)"| Spool
+  Worker --> TSA
+  Worker --> Bucket
+  DB -->|"Exported bundle"| Verify
+  Spool -->|"for-auditor/ (public keys + held-acks)"| Verify
+  Bucket -->|"Auditor's own read-only listing"| Verify
+```
+
+## Canonical serialization and signing
+
+Ample avoids parser-differential bugs by fixing two deterministic encodings:
+
+- **`ample-canon-v1` (length-prefixed canonical envelope):** Used for canonical receipts on the ledger (`receipts.jsonl` and `receipt.txt`). Every key and byte string carries an explicit byte length so two different structures can never collide.
+- **Fenced RFC 8785 JSON Canonicalization Scheme (JCS):** Used for all service HTTP JSON responses, signed call statements, JSON part commitments (`SHA-256("ample-trace-commitment-v1\0" || salt || JCS(...))`), offline licenses (`ample.license.v1`), and monthly usage reports (`ample.usage-report.v1`).
+- **RFC 9162 Merkle Tree Hash (`rfc9162-sha256`):** Each call statement rolls all committed part digests into a single `root` digest in fixed part order.
+- **Ed25519 with RFC 8032 weak-key rejection:** Used across client keys, ledger keys, host weights keys, and license signing keys, with strict domain separation prefixes per artifact type.
+
+## Self-hosted model-proof extension
+
+Call receipts alone (`C1`–`C4`) intentionally make **no weights claim** (`proves.md` §13 item 5). For self-hosted open-weight inference (SGLang / vLLM), Ample adds a detached model-proof layer:
+
+```mermaid
+flowchart LR
+  Engine["SGLang / vLLM + plugin-v0.3.1"] -->|"Startup opened weights"| LoadRec["SignedLoadRecord (host key)"]
+  Weights["Model weights dir"] -->|"Offline hash"| Manifest["ample-weights-fingerprint-v1"]
+  Proxy["receipts-proxy (--inject-logprobs)"] -->|"Micro-nat top-5 logprobs"| LP["logprobs_call (calibrate / verify)"]
+  Proxy -->|"Statement + labels"| Stmt["Signed call receipt (client key)"]
+  Stmt --> Join["call_join (ample-call-join-v1)"]
+  LoadRec --> Join
+  Manifest --> Join
+  LP --> Join
+```
+
+See [Model proof](/verification/model-proof) for exact commands, key boundaries, and hosted API comparisons.

@@ -1,0 +1,43 @@
+---
+title: "CLI reference"
+description: "Complete command reference for the unified ample CLI, ample-receipts client CLI, ample-receipts-service CLI, and license/usage utilities."
+---
+
+Ample provides focused CLIs for each role — auditors, application developers, Kubernetes operators, and service administrators.
+
+## 01 Unified `ample` CLI (source checkout)
+
+`ample` (`ample/cli.py`, stdlib-only at import time with lazy subcommand dispatch) consolidates six workflows under one entrypoint:
+
+| Command | Delegates to | Purpose |
+|---|---|---|
+| `ample version [--json]` | `ample/cli.py` | Prints `service`, `verifier`, and `client` component versions. |
+| `ample verify <subcmd> ...` | `ample_replay.verify` | Runs `bundle`, `reveal-call`, `agent-run`, `genesis-pin`, `fingerprint`, `weights`, `export`, `reveal`, or `reveal-trace`. |
+| `ample reveal ...` | `ample_replay.verify reveal-call` | Convenience alias for verifying a selectively revealed **call receipt** part (not routing-receipt `reveal`). |
+| `ample model-proof logprobs ...` | `ample.evidence.model_proof.logprobs_call` | `convert-proxy-export`, `calibrate`, and `verify` per-token logprobs. |
+| `ample model-proof join ...` | `ample.evidence.model_proof.call_join` | `build` and `verify` detached 6-artifact `ample-call-join-v1` proofs. |
+| `ample k8s ...` | `deploy/receipts-k8s/cli.py` | `build-context`, `init-secrets`, and `render` for raw Kubernetes manifests (exits `2` outside a source checkout). |
+| `ample usage-report <generate\|verify> ...` | `ample_receipts.usage_report` | Generates and verifies air-gapped zero-plaintext monthly usage reports (`ample.usage-report.v1`). |
+
+## 02 Client SDK CLIs (`ample-receipts-client`)
+
+| Command | Purpose |
+|---|---|
+| `ample-receipts init --dir DIR --tenant T --service-url URL --api-key-file FILE --ledger-keys FILE [--ca-file FILE]` | Initializes `receipts.json`, `client.key` (`0600`), and `salt.key` (`0600`). |
+| `ample-receipts status --dir DIR [--offline]` | Reports folder health, spool backlog, and key status. |
+| `ample-receipts handover --dir DIR --out DIR2` | Exports public `ledger-keys.json`, `client-keys.json`, and merged `held-acks.jsonl` across both `spool.sqlite` and `tool-spool.sqlite`. |
+| `python -m ample_receipts_client.held_acks --spool FILE [...] --out FILE` | Merges held acks from one or more spools (`0600`, refuses overwrite). |
+| `python -m ample_receipts_client.reveal ...` | Writes a single-part selective reveal folder (`receipt.txt`, `<part>.bin/.json`, `<part>.salt`). |
+| `python -m ample_receipts_client.run_reveal ...` | Writes an `ample-agent-run-manifest-1` or `-2` reveal directory for `agent-run`. |
+| `python -m ample_receipts_client.submit PAIRS ...` | After-the-fact batch submission of v1 statements from JSONL request/response pairs. |
+| `python -m ample_receipts_client.demo <init\|run\|handover> ...` | Self-contained mock demo runner for testing a receipts service end to end. |
+
+## 03 Receipts service & ops CLIs
+
+| Command | Purpose |
+|---|---|
+| `python -m ample_receipts.service <serve\|open\|check\|version> [--live-database]` | Runs FastAPI server (`--host 127.0.0.1 --port 8480`), opens/checks ledger readiness, or prints service/schema version (`--live-database` required on PG port `5432`). |
+| `python -m ample_receipts.anchor_service bucket-check --config FILE [--probe] [--listing-out DIR]` | Verifies `C4` S3/MinIO `COMPLIANCE` Object Lock bucket and exports auditor `--bucket-listing`. |
+| `python -m ample_receipts.support bundle --live-database --out FILE [--journal-days 7]` | Produces a zero-secret `0600` JSON diagnostic bundle for support (default `7` days, range `1..90`). |
+| `python -m ops.license.license_cli <keygen\|mint\|verify\|inspect>` | Offline Ed25519 license keypair generation, minting, verification, and inspection. |
+| `sudo receipts-kit <subcmd>` | All 23 Ubuntu 24.04 VM kit operational commands. See [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit). |

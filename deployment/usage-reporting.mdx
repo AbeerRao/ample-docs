@@ -1,0 +1,42 @@
+---
+title: "Air-gapped monthly usage reporting"
+description: "Generate and verify zero-plaintext monthly usage reports (ample.usage-report.v1) for air-gapped contract true-ups via ample usage-report."
+---
+
+Air-gapped and self-hosted enterprise deployments can generate a compact, zero-plaintext monthly usage summary (`ample.usage-report.v1`) for quarterly or annual contract reporting without any outbound telemetry.
+
+## 01 What is included (and excluded)
+
+- **Included:**
+  - `schema` (`"ample.usage-report.v1"`), `month` (`YYYY-MM`, UTC half-open interval `[month_start, next_month_start)`), `generated_at_utc`, `service_version`, optional `license_id` and `customer_id`.
+  - `bundle_count`, `issuers_count`, sorted `bundle_manifest_sha256s` (proving which verified bundles were counted).
+  - `totals`: `events_total`, `call_receipts`, `call_receipts_v2`, `key_notices`, `anchor_notices`, `model_proof_calls`.
+  - Optional Ed25519 `signature` (`rule: "ample-usage-report-signature-v1"`, domain `"ample-usage-report-signature-v1\x00" + key_id + "\x00" + payload_sha256`).
+- **Strictly excluded:** Zero prompt or answer bytes, zero reasoning text, zero raw tenant or issuer strings, zero statement IDs, zero salts, and zero keys.
+
+## 02 Generate a monthly report
+
+Pass one or more exported `ample-receipt-bundle-v1` directories (the command verifies each bundle's `manifest.json` SHA-256 digests for `ledger.jsonl` and `receipts.jsonl` before counting, and writes `--out` with `O_NOFOLLOW` regular-file safety):
+
+```bash
+ample usage-report generate \
+  --bundle ./bundle-tenant-a \
+  --bundle ./bundle-tenant-b \
+  --month 2026-12 \
+  --license-id <LICENSE_UUID> \
+  --customer-id cust-001 \
+  --signing-key ./client.key \
+  --out ./usage-2026-12.json
+```
+
+*(Shorthand `ample usage-report --bundle ... --month 2026-12 ...` also works; `--signing-key` accepts a `0600` ledger or client signing key.)*
+
+## 03 Verify a signed report offline
+
+```bash
+ample usage-report verify \
+  --report ./usage-2026-12.json \
+  --public-keys ./client-public-keys.json
+```
+
+`--public-keys` accepts `ample.ledger-public-keys.v1`, `ample.client-public-keys.v1`, or `ample.weights-host-keys.v1`. Exit codes: `0` (`VERIFIED`), `1` (signature/schema mismatch), `2` (usage/unreadable file).

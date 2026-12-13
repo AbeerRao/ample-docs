@@ -1,0 +1,55 @@
+---
+title: "Ubuntu 24.04 VM kit (receipts-kit)"
+description: "Deploy and operate Ample on a single Ubuntu 24.04 x86_64 VM using deploy/receipts-kit/: customer.toml, all 23 subcommands, CMS backups, monitoring, and upgrades."
+---
+
+For teams running on a dedicated Linux VM instead of Kubernetes, the `ample-receipts-service` bundle ships `deploy/receipts-kit/` targeting **Ubuntu 24.04 x86_64** with systemd, Python 3.12, PostgreSQL 16, and nginx.
+
+## 01 Configuration (`customer.toml`)
+
+Start from `deploy/receipts-kit/customer.toml.example` and configure:
+
+- `[service]`: `domain`, `service_root`, `issuer`, `tenant`, and optional `extra_nginx_include` (must be an absolute path under `/etc/nginx/` ending in `.conf`, `[A-Za-z0-9._/-]` only, no `..`, max 255 chars; emits `include <path>;` in the nginx `server` block right above `location / { return 404; }` so custom subpath routes survive `receipts-kit apply`).
+- `[tls]`: `mode = "files"` (nginx terminates TLS on 443 with your cert/key; port 80 redirects 301 to HTTPS) or `mode = "load_balancer"` (nginx listens on `127.0.0.1:<local_port>`).
+- `[tsa]`: RFC 3161 Time-Stamp Authority URL and pinned certificate path (`receipts-kit tsa-pin`).
+- `[anchor]` and `[anchor.bucket]`: `bucket` (`auditor`, `third_party`, or `customer` ownership declaration) or `directory` (local WORM directory).
+- `[postgresql]`: `local` Unix socket or `tcp` (enforces `sslmode=verify-full`).
+- `[backup]`: required explicit choice — OpenSSL 3 CMS AES-256-GCM encrypted `.tar.cms` backups + optional off-site S3 Object Lock upload.
+- `[monitor]`: enabled by default (14 local health checks writing private `0640` `status.json`, plus optional dead-man's-switch ping URLs in `monitor-ping.env`).
+
+## 02 Provisioning and daily operations
+
+```bash
+# 1. Validate customer.toml and install binaries, Postgres roles, systemd units, and nginx
+sudo receipts-kit check-config
+sudo receipts-kit install
+sudo receipts-kit tsa-pin
+sudo receipts-kit provision
+
+# 2. Verify host health, trigger first anchor checkpoint, and issue a client API key
+sudo receipts-kit status
+sudo receipts-kit health
+sudo receipts-kit anchor-once
+sudo receipts-kit api-key --name prod-app
+
+# 3. Export a verifiable bundle for offline audit
+sudo receipts-kit export /root/export-bundle
+```
+
+## 03 All 23 `receipts-kit` subcommands
+
+| Category | Subcommands |
+|---|---|
+| **Install & config** | `check-config`, `install`, `tsa-pin`, `provision`, `apply`, `migrate`, `version`, `upgrade` |
+| **Daily operations** | `status`, `health`, `ping-test`, `anchor-once`, `export`, `restart`, `logs`, `bucket-check` |
+| **Keys & ledger lifecycle** | `api-key`, `api-key-revoke`, `rotate-key`, `close-ledger` |
+| **Backups & support** | `backup`, `restore`, `support-bundle` |
+
+## 04 Encrypted backups and restore drill
+
+`receipts-kit backup` produces OpenSSL 3 CMS (`AES-256-GCM`) encrypted archives (`<tenant>-<UTC>.tar.cms`) using your public backup encryption certificate so the VM never holds the backup decryption private key. Practice `receipts-kit restore` on a clean drill VM before relying on backups in production.
+
+## 05 Upgrades and ledger closure
+
+- **Upgrades:** Verify the new signed service tarball with `check-release.sh`, then run `sudo receipts-kit upgrade <unpacked-dir>`. Upgrades are forward-only; keep a verified `.tar.cms` backup before upgrading.
+- **Key rotation & closure:** Rotate the ledger key cleanly with `sudo receipts-kit rotate-key`. If a ledger signing key is ever lost or compromised, close that ledger permanently with `sudo receipts-kit close-ledger` and start a new ledger under a new key.

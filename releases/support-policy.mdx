@@ -1,0 +1,49 @@
+---
+title: "Support and end-of-life policy"
+description: "Release maintenance windows, security fix guarantees, zero-telemetry support bundles, and upgrade policy for Ample receipts distributions."
+---
+
+ISRM Labs AB maintains a clear, predictable support lifecycle across all three release units: `ample-receipts-service` (with install kits), `ample-receipts-client`, and `ample-receipts-verifier`. Pre-release `-rc.N` builds are not supported unless stated in writing.
+
+## 01 Maintenance and end-of-life windows
+
+| Support tier | Window | Notes |
+|---|---|---|
+| **Bug fixes** | Current `MAJOR.MINOR` release line + previous release line for **6 months** after the newer line's first stable release | Direct upgrades are supported from every release line still receiving fixes. |
+| **Security fixes** | Every non-EOL release line | Reported via `SECURITY.md` or your written agreement contact. |
+| **End of life (EOL)** | **12 months** after the next `MAJOR.MINOR` line's first stable release | **At least 6 months** advance notice sent via your written agreement contact. |
+| **Downgrades** | Not supported across schema migrations | Database migrations are forward-only; restore a verified pre-upgrade backup instead. |
+
+## 02 Zero-telemetry support bundles
+
+Ample never sends telemetry or diagnostics automatically. When requesting support, generate a scrubbed, zero-secret `0600` JSON diagnostic bundle and send it through your agreed channel:
+
+<Tabs>
+  <Tab title="Ubuntu VM kit">
+    ```bash
+    sudo receipts-kit support-bundle /root/support-bundle.json
+    ```
+  </Tab>
+  <Tab title="Direct Python CLI">
+    ```bash
+    python -I -m ample_receipts.support bundle \
+      --live-database \
+      --journal-days 7 \
+      --out /tmp/support-bundle.json
+    ```
+    *(`--journal-days` accepts `1..90`, default `7`.)*
+  </Tab>
+</Tabs>
+
+## 03 What never to send to support
+
+Never attach or paste any of the following into a support ticket:
+- Private signing or encryption keys (`client.key`, `salt.key`, `vault.key`, `ledger.key`, `host-weights.key`, `license-signing.key`)
+- Bearer API tokens (`api.token`, `api-keys.json`)
+- PostgreSQL passwords (`pgpass`, `admin.pgpass`) or raw database dumps
+- S3 / MinIO bucket write credentials
+- Plaintext customer prompts, answers, reasoning vaults, or unredacted receipt reveals
+
+## 04 Note on offline licensing
+
+When `AMPLE_RECEIPTS_LICENSE_REQUIRED` is unset or `false` (default), deployments run with no expiry or license check. When commercial deployments enable offline licensing (`AMPLE_RECEIPTS_LICENSE_REQUIRED=1`), `ample.license.v1` enforces expiry with a non-breaking 30-day grace window (`IN_GRACE`) and never prevents exporting or verifying historical bundles offline. See [Offline licensing](/deployment/offline-licensing).

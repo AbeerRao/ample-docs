@@ -1,11 +1,23 @@
 ---
 title: "Offline verifier and HTML report"
-description: "Verify receipt bundles, selective reveals, agent runs, and generate self-contained offline HTML audit reports."
+description: "Complete CLI reference for ample-receipts-verifier (0.5.1, Apache-2.0): all 9 subcommands, 3-step audit runner, offline HTML --report, and exit codes."
 ---
 
-`ample-receipts-verifier` (`0.5.1`, Apache-2.0) is standard-library-only for core verification and runs 100% offline.
+`ample-receipts-verifier` (`0.5.1`, Apache-2.0) has **zero runtime dependencies** for core verification (`dependencies = []`) and makes zero network requests. Optional extra `ample-receipts-verifier[export]` adds `psycopg[binary]>=3.1` solely for PostgreSQL bundle export.
 
-## 01 Verify a bundle (`C1`–`C4`) + HTML report
+Run in isolated Python mode (`python -I -B -m ample_replay.verify ...`) or via `ample verify ...` in a source checkout.
+
+## 01 Standard exit codes
+
+| Exit code | Meaning |
+|---|---|
+| `0` | `INTACT` / `MATCH` / written cleanly (for `agent-run`: zero walk defects) |
+| `1` | `FINDINGS` / `MISMATCH` / refused (`agent-run`: `>= 1` walk defect) |
+| `2` | Usage error, unreadable file, duplicate `_Once` flag, or refused output path (symlink/directory/existing `O_EXCL` target) |
+
+## 02 All `ample_replay.verify` subcommands
+
+### `bundle` — Verify a receipt bundle (`C1`–`C4`, `NONE`) + HTML `--report`
 
 ```bash
 python -I -B -m ample_replay.verify bundle ./bundle \
@@ -13,41 +25,102 @@ python -I -B -m ample_replay.verify bundle ./bundle \
   --client-keys ./for-auditor/client-keys.json \
   --held-acks ./for-auditor/held-acks.jsonl \
   --check-anchors --tsa-cert ./tsa-root.der \
+  --genesis-pin ./genesis-pin.json \
   --bucket-listing ./bucket-listing \
   --report ./audit-report.html
 ```
 
-Exit codes:
-- `0` — `INTACT` (zero findings).
-- `1` — `FINDINGS` (one or more signature, chain, manifest, anchor, or sequence defects detected).
-- `2` — Refused (unreadable input, symlink/directory refusal on `--report`, or invalid arguments).
+Options:
+- `--keys FILE` or `--trust-bundle-keys` (note: `--trust-bundle-keys` caps every call receipt at `C1`).
+- `--client-keys FILE` — pinned customer client public keys (required to reach `C1`+).
+- `--held-acks FILE` — customer's held service acknowledgements.
+- `--check-anchors` — enable checkpoint verification; pair with `--tsa-cert FILE ...` (repeatable, `C3`), `--anchor-dir DIR` (WORM directory), and `--genesis-pin FILE`.
+- `--bucket-listing DIR` — auditor-fetched write-once bucket listing (`C4`).
+- `--host-keys FILE` — pinned inference host public keys (for weights statements inside bundles).
+- `--replay` — full arbiter decision replay (requires full Ample distribution; exits `2` in the lean PyPI verifier wheel).
+- `--report FILE` — writes a self-contained offline HTML5 audit report (`O_NOFOLLOW`, refuses symlinks/directories with exit `2`).
 
-### What `--report` produces
+**Offline HTML `--report` properties:**
+- Zero JavaScript, zero external network assets, strict CSP (`default-src 'none'; style-src 'unsafe-inline'; img-src data:;`).
+- Shows exact verdict (`INTACT` or `FINDINGS (N)` — never a bare `PASS`), `C4`/`C3`/`C2`/`C1`/`NONE` counts + full level legend, anchor/bucket/genesis tables, and closing invariant `Tamper-evident, not tamper-proof.`.
+- Whenever total call receipts exceed **50** (`_COMPACT_TABLE_THRESHOLD = 50`), any Flagged/`NONE` rows are hoisted prominently above a collapsible `<details>` table of all receipts so 500+ call bundles open cleanly in any browser.
 
-The generated HTML file is self-contained and air-gap safe:
-- Strict Content Security Policy (`default-src 'none'; style-src 'unsafe-inline'; img-src data:;`) with zero JavaScript and zero external network requests.
-- Displays the exact verdict (`INTACT` or `FINDINGS (N)`), `C4`/`C3`/`C2`/`C1`/`NONE` counts with the full level legend, anchor proof table, highlighted tamper findings, and a collapsible per-receipt table for 500+ calls.
-
-## 02 Verify an agent tool-use run
+### `reveal-call` — Verify one selectively revealed call part
 
 ```bash
-python -I -B -m ample_replay.verify agent-run ./bundle \
-  --keys ./for-auditor/ledger-keys.json \
-  --client-keys ./for-auditor/client-keys.json \
-  --manifest ./run-manifest.json
+python -I -B -m ample_replay.verify reveal-call \
+  --receipt ./reveal/receipt.txt \
+  --part response_body \
+  --data-file ./reveal/response_body.bin \
+  --salt-file ./reveal/response_body.salt
 ```
 
-Detects missing steps, unanswered tool calls, mutated tool results (`TOOL_RESULT_DIFFERS`), tampered P2 tool reveals (`TOOL_REVEAL_MISMATCH`), and unrevealed tool records (`NO_REVEAL`).
+Valid `--part` names: the 9 v1 parts (`request_body`, `request_head`, `upstream`, `response_body`, `response_head`, `upstream_request_id`, `parsed_answer`, `reported_model`, `usage`) plus 2 v2 parts (`tool_calls`, `tool_results`). All four flags are single-use (`_Once`), and unknown args are never echoed back (prevents accidentally leaking salts).
 
-## 03 Unified `ample` CLI
-
-When installed from a source checkout (`pyproject.toml`), `ample` wraps the core workflows under one entrypoint:
+### `genesis-pin` — Write an immutable first-checkpoint pin (`ample-genesis-pin-v1`)
 
 ```bash
-ample version --json
-ample verify bundle ./bundle --keys ... --report ./audit-report.html
-ample reveal --receipt ./receipt.txt --part response_body --data-file ... --salt-file ...
-ample model-proof logprobs --help
-ample model-proof join --help
-ample k8s --help
+python -I -B -m ample_replay.verify genesis-pin ./bundle \
+  --keys ./for-auditor/ledger-keys.json \
+  --tsa-cert ./tsa-root.der \
+  --out ./genesis-pin.json
+```
+
+Verifies the bundle with `--check-anchors`; if `INTACT` and at least one TSA-stamped checkpoint exists, writes the lowest-seq TSA-stamped checkpoint (`O_CREAT|O_EXCL`, never overwrites). Pinning `--genesis-pin` on subsequent audits detects same-key ledger restarts and rewrites of the genesis checkpoint.
+
+### `agent-run` — Walk multi-step tool-use and computer-use runs
+
+See [Agent run verification](/verification/agent-runs) for full flags, `manifest-1` vs `manifest-2`, and all 7 defect / 10 note codes.
+
+### `fingerprint` and `weights` — Offline model weights manifests
+
+```bash
+# Write ample-weights-fingerprint-v1 manifest (O_EXCL, never overwrites)
+python -I -B -m ample_replay.verify fingerprint /path/to/model-weights --out ./manifest.json
+
+# Verify a weights receipt against a directory or manifest (and optional host statement / call record)
+python -I -B -m ample_replay.verify weights \
+  --receipt ./weights-receipt.txt \
+  --manifest ./manifest.json \
+  [--dir /path/to/model-weights] \
+  [--host-keys ./host-keys.json --statement ./weights-statement.json] \
+  [--proof-inputs ./proof-inputs.json [--call-record ./call-record.json [--model-config ./config.json]]]
+```
+
+### `export` — Read-only PostgreSQL bundle export (`[export]` extra)
+
+```bash
+AMPLE_RECEIPTS_DATABASE_URL="postgresql+psycopg://..." \
+python -I -B -m ample_replay.verify export \
+  --out ./bundle \
+  --issuer receipts-prod \
+  [--keys ./ledger-keys.json] \
+  [--anchor-dir /var/lib/ample-receipts/worm] \
+  [--role receipts_reader]
+```
+
+Database URLs are read strictly from `AMPLE_RECEIPTS_DATABASE_URL` or libpq env vars (never argv) and exported inside a single `REPEATABLE READ READ ONLY` transaction over `public.ledger_events`, `public.receipts`, and `public.ledger_signatures`.
+
+### `reveal` and `reveal-trace` — Routing and v4 trace receipts
+
+- `reveal --receipt FILE --field NAME --text-file FILE --salt-file FILE` (routing receipts, spec §3.5; salt file must be 64 lower-case hex chars + optional `\n`).
+- `reveal-trace --receipt FILE --part NAME --data-file FILE --salt-file FILE --proof-file FILE` (v4 trace receipts).
+
+## 03 All-in-one 3-step auditor helper (`ample_replay.verify.audit`)
+
+Runs `bundle` verification, `reveal-call`, and confirms the revealed receipt's standing inside the bundle in a single command (prints `ALL PASS` exit `0`, or `FAILED: ...` exit `1`):
+
+```bash
+python -I -B -m ample_replay.verify.audit \
+  --bundle ./bundle \
+  --keys ./for-auditor/ledger-keys.json \
+  --client-keys ./for-auditor/client-keys.json \
+  --held-acks ./for-auditor/held-acks.jsonl \
+  --tsa-cert ./tsa-root.der \
+  --bucket-listing ./bucket-listing \
+  --genesis-pin ./genesis-pin.json \
+  --reveal-receipt ./reveal/receipt.txt \
+  --reveal-part response_body \
+  --reveal-data-file ./reveal/response_body.bin \
+  --reveal-salt-file ./reveal/response_body.salt
 ```

@@ -1,0 +1,62 @@
+---
+title: "Kubernetes (raw manifest kit)"
+description: "Deploy rootless Ample on Kubernetes without Helm using deploy/receipts-k8s/: build-context, init-secrets, render, 3-way mTLS, and validation drills."
+---
+
+For Kubernetes teams that prefer rendered static YAML manifests over Helm, `deploy/receipts-k8s/` provides a deterministic three-step kit (`./deploy/receipts-k8s/receipts-k8s` or `ample k8s`).
+
+## 01 Three-step deployment workflow
+
+<Steps>
+  <Step title="Build the rootless image context">
+    ```bash
+    ./deploy/receipts-k8s/receipts-k8s build-context \
+      --bundle-dir ./ample-receipts-service-0.2.1 \
+      --base-image python:3.12-slim@sha256:<DIGEST> \
+      --tag ample-receipts-service:0.2.1 \
+      --out ./build-ctx
+    ```
+    *(Or pass `--wheel` and `--requirements` directly.)*
+  </Step>
+
+  <Step title="Generate tenant secrets locally">
+    Configure `k8s-values.toml` from `deploy/receipts-k8s/k8s-values.toml.example`, then generate `ledger.key`, `ledger-public.json`, `api-keys.json`, `client-token.txt`, `pgpass`, `admin.pgpass`, and `kubectl-apply-secrets.sh`:
+
+    ```bash
+    ./deploy/receipts-k8s/receipts-k8s init-secrets \
+      --config ./k8s-values.toml \
+      --out ./secrets-out
+    ```
+    Save `ledger-public.json` out of band for auditors and never commit `./secrets-out`.
+  </Step>
+
+  <Step title="Validate and render manifests">
+    ```bash
+    ./deploy/receipts-k8s/receipts-k8s render --config ./k8s-values.toml --check
+    ./deploy/receipts-k8s/receipts-k8s render --config ./k8s-values.toml --out ./manifests
+    kubectl apply -f ./manifests
+    ```
+
+    Rendered manifests include:
+    - `00-configmap-anchor.yaml`, `10-pvc-anchor-state.yaml`
+    - Optional `15-postgres.yaml` (when `postgresql.mode = "bundled"`)
+    - `20-service-api.yaml`, `30-deployment-anchor.yaml`, `40-job-bootstrap.yaml`
+    - Optional `50-httproute.yaml` (Gateway API) and `60-networkpolicy.yaml` (`extra_ingress_namespaces`)
+  </Step>
+</Steps>
+
+## 02 Enterprise integrations
+
+- **CloudNativePG (`external` Postgres):** Supports `sslrootcert_secret` (mounts CNPG's `<cluster>-ca` Secret directly) with `sslmode=verify-full` and normalized database naming (`receipts_<underscores>`). Ensure CNPG's bootstrap role has `createrole: true`.
+- **MinIO / S3 internal CA (`C4`):** Configure `ca_configmap` or `ca_secret` + `ca_key` under `[anchor.bucket]` to mount `AWS_CA_BUNDLE` into both the anchor Deployment and bootstrap Job.
+- **OpenBao / Vault via ESO:** Reference `examples/openbao-test/` (`deletionPolicy: Retain`) to sync runtime and bootstrap secrets from an OpenBao `ClusterSecretStore`.
+- **3-way mTLS and air-gapped TSA:** Supports Gateway -> API TLS, API/Anchor -> Postgres `sslmode=verify-full` + optional `PGSSLCERT`/`PGSSLKEY`, and internal RFC 3161 TSA (note: an operator-run TSA only binds an auditor who trusts that TSA independently).
+
+## 03 Included verification harnesses (`drills/`)
+
+| Harness | Purpose |
+|---|---|
+| `deploy/receipts-k8s/drills/verify_k8s_deploy.py` | 6-point live deployment gate (pod readiness, rootless UID, DB migration, key intro, statement append, anchor check). |
+| `deploy/receipts-k8s/examples/openbao-test/verify_openbao_eso.py` | Verifies External Secrets Operator syncing from OpenBao without plaintext secrets in Git. |
+| `deploy/receipts-k8s/drills/weights_tamper_drill.py` | 4-phase safetensors manifest + 1-byte tamper + runtime hot-swap refusal drill. |
+| `deploy/receipts-k8s/drills/hermes_soak_driver.py` | Sustained concurrent load soak test against `receipts-proxy` and `ample-receipts-service`. |

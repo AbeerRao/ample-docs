@@ -1,0 +1,86 @@
+---
+title: "Offline licensing"
+description: "Air-gapped Ed25519 license files (ample.license.v1), TSA/ledger clock-rollback guard, non-breaking grace periods, channels, tiers, and CLI."
+---
+
+Ample never phones home to a remote license server. Self-hosted commercial deployments use a cryptographically signed offline license file (`ample-license.json`, schema `ample.license.v1`) validated locally against a pinned ISRM Labs public licensing key (`ample.license-public-keys.v1`).
+
+## 01 Schema, channels, and tier defaults
+
+Every `ample.license.v1` payload is canonicalized with RFC 8785 JCS and domain-separated Ed25519 signed (`"ample.license.v1\x00" + canonical_json_bytes`, rejecting RFC 8032 weak keys, unknown fields, and duplicate JSON keys).
+
+- **Channels supported in one unified format:**
+  - `direct` — Direct B2B / Stripe customer deployment
+  - `oem_bundled` — Bundled OEM hardware / sovereign rig partner (`partner_id` + `external_ref` holding `rig_id`)
+  - `marketplace` — Third-party cloud / app store listing (`partner_id` + `external_ref` holding subscription ID)
+- **Required fields:** `schema`, `license_id` (UUID4), `customer_id`, `org_name`, `channel`, `tier`, `issued_at_utc`, `expires_at_utc`, `grace_days` (default `30`), `entitlements`, `key_id`, `signature`. Optional: `partner_id`, `external_ref`, `updates_until_utc`.
+
+| Tier | `max_tenants` | `c4_anchoring` | `model_proof_plugin` | `ha_replicas` | `metrics` |
+|---|---|---|---|---|---|
+| `pilot` | `1` | `false` | `false` | `1` | `true` |
+| `pro` | `5` | `true` | `false` | `2` | `true` |
+| `enterprise` | `100` | `true` | `true` | `10` | `true` |
+| `partner` | `25` | `true` | `true` | `5` | `true` |
+
+## 02 Clock-rollback guard and non-breaking lifecycle
+
+To prevent clock-rollback tampering on air-gapped VMs without phoning home, `ample_receipts/license.py` evaluates expiry against:
+
+```text
+effective_now = max(system_utc, last_tsa_utc, last_ledger_utc)
+```
+
+If `max(last_tsa_utc, last_ledger_utc) - system_utc > 60s`, the service sets `clock_rollback_detected = true` and raises `ample_license_clock_rollback = 1` in `/metrics` and `/readyz`.
+
+| State (`LicenseState`) | `valid` | Behavior |
+|---|---|---|
+| `UNCONFIGURED` | `false` | Service runs normally when `AMPLE_RECEIPTS_LICENSE_REQUIRED=0` (default); refuses startup when `REQUIRED=1`. |
+| `VALID` | `true` | Normal operation (`> 30` days remaining). |
+| `EXPIRING_SOON` | `true` | `<= 30` days before `expires_at_utc`; continues full operation and exposes countdown in `ample_license_days_remaining`. |
+| `IN_GRACE` | `true` | Past `expires_at_utc` but within `grace_days` (`30` default); **continues accepting statements cleanly** (never silently drops receipts). |
+| `EXPIRED` / `INVALID` | `false` | Startup fails closed when `AMPLE_RECEIPTS_LICENSE_REQUIRED=1`. Historical bundle `export` and offline `verify` always remain available. |
+
+## 03 Service environment variables and Helm configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `AMPLE_RECEIPTS_LICENSE_FILE` | *(unset)* | Absolute path to `ample-license.json` |
+| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | *(unset)* | Absolute path to `ample.license-public-keys.v1` |
+| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | `false` (`"0"`) | When `true` (`"1"`), both files are required and startup fails closed unless `valid=true`. |
+
+In Helm (`deploy/charts/ample-receipts/`), mount the license Secret strictly read-only (`0440` for rootless UID `10001`):
+
+```yaml
+license:
+  enabled: true
+  required: true
+  secretName: ample-receipts-license
+  secretKey: ample-license.json
+  publicKeyConfigMap: ample-license-public-keys
+  publicKeyKey: license-public-keys.json
+```
+
+## 04 Offline license CLI (`ops.license.license_cli`)
+
+```bash
+# Generate dedicated license signing keypair (separate from release & ledger keys; 0600 private key)
+python -m ops.license.license_cli keygen \
+  --private-out ./license-signing.key \
+  --public-out ./license-public-keys.json
+
+# Mint a signed offline license
+python -m ops.license.license_cli mint \
+  --private-key ./license-signing.key \
+  --customer-id cust-001 --org-name "Example Corp" \
+  --channel oem_bundled --partner-id partner-01 --external-ref rig-42 \
+  --tier enterprise --expires-at 2027-12-31T00:00:00Z \
+  --out ./ample-license.json
+
+# Verify offline (including optional clock-rollback check) or inspect structure
+python -m ops.license.license_cli verify \
+  --license ./ample-license.json \
+  --public-keys ./license-public-keys.json \
+  --last-tsa-utc 2026-12-13T00:00:00Z
+
+python -m ops.license.license_cli inspect --license ./ample-license.json
+```

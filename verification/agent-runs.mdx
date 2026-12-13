@@ -1,0 +1,68 @@
+---
+title: "Agent run verification"
+description: "Audit multi-step agent loops, v2 tool_calls/tool_results links, P2 tool-run records, and browser/computer-use runs with ample_replay.verify agent-run."
+---
+
+The `agent-run` walker reconstructs a labelled multi-step agent execution from an exported receipt bundle, verifies step continuity, checks that every tool result sent in step `N+1` answers a tool call emitted by the model in step `N`, and (under `manifest-2`) checks that tool results sent back to the model match the P2 tool-run records written when each tool executed.
+
+## 01 Command
+
+```bash
+python -I -B -m ample_replay.verify agent-run ./bundle \
+  --keys ./for-auditor/ledger-keys.json \
+  --client-keys ./for-auditor/client-keys.json \
+  --held-acks ./for-auditor/held-acks.jsonl \
+  --check-anchors --tsa-cert ./tsa-root.der \
+  --bucket-listing ./bucket-listing \
+  --genesis-pin ./genesis-pin.json \
+  [--run <RUN_UUID>] \
+  --manifest ./run-reveal/manifest.json
+```
+
+All flags are single-use (`_Once`), and unknown arguments are never echoed. Output prints:
+- `agent-run: bundle verdict INTACT|FINDINGS`
+- Per-run `STEP` and `TOOL` lines with each receipt's `C1`–`C4`/`NONE` level
+- `result: DEFECTS <n> NOTES <n>`
+
+**Exit codes:**
+- `0` — zero walk defects (even if the underlying bundle verdict is `FINDINGS`, inspect both lines).
+- `1` — one or more walk **defects** (`DEFECTS >= 1`).
+- `2` — usage error, unreadable file, or refused manifest.
+
+## 02 Manifest formats (`manifest-1` vs. `manifest-2`)
+
+| Format | What it carries | What `agent-run` can verify |
+|---|---|---|
+| `ample-agent-run-manifest-1` | Step reveals only (`parsed_answer`, `request_body`, or v2 `tool_calls` + `tool_results`). | Step order, missing steps, and that step `N+1` tool results answer step `N` tool calls by ID. Under v2, checks the link from `tool_calls` + `tool_results` **without revealing either `request_body`**. |
+| `ample-agent-run-manifest-2` | Everything in `manifest-1` **plus** per-step `tools` reveals (`response_body` / `request_body`) for P2 `tool_run=ample-tool-run-1` records. | Also verifies that the tool result passed into step `N+1` matches the P2 record written when the local tool (file edit, shell exec, browser click/screenshot) executed, catching post-recording rewrites, truncations, or cross-call swaps. |
+
+*(v2 link checking is used only when both consecutive steps are v2 statements and all three parts are revealed; v1 and v2 readings are never mixed on one link.)*
+
+## 03 Exact defect and note tokens
+
+### Defects (7 — cause exit `1`)
+
+| Defect token | Meaning |
+|---|---|
+| `RUN_NOT_FOUND` | Requested `--run ID` does not appear in the bundle. |
+| `RUN_STEP_MISSING` | A step number below the highest step has no call receipt. |
+| `REVEAL_MISMATCH` | A step reveal file in `--manifest` does not match its committed receipt part. |
+| `TOOL_CALL_UNANSWERED` | Model emitted a tool call in step `N` that step `N+1` never answered. |
+| `TOOL_RESULT_UNMATCHED` | Step `N+1` sent a tool result whose ID does not match any tool call emitted in step `N`. |
+| `TOOL_REVEAL_MISMATCH` | A P2 tool-run reveal in `manifest-2` failed commitment verification (`COMMITMENT_DIFFERS`). |
+| `TOOL_RESULT_DIFFERS` | Tool result sent to the model in step `N+1` differs from the P2 tool-run record written when that tool ran. |
+
+### Notes (10 — informational, do **not** cause exit `1`)
+
+| Note token | Meaning / reasons |
+|---|---|
+| `RUN_STEP_REPEATED` | Multiple call attempts recorded for the same step number (for example retries). |
+| `RUN_STEP_ORDER_DIFFERS` | Step numbers do not follow ledger sequence order. |
+| `RUN_CALL_UNPLACED` | Call belongs to the run without a step number (for example internal SDK tool runners). |
+| `TOOL_CALL_NOT_RECORDED` | Tool call had no corresponding HTTP or P2 tool receipt. |
+| `RUN_ENDS_ON_TOOL_CALL` | Final step of the run emitted a tool call with no following step. |
+| `LINK_NOT_CHECKED` | Step link could not be verified; includes reason: `NO_ATTEMPT`, `OPAQUE`, `WIRE_FORM`, `NOT_COMMITTED`, `NO_MANIFEST`, `NO_REVEAL`, `NOT_PARSED`, or `PREVIOUS_REQUEST`. |
+| `TOOL_RECORDED_AFTER_NEXT_STEP` | Unmarked HTTP tool attempt in the same instance was sealed after step `N+1`'s first attempt. |
+| `TOOL_RUN_REPEATED` | Multiple P2 tool-run records exist for the same tool call ID. |
+| `TOOL_RESULT_NOT_CHECKED` | P2 result cross-check did not run; includes reason: `NO_RECORD`, `NO_REVEAL`, `NOT_CAPTURED`, `UNENCODABLE`, or `V1_READING`. |
+| `TOOL_REPLY_DIFFERS` | Optional weaker check: decoded HTTP tool reply differed from the reshaped string passed into step `N+1`. |

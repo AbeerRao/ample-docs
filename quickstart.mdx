@@ -1,27 +1,77 @@
 ---
 title: "Quickstart"
-description: "Install the Apache-2.0 client and offline verifier, check a bundle offline, and test a selective reveal."
+description: "Initialize Ample, record signed calls from Python, export auditor files, verify a bundle offline with an HTML report, and test tamper detection."
 ---
 
-Follow these four steps to install the open-source Python packages, verify an exported receipt bundle offline, generate a standalone HTML audit report, and test tamper detection.
+This walkthrough covers the full loop: installing the Apache-2.0 packages, recording signed calls from Python, handing off public files to an auditor, verifying offline, and checking a selective reveal.
 
 <Steps>
-  <Step title="Install the Apache-2.0 client and verifier">
-    Both packages require Python 3.12+ and are published on PyPI.
+  <Step title="Install the client SDK and offline verifier">
+    Both packages require Python 3.12+ and are Apache-2.0 on PyPI. Include `[httpx2]` if you wrap the official `openai` or `anthropic` Python SDKs.
 
     <CodeGroup>
-    ```bash pip
-    pip install ample-receipts-client==0.5.1 ample-receipts-verifier==0.5.1
+    ```bash pip (with OpenAI / Anthropic SDK support)
+    pip install "ample-receipts-client[httpx2]==0.5.1" ample-receipts-verifier==0.5.1
     ```
 
     ```bash uv
-    uv pip install ample-receipts-client==0.5.1 ample-receipts-verifier==0.5.1
+    uv pip install "ample-receipts-client[httpx2]==0.5.1" ample-receipts-verifier==0.5.1
     ```
     </CodeGroup>
   </Step>
 
-  <Step title="Verify an exported receipt bundle offline">
-    Run the verifier in isolated mode (`python -I -B`) with zero network access against an exported bundle, pinned keys obtained out of band, held acknowledgements, a pinned TSA certificate (`C3`), and an independent write-once bucket listing (`C4`).
+  <Step title="Initialize a local receipts folder">
+    Create the client folder holding your private `client.key` (`0600`), `salt.key` (`0600`), and `receipts.json` configuration. Point `--ledger-keys` at the pinned ledger public key file obtained out of band from your service operator.
+
+    ```bash
+    ample-receipts init \
+      --dir ./receipts \
+      --tenant my-tenant \
+      --service-url https://ample.example.com/receipts/t/my-tenant \
+      --api-key-file ./api.token \
+      --ledger-keys ./ledger-public.json
+    ```
+
+    Verify connectivity and key status:
+
+    ```bash
+    ample-receipts status --dir ./receipts
+    ```
+
+    *(If you want to run a self-contained mock flow before pointing at a live LLM, run `python -m ample_receipts_client.demo init ...`, `run`, and `handover`.)*
+  </Step>
+
+  <Step title="Record calls in Python">
+    Use `ample_receipts_client.setup()` (or set `AMPLE_RECEIPTS_DIR=./receipts`) and pass `receipts.httpx2_client()` to `openai.OpenAI` / `anthropic.Anthropic`, or `receipts.httpx_client()` for raw `httpx` calls. Pass `statement_version=2` when recording tool calls and agent runs.
+
+    ```python
+    import ample_receipts_client as ar
+    from openai import OpenAI
+
+    with ar.setup(dir="./receipts", statement_version=2) as receipts:
+        client = OpenAI(http_client=receipts.httpx2_client())
+        response = client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[{"role": "user", "content": "Give one synonym for quick."}],
+        )
+        print(response.choices[0].message.content)
+    ```
+
+    Exiting the `with` block flushes pending statements, verifies service acknowledgements against pinned ledger keys, and writes `held-acks.jsonl`.
+  </Step>
+
+  <Step title="Export public handover files for an auditor">
+    Export the public keys and merged held acknowledgements (zero private keys, zero salts, zero prompts):
+
+    ```bash
+    ample-receipts handover --dir ./receipts --out ./for-auditor
+    ```
+
+    Your service operator exports the ledger bundle (on a VM kit host: `sudo receipts-kit anchor-once && sudo receipts-kit export /tmp/bundle`; on PostgreSQL with `ample-receipts-verifier[export]`: `python -m ample_replay.verify export --out ./bundle --issuer <issuer>`).
+  </Step>
+
+  <Step title="Verify the bundle offline and render an HTML audit report">
+    Run the verifier in isolated mode (`python -I -B`) with zero network calls:
 
     <Tabs>
       <Tab title="Offline verifier module">
@@ -35,7 +85,7 @@ Follow these four steps to install the open-source Python packages, verify an ex
           --report ./audit-report.html
         ```
       </Tab>
-      <Tab title="Unified ample CLI">
+      <Tab title="Unified ample CLI (source checkout)">
         ```bash
         ample verify bundle ./bundle \
           --keys ./for-auditor/ledger-keys.json \
@@ -55,44 +105,46 @@ Follow these four steps to install the open-source Python packages, verify an ex
     Tamper-evident, not tamper-proof.
     ```
 
-    Open `./audit-report.html` in any browser offline. The file embeds zero external fonts, scripts, or network requests and enforces a strict Content Security Policy.
+    Open `./audit-report.html` offline in any browser (zero external requests, zero JavaScript, strict CSP).
   </Step>
 
-  <Step title="Verify one selectively revealed part">
-    The ledger stores only salted SHA-256 commitments. To prove what one call returned without revealing any other call in the ledger, check the revealed bytes and salt against the receipt:
+  <Step title="Prepare and check a selective reveal (and test tampering)">
+    Reveal a single part of one call from your local encrypted vault or decoded response file without exposing any other call:
 
     ```bash
-    python -I -B -m ample_replay.verify reveal-call \
-      --receipt ./reveal/receipt.txt \
+    python -m ample_receipts_client.reveal \
+      --salt-key-file ./receipts/salt.key \
+      --held-acks ./receipts/held-acks.jsonl \
+      --statement-id <STATEMENT_UUID> \
       --part response_body \
-      --data-file ./reveal/response_body.bin \
-      --salt-file ./reveal/response_body.salt
+      --data-file ./decoded-response.bin \
+      --out ./reveal-01
     ```
 
-    Clean bytes exit `0` and print `MATCH`.
-  </Step>
-
-  <Step title="Test tamper detection">
-    Edit a single character in a copy of `response_body.bin` and re-run `reveal-call`:
+    The auditor checks the reveal offline against the signed receipt:
 
     ```bash
-    sed 's/fast/slow/' ./reveal/response_body.bin > /tmp/response_body_edited.bin
+    # Unmodified bytes -> exit 0, prints MATCH
     python -I -B -m ample_replay.verify reveal-call \
-      --receipt ./reveal/receipt.txt \
+      --receipt ./reveal-01/receipt.txt \
+      --part response_body \
+      --data-file ./reveal-01/response_body.bin \
+      --salt-file ./reveal-01/response_body.salt
+
+    # Edit a single word in a copy -> exit 1, prints MISMATCH: COMMITMENT_DIFFERS
+    sed 's/fast/slow/' ./reveal-01/response_body.bin > /tmp/response_body_edited.bin
+    python -I -B -m ample_replay.verify reveal-call \
+      --receipt ./reveal-01/receipt.txt \
       --part response_body \
       --data-file /tmp/response_body_edited.bin \
-      --salt-file ./reveal/response_body.salt
+      --salt-file ./reveal-01/response_body.salt
     ```
-
-    The verifier exits `1` and prints `MISMATCH: COMMITMENT_DIFFERS`.
   </Step>
 </Steps>
 
-<AccordionGroup>
-  <Accordion title="What do C1 through C4 mean?">
-    `C1` proves the customer's client key signed the statement. `C2` proves the receipts service chained and signed it. `C3` bounds its existence in time via a pinned RFC 3161 TSA. `C4` anchors the chain in independent write-once object storage. See [Guarantees and limits](/architecture/guarantees-and-limits).
-  </Accordion>
-  <Accordion title="Does Ample send prompts or answers to the ledger?">
-    No. Only salted SHA-256 commitments and operational headers reach the receipts service. Raw prompt, answer, and reasoning bytes stay inside the customer's boundary until explicitly revealed. See [Zero-plaintext commitments](/architecture/zero-plaintext).
-  </Accordion>
-</AccordionGroup>
+## Next steps
+
+- Review [Architecture overview](/architecture/overview) and [Guarantees and limits](/architecture/guarantees-and-limits).
+- Capture OpenAI-compatible agent traffic without changing app code in [Proxy sidecar](/sdk/proxy-sidecar).
+- Audit multi-step tool calls and headless browser runs in [Agent run verification](/verification/agent-runs).
+- Prove which model weights served a call on SGLang/vLLM in [Model proof](/verification/model-proof).

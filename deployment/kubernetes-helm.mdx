@@ -1,39 +1,72 @@
 ---
-title: "Kubernetes and Helm deployment"
-description: "Deploy rootless Ample receipts infrastructure with the Helm v3 chart, CloudNativePG TLS, OpenBao ESO, and MinIO C4 Object Lock."
+title: "Kubernetes (Helm v3 chart)"
+description: "Deploy and upgrade rootless ample-receipts-service, anchor worker, bootstrap migrations, ESO, MinIO C4, license Secret, and proxy via Helm v3 and Cosign."
 ---
 
-The Helm chart at `deploy/charts/ample-receipts/` deploys `ample-receipts-service`, the anchor worker, bootstrap migrations, optional `NetworkPolicy`, `PodDisruptionBudget`, `ServiceMonitor`, and optional `receipts-proxy`.
+The Helm v3 chart at `deploy/charts/ample-receipts/` (`Chart.yaml` v`0.2.1`, `appVersion: "0.2.1"`, `kubeVersion: ">=1.26.0-0"`) packages `ample-receipts-service`, the single-writer anchor worker (`replicas: 1`, `Recreate`), database bootstrap/migration Job, optional `NetworkPolicy`, `PodDisruptionBudget`, `ServiceMonitor`, `ExternalSecret`s, and optional `receipts-proxy`.
 
-## Security defaults
+## 01 Rootless security defaults and probes
 
-Every container and initContainer runs with strict rootless defaults:
-- `runAsNonRoot: true`, UID/GID `10001`
-- `readOnlyRootFilesystem: true` (bootstrap `/tmp` `emptyDir` `256Mi`)
-- `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`
-- `seccompProfile.type: RuntimeDefault`
-- Explicit CPU and memory `requests` and `limits`
-- Digest-pinned OCI images (`ops/release/oci-release.sh` refuses `:latest` tags)
+Every container and initContainer enforces:
+- `runAsNonRoot: true`, UID/GID `10001`, `fsGroup: 10001`
+- `readOnlyRootFilesystem: true` (bootstrap `/tmp` `emptyDir` `256Mi`; RAM `emptyDir` `stage-secrets` initContainer projecting `0600` regular files)
+- `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile.type: RuntimeDefault`
+- Explicit CPU/memory `requests` and `limits`
+- **Probes:** API pod uses container-internal `exec` readiness (`python -I -m ample_receipts.service check --live-database`) and `tcpSocket` liveness (because `ample-receipts-service` enforces MUST-93 Bearer auth on `/readyz` and has no `/healthz`). Proxy pods use container-internal `exec` loopback probes against `127.0.0.1` `/healthz` and `/readyz`.
 
-## Install or upgrade via Helm
+## 02 Verify OCI artifacts and install
 
 ```bash
-helm upgrade --install ample ./deploy/charts/ample-receipts \
+# Verify signed OCI image digests and chart archive before rollout (refuses :latest)
+ops/release/oci-release.sh --verify-only \
+  --manifest ./oci-digests.json \
+  --cosign-pub ./cosign.pub
+
+# Install or upgrade from OCI registry (or local ./deploy/charts/ample-receipts)
+helm upgrade --install ample oci://ghcr.io/ample-ai/charts/ample-receipts \
+  --version 0.2.1 \
   --namespace ample-receipts --create-namespace \
-  -f ./deploy/charts/ample-receipts/examples/values-production.yaml
+  -f ./deploy/charts/ample-receipts/examples/values-production.yaml \
+  --atomic --timeout 5m
 ```
 
-Included production example profiles in `deploy/charts/ample-receipts/examples/`:
-- `values-cnpg-tls.yaml` — External CloudNativePG cluster with TLS (`sslrootcert` Secret projection and normalized `receipts_<tenant>` database naming).
-- `values-minio-c4.yaml` — MinIO / S3 Object Lock (`C4`) anchoring with custom internal-CA `AWS_CA_BUNDLE` (`caConfigMap` / `caSecret`) and cluster-local HTTP guard.
-- `values-openbao-eso.yaml` — External Secrets Operator (`ClusterSecretStore` -> OpenBao) projecting keys cleanly without committing secrets.
-- `values-hermes-proxy-sidecar.yaml` — Sidecar configuration using container-internal `exec` loopback probes, RAM `emptyDir` secret staging, and `64 MiB` / `300s` defaults.
-- `values-production.yaml` — Combined CNPG + MinIO C4 + OpenBao ESO + authenticated Prometheus `ServiceMonitor`.
+## 03 Included production value profiles (`examples/`)
 
-## Verifying signed OCI releases
+| Example file | What it configures |
+|---|---|
+| `values-cnpg-tls.yaml` | External CloudNativePG cluster with `sslmode=verify-full`, `sslrootcert` Secret projection, and normalized `receipts_<tenant>` database naming (`CREATEROLE` required for bootstrap). |
+| `values-minio-c4.yaml` | MinIO / S3 Object Lock (`COMPLIANCE`) `C4` anchoring with custom internal-CA `AWS_CA_BUNDLE` (`caConfigMap` / `caSecret`) and optional cluster-local HTTP guard. |
+| `values-openbao-eso.yaml` | External Secrets Operator (`ClusterSecretStore` -> OpenBao, `deletionPolicy: Retain`) projecting `runtimeSecret`, `bootstrapSecret`, and optional `license` Secret cleanly. |
+| `values-hermes-proxy-sidecar.yaml` | `receipts-proxy` configuration with container-internal `exec` loopback probes, RAM `emptyDir` secret staging, and `64 MiB` / `300s` defaults. |
+| `values-production.yaml` | Full stack: CNPG TLS + MinIO C4 + OpenBao ESO + authenticated `ServiceMonitor` (`metrics.enabled: true`) + optional `license` mount. |
+
+## 04 Key `values.yaml` groups
+
+- **Core:** `tenant`, `issuer`, `declaredBy`, `image` (digest-pinned), `secrets.runtimeSecret`, `secrets.bootstrapSecret`, `externalSecrets`.
+- **Database & Anchoring:** `postgresql.mode` (`bundled` | `external`), `tsa`, `anchor.destination` (`bucket` | `directory`, `AWS_CA_BUNDLE`).
+- **Networking & Resilience:** `routing.mode`, `networkPolicy` (`extraIngressNamespaces`), `podDisruptionBudget`.
+- **Observability:** `metrics.enabled` (default `false` -> explicitly sets `AMPLE_RECEIPTS_METRICS_ENABLED="0"`; set `true` -> `"1"`), `metrics.serviceMonitor.authorization` (`type: Bearer`, `credentials: {name, key}`).
+- **Offline Licensing:** `license.enabled` (`false` default), `license.required` (`false` default; fails closed in Helm if `true` without `secretName` and `publicKeyConfigMap`), `license.secretName` (`defaultMode: 0440` read-only `subPath` mount at `/etc/ample-receipts/license/ample-license.json`), `license.publicKeyConfigMap` (`0444` mount at `/etc/ample-receipts/license/license-public-keys.json`), and optional `externalSecrets.license`.
+- **Proxy:** `proxy.mode` (`deployment` | `sidecar`).
+
+## 05 Upgrades and ArgoCD / Flux (`UPGRADING.md`)
+
+1. Verify `oci-digests.json` via `ops/release/oci-release.sh --verify-only`.
+2. Back up PostgreSQL and `ledger.key` before upgrading.
+3. Run `helm template` to inspect rendered diffs.
+4. For standard Helm upgrades, the bootstrap/migration Job runs automatically as a `post-install,post-upgrade` hook; for GitOps (**ArgoCD / Flux**), set `bootstrap.hook.enabled: false`.
+5. Database migrations are **forward-only** — rolling back across a schema change requires restoring the pre-upgrade database backup. After rotating secrets via ESO, run `kubectl rollout restart deployment` on the API and anchor deployments.
+
+## 06 Building signed OCI releases (`ops/release/oci-release.sh`)
 
 ```bash
-ops/release/oci-release.sh --verify-only --manifest ./oci-digests.json
+# Dry-run validation (requires zero registry credentials)
+ops/release/oci-release.sh --dry-run \
+  --registry ghcr.io/ample-ai \
+  --version 0.2.1 \
+  --base-image python:3.12-slim@sha256:<DIGEST> \
+  --bundle-dir ./ample-receipts-service-0.2.1 \
+  --out-dir ./oci-out
 ```
 
-All container images and chart archives are pinned by immutable SHA-256 digest and verified with Cosign before rollout.
+Supports `--builder <docker|podman>`, `--platforms linux/amd64,linux/arm64`, `--push`, `--skip-sign`, `--verify-only`, `--cosign-key` / `--cosign-pub`, or keyless OIDC (`--cosign-identity-regexp`, `--cosign-oidc-issuer`). Emits `ample-oci-release-digests-v1` (`oci-digests.json`) + Cosign `.bundle` signature and refuses `:latest` tags or unpinned base images.

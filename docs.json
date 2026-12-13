@@ -60,22 +60,28 @@
   "navigation": {
     "tabs": [
       {
-        "tab": "Documentation",
+        "tab": "Overview",
         "groups": [
           {
-            "group": "00 Overview",
+            "group": "00 Start here",
             "pages": [
               "index",
               "quickstart"
             ]
           },
           {
-            "group": "01 Guarantees and privacy",
+            "group": "01 Architecture and guarantees",
             "pages": [
+              "architecture/overview",
               "architecture/guarantees-and-limits",
               "architecture/zero-plaintext"
             ]
-          },
+          }
+        ]
+      },
+      {
+        "tab": "Capture and verify",
+        "groups": [
           {
             "group": "02 Capture",
             "pages": [
@@ -84,9 +90,17 @@
             ]
           },
           {
-            "group": "03 Verify",
+            "group": "03 Offline verification",
             "pages": [
               "verification/offline-verifier",
+              "verification/agent-runs",
+              "verification/auditor-bucket",
+              "verification/findings-reference"
+            ]
+          },
+          {
+            "group": "04 Model proof",
+            "pages": [
               "verification/model-proof"
             ]
           }
@@ -96,33 +110,39 @@
         "tab": "Self-hosting",
         "groups": [
           {
-            "group": "04 Deployment",
+            "group": "05 Deployment",
             "pages": [
               "deployment/kubernetes-helm",
-              "deployment/observability"
+              "deployment/kubernetes-raw-kit",
+              "deployment/ubuntu-vm-kit"
             ]
           },
           {
-            "group": "05 Security and keys",
+            "group": "06 Operations and licensing",
             "pages": [
+              "deployment/observability",
+              "deployment/offline-licensing",
+              "deployment/usage-reporting",
               "deployment/security-and-keys"
             ]
           }
         ]
       },
       {
-        "tab": "API and CLI",
+        "tab": "API, CLI and support",
         "groups": [
           {
-            "group": "06 Service HTTP API",
+            "group": "07 Reference",
             "pages": [
-              "api/service-endpoints"
+              "api/service-endpoints",
+              "api/cli-reference"
             ]
           },
           {
-            "group": "07 Releases and verification",
+            "group": "08 Releases and support",
             "pages": [
-              "releases/public-verification"
+              "releases/public-verification",
+              "releases/support-policy"
             ]
           }
         ]

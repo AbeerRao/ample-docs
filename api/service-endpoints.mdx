@@ -1,23 +1,41 @@
 ---
 title: "Service HTTP API"
-description: "Exact HTTP endpoints, MUST-93 Bearer authentication, and operational routes exposed by ample-receipts-service 0.2.1."
+description: "Exact HTTP endpoints, MUST-93 Bearer authentication precedence, request/response schemas, refusal reasons, and environment variables for ample-receipts-service 0.2.1."
 ---
 
-`ample-receipts-service` exposes five versioned specification endpoints plus three operational endpoints. Any unknown route returns `HTTP 404` only **after** Bearer authentication (`MUST-93`), so unauthenticated requests receive `HTTP 401` without leaking route structure.
+`ample-receipts-service` (`0.2.1`) disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with fenced RFC 8785 JSON Canonicalization Scheme (JCS) (`application/json`).
 
-## Specification endpoints (`/v1/*`)
+## 01 MUST-93 authentication and status-code precedence
 
-| Method | Path | Auth | Purpose |
+Authentication runs **before** routing on **every** endpoint — including `/readyz` and `/metrics`. Send a single `Authorization: Bearer <token>` header (`>= 32` characters, verified against SHA-256 digests in `AMPLE_RECEIPTS_API_KEY_FILE` via `hmac.compare_digest`, re-read on every request for immediate revocation).
+
+Strict answer precedence:
+1. **`401 {"error":"UNAUTHENTICATED"}`** — missing/invalid Bearer token or tenant mismatch.
+2. **Authenticated operational routes** (`/metrics`, `/readyz`).
+3. **`404 {"error":"NOT_FOUND"}`** — any method/path outside the five specification endpoints (or `/metrics` when disabled).
+4. **`503 {"error":"LEDGER_NOT_READY"}`** — checked before reading request body.
+5. **`413 {"error":"REQUEST_TOO_LARGE"}`** — body exceeds endpoint cap (`2 MiB` for `/v1/statements`, `4 KiB` for key requests).
+6. **`422 {"error":"MALFORMED_REQUEST"}`** — invalid request JSON envelope.
+7. **`500 {"error":"INTERNAL_ERROR"}`** — unexpected internal failure.
+
+<Warning>
+  `ample-receipts-service` has **no `/healthz` endpoint** (returns `401` unauthenticated, `404` authenticated). Only `receipts-proxy` exposes unauthenticated `/healthz` and `/readyz`. For Kubernetes API pod probes, use `exec` (`python -I -m ample_receipts.service check --live-database`) for readiness and `tcpSocket` for liveness.
+</Warning>
+
+## 02 Five specification endpoints (`/v1/*`)
+
+| Method | Path | Body cap | Response & semantics |
 |---|---|---|---|
-| `POST` | `/v1/statements` | Bearer token | Append a client-signed call statement (`ample-call-statement-v1`, `v1` or `v2`) to the tenant ledger and return a signed acknowledgement (`chain_hash`, `seq`, ledger signature). |
-| `POST` | `/v1/client-keys/introductions` | Bearer token | Introduce a new Ed25519 client public key with a possession proof (`ample-call-key-notice-v1`). |
-| `POST` | `/v1/client-keys/rotations` | Bearer token | Rotate from a current client key to a successor key on the ledger. |
-| `GET` | `/v1/receipts/{receipt_id}` | Bearer token | Fetch one signed canonical receipt (`UUID4`) by its receipt ID. |
-| `GET` | `/v1/keys` | Bearer token | Return the tenant's ledger public keys (`ample.ledger-public-keys.v1`). Note: auditors pin ledger keys out of band rather than trusting `/v1/keys` alone. |
+| `POST` | `/v1/statements` | `2,097,152` B (`2 MiB`) | Closed batch `{"statements": [{"client_signature": "<128-hex>", "statement": "<canonical-b64url>"}, ...]}` (`1..100` items; max `8,192` B per statement). Returns `200 {"results": [...]}` with per-item `outcome` in `ACKED \| REFUSED \| NOT_PROCESSED` (**stops on first refusal**). |
+| `POST` | `/v1/client-keys/introductions` | `4,096` B | Introduces a new Ed25519 client public key with possession proof. Returns `200 {"ack": ..., "outcome": "ACKED"}` or `200 {"outcome": "REFUSED", "reason": "..."}`. |
+| `POST` | `/v1/client-keys/rotations` | `4,096` B | Rotates from a current client key to a successor key. Same `ACKED` / `REFUSED` response shape. |
+| `GET` | `/v1/receipts/{receipt_id}` | — | Fetches one canonical receipt by lowercase UUID4 (`200 {"ack": ...}` or `404 {"error":"NOT_FOUND"}`). |
+| `GET` | `/v1/keys` | — | Returns `200 {"client_keys": [{"algorithm":"ed25519","current":bool,"key_id":"...","public_key":"..."}], "ledger_keys": {...}, "trust_anchor": false}`. |
 
-### Response encoding
+### Refusal reason tokens
 
-All JSON responses are serialized using fenced RFC 8785 JSON Canonicalization Scheme (JCS) (`application/json`).
+- **`POST /v1/statements`:** `STATEMENT_TOO_LARGE`, `MALFORMED_STATEMENT`, `TENANT_MISMATCH`, `CLIENT_KEY_NOT_INTRODUCED`, `CLIENT_KEY_ROTATED_OUT`, `BAD_CLIENT_SIGNATURE`, `STATEMENT_ID_REUSED`.
+- **`POST /v1/client-keys/{introductions,rotations}`:** `MALFORMED_CLIENT_KEY_NOTICE`, `TENANT_MISMATCH`, `CLIENT_KEY_ID_MISMATCH`, `WEAK_CLIENT_KEY`, `BAD_POSSESSION_PROOF`, `CLIENT_KEY_REINTRODUCED`, `CLIENT_ROTATION_FROM_UNKNOWN_KEY`, `BAD_ROTATION_AUTHORISATION`.
 
 ```bash
 curl -fsS \
@@ -25,14 +43,24 @@ curl -fsS \
   https://ample.example.com/receipts/t/my-tenant/v1/keys
 ```
 
-## Operational endpoints
+## 03 Authenticated operational endpoints
 
-| Method | Path | Auth | Purpose |
+| Method | Path | Auth | Response |
 |---|---|---|---|
-| `GET` | `/healthz` | None | Liveness probe (`{"status": "ok"}`). |
-| `GET` | `/readyz` | None | Readiness probe verifying database connectivity and ledger state. |
-| `GET` | `/metrics` | Bearer token (`MUST-93`) | Stdlib Prometheus `0.0.4` metrics (`Cache-Control: no-store`). Controlled by `AMPLE_RECEIPTS_METRICS_ENABLED` (`"1"` or `"0"`). |
+| `GET` | `/readyz` | **Bearer token (`MUST-93`)** | `200` if `ledger.is_ready()` else `503`. Body: `{"ready": bool, "status": "ready"\|"not_ready"}` plus `"license": {"clock_rollback_detected": bool, "days_remaining": int, "state": str, "valid": bool}` when offline license monitoring is configured or required. |
+| `GET` | `/metrics` | **Bearer token (`MUST-93`)** | `200` (`text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`) with all 12 service + license metrics when `AMPLE_RECEIPTS_METRICS_ENABLED` is truthy (`true` default); `404` when disabled. |
 
-<Note>
-  For Kubernetes deployments, mount Bearer tokens via Kubernetes Secrets or External Secrets Operator (`OpenBao` / `Vault`) and configure `ServiceMonitor` with `authorization.type: Bearer`. See [Observability and metrics](/deployment/observability).
-</Note>
+## 04 Service environment variables (`ample_receipts.service.process`)
+
+| Variable | Required | Default / notes |
+|---|---|---|
+| `AMPLE_RECEIPTS_DATABASE_URL` | Yes | `postgresql+psycopg://...` (CLI requires `--live-database` whenever effective PG port is `5432`) |
+| `AMPLE_RECEIPTS_TENANT` | Yes | Tenant identifier |
+| `AMPLE_RECEIPTS_API_KEY_FILE` | Yes | Absolute path, mode `0600` (`ample.receipts-tenant-api-keys.v1`) |
+| `AMPLE_RECEIPTS_LEDGER_KEY_FILE` | Yes | Absolute path, mode `0600` (`ample.ledger-signing-key.v1`) |
+| `AMPLE_RECEIPTS_ISSUER` | Yes | Ledger issuer identifier |
+| `AMPLE_RECEIPTS_DATABASE_ROLE` | No | Bare lower-case PostgreSQL role name (`SET ROLE` on connect) |
+| `AMPLE_RECEIPTS_METRICS_ENABLED` | No | `true` (`1/true/yes/on`, `0/false/no/off`) |
+| `AMPLE_RECEIPTS_LICENSE_FILE` | No | Absolute path to `ample.license.v1` JSON |
+| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Absolute path to `ample.license-public-keys.v1` JSON |
+| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | No | `false`; if `true`, both license files are required and startup fails closed on invalid/expired license |

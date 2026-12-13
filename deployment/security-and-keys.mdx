@@ -1,38 +1,41 @@
 ---
 title: "Security and key architecture"
-description: "Key separation, zero-plaintext boundary, out-of-band pinning, and long-term offline verification guarantees."
+description: "Complete 8-key separation model, zero-plaintext boundaries, out-of-band auditor pinning, and long-term offline verification guarantees."
 ---
 
 <div className="ample-hero">
   <img src="/images/angle_4.jpg" alt="Ample angled disc render on obsidian background" />
   <div className="ample-hero-body">
-    <div className="ample-hero-label">05 &nbsp; Security architecture</div>
+    <div className="ample-hero-label">06 &nbsp; Security architecture</div>
     <div className="ample-hero-title">Separate keys, pinned out of band</div>
     <p className="ample-hero-lead">
-      Every signing boundary in Ample uses its own Ed25519 or HKDF key. No key list fetched from the service or bundled inside an export is treated as a trust anchor.
+      Every signing and encryption boundary in Ample uses its own key. No key list returned by the service or carried inside an exported bundle is treated as a trust anchor.
     </p>
   </div>
 </div>
 
-## Key separation
+## 01 Complete key separation model
 
-| Key | Format | Holder | Purpose |
+| Key / secret file | Schema / format | Holder | Purpose |
 |---|---|---|---|
-| `client.key` | Ed25519 (`0600`) | Customer app / `receipts-proxy` | Signs every call statement (`C1`) and tool-run record before it leaves the client boundary. |
-| `salt.key` | HKDF master secret (`0600`) | Customer app / `receipts-proxy` | Derives unique per-part salts for SHA-256 commitments; required only to reveal parts later, never leaves the customer boundary. |
-| `ledger.key` | Ed25519 (`0600`) | `ample-receipts-service` | Signs chained ledger links (`C2`) and checkpoint notices (`C3`/`C4`). Never shared across tenants. |
-| `host-weights.key` | Ed25519 (`0600`) | Inference pod (`plugin-v0.3.1`) | Signs `SignedLoadRecord` and detached `call_join` proofs tying a call to a weights Merkle root. |
-| `release-signing-key.pub` | SSH Ed25519 | ISRM Labs AB (offline private key) | Verifies signed release tarballs (`SHA256SUMS.sig`) and signed git tags offline via `check-release.sh`. |
+| `client.key` | Ed25519 (`0600`, `ample.call-client-signing-key.v1`) | Customer app / `receipts-proxy` | Signs every call statement (`C1`), P2 tool-run record, reasoning proof, and `call_join` signature before leaving the client boundary. |
+| `salt.key` | HKDF-SHA256 master (`0600`, `ample.call-salt-key.v1`) | Customer app / `receipts-proxy` | Derives per-part salts (`ample-call-salt-v1`) for SHA-256 commitments; needed only for later selective reveals, never leaves the customer boundary. |
+| `vault.key` | 32-byte master (`0600`, `ample.call-vault-key.v1`) | Customer (optional `G5` Vault) | Encrypts opt-in local `request_body`/`response_body` and proof vault files (AES-256-GCM); must live strictly outside the vault root directory. |
+| `api-keys.json` | SHA-256 digests only (`0600`, `ample.receipts-tenant-api-keys.v1`) | `ample-receipts-service` | Authenticates MUST-93 Bearer tokens (`>= 32` chars) via `hmac.compare_digest`; re-read on every request for immediate revocation with zero plaintext tokens stored on the server. |
+| `ledger.key` | Ed25519 (`0600`, `ample.ledger-signing-key.v1`) | `ample-receipts-service` | Signs chained ledger links (`C2`) and checkpoint notices (`C3`/`C4`). Never shared across tenants. |
+| `host-weights.key` | Ed25519 (`0600`, `ample.weights-host-keys.v1`) | Inference pod (`plugin-v0.3.1`) | Signs startup `SignedLoadRecord` and host-attested `call_proof` / `logprobs_record` bound by `call_join`. |
+| `license-signing.key` | Ed25519 (`0600`, `ample.license-signing-key.v1`) | ISRM Labs AB (isolated signing host) | Signs offline `ample.license.v1` files verified against `ample.license-public-keys.v1`. Strictly separate from release and ledger keys. |
+| `release-signing-key.pub` | SSH Ed25519 (`ample-release-2026`) | ISRM Labs AB (offline encrypted USBs) | Verifies signed release tarballs (`SHA256SUMS.sig`) and signed git tags offline via `check-release.sh`. |
 
-## Out-of-band auditor pinning checklist
+## 02 Out-of-band auditor pinning checklist
 
-Before verifying a bundle, an independent reviewer obtains four inputs out of band (never solely from inside the bundle directory):
+Before trusting any verification run, an independent reviewer pins four inputs out of band (never solely from inside a bundle or `GET /v1/keys`):
 
-1. **Customer client public keys** (`--client-keys`) directly from the customer.
-2. **Operator ledger public keys** (`--keys`) recorded when the ledger was initialized (plus optional `--genesis-pin`).
-3. **Pinned TSA root/signer certificate** (`--tsa-cert`) from the Time-Stamp Authority's own publication (`C3`).
-4. **Independent write-once bucket listing** (`--bucket-listing`) fetched with the auditor's own read credentials (`C4`).
+1. **Customer client public keys** (`--client-keys`) obtained directly from the customer (`C1`+).
+2. **Operator ledger public keys** (`--keys`) recorded when the ledger opened, plus an immutable `--genesis-pin` (`C2`+).
+3. **Pinned TSA certificate** (`--tsa-cert`) fetched from the Time-Stamp Authority's own publication (`C3`).
+4. **Independent write-once bucket listing** (`--bucket-listing`) taken with the auditor's own read-only credentials (`C4`).
 
-## Long-term offline verification
+## 03 Long-term offline verification guarantee
 
 Because `ample-receipts-verifier` is licensed under Apache-2.0, requires only Python's standard library for core verification, and makes zero network requests, a receipt bundle exported today remains independently verifiable years later even without access to ISRM Labs infrastructure.

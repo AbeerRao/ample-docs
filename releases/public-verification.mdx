@@ -1,34 +1,58 @@
 ---
 title: "Public release verification"
-description: "Verify signed Ample releases offline against the pinned ISRM Labs AB release signing key."
+description: "Verify signed Ample release archives, PyPI wheels, and Cosign OCI digests offline against ISRM Labs AB's pinned keys."
 ---
 
-Every signed release archive from ISRM Labs AB can be checked offline using the public key and verification script hosted at [`https://releases.ample.isrm.ai`](https://releases.ample.isrm.ai).
+Every signed release archive from ISRM Labs AB can be verified offline using the public release signing key and verification script published at [`https://releases.ample.isrm.ai`](https://releases.ample.isrm.ai).
 
-## Pinned release signing key
+## 01 Pinned release signing key
 
 - **Key comment:** `ample-release-2026`
 - **Fingerprint:** `SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`
 - **Public key SHA-256:** `948e8ec764eaa263c94a6ef2a064842b734f666b0554f9a351eb56af348f6543`
 - **Check script SHA-256:** `2035947b71b507f61b7355a0cfef6ab35d69a6d44548206431b8d3e2ccc68f0f`
 
-Compare the fingerprint above against your written agreement with ISRM Labs AB before trusting any downloaded archive.
+Always compare the fingerprint above against your written agreement with ISRM Labs AB before trusting any downloaded archive.
 
-## Verify a release archive
+## 02 Verify a signed release archive
 
 ```bash
 curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
 curl -fsSLO https://releases.ample.isrm.ai/check-release.sh
+curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.5.1/ample-receipts-verifier-0.5.1.tar.gz
+curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.5.1/SHA256SUMS.sig
 
-# Confirm the key fingerprint
+# 1. Confirm key fingerprint matches SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U
 awk '{print $3, $4, $5}' release-signing-key.pub | ssh-keygen -l -f -
 
-# Unpack and verify signature + every file checksum (must end with "OK")
+# 2. Unpack and verify SSH signature + every file digest (must end with "OK")
 tar -xzf ample-receipts-verifier-0.5.1.tar.gz
 sh check-release.sh ample-receipts-verifier-0.5.1 release-signing-key.pub SHA256SUMS.sig
 ```
 
-## Public vs. licensed distributions
+## 03 Verify a PyPI wheel against signed `SHA256SUMS`
+
+The `ample-receipts-verifier` wheel published on PyPI is byte-identical to the signed verifier release archive. To verify a PyPI download against ISRM Labs' signed `SHA256SUMS` before installing (`docs/customer/install.md`):
+
+```bash
+pip download --no-deps --only-binary :all: ample-receipts-verifier==0.5.1
+grep "ample_receipts_verifier-0.5.1-py3-none-any.whl" ./ample-receipts-verifier-0.5.1/SHA256SUMS | shasum -a 256 -c -
+pip install --no-index --no-deps ./ample_receipts_verifier-0.5.1-py3-none-any.whl
+```
+
+## 04 Verify signed OCI container images and Helm charts
+
+For Kubernetes deployments using `ops/release/oci-release.sh`, verify the Cosign-signed `oci-digests.json` manifest (`ample-oci-release-digests-v1`) before deploying:
+
+```bash
+ops/release/oci-release.sh --verify-only \
+  --manifest ./oci-digests.json \
+  --cosign-pub ./cosign.pub
+```
+
+Every image reference and Helm chart is pinned by immutable `@sha256:...` digest; mutable `:latest` tags are refused.
+
+## 05 Public vs. licensed distributions
 
 - **Public (Apache-2.0):** `ample-receipts-client` (PyPI) and `ample-receipts-verifier` (PyPI and `https://releases.ample.isrm.ai`).
-- **Proprietary (`LicenseRef-Ample-Proprietary`):** `ample-receipts-service` and `ample_model_proof_host` are distributed privately under written agreement and verified offline against the same `release-signing-key.pub` and `check-release.sh` above.
+- **Proprietary (`LicenseRef-Ample-Proprietary`):** `ample-receipts-service`, `receipts-proxy`, `ample_model_proof_host`, and deployment kits are distributed privately under written agreement with ISRM Labs AB and verified offline against the same `release-signing-key.pub` and `check-release.sh` above.

@@ -1,0 +1,68 @@
+---
+title: "Auditor write-once bucket (C4)"
+description: "Set up an independent S3 or MinIO Object Lock COMPLIANCE bucket, run bucket-check, and fetch an auditor bucket listing for C4 verification."
+---
+
+Level `C4` proves that a checkpoint covering a call receipt existed in write-once object storage so a later rewrite by the operator alone is exposed.
+
+## 01 Mandatory requirements for `C4`
+
+For a bucket to qualify for `C4` verification (`docs/customer/auditor-bucket.md`):
+
+1. **Versioning:** S3 bucket versioning must be `Enabled`.
+2. **Object Lock in `COMPLIANCE` mode:** Default retention must be **`COMPLIANCE`** with retention days `>=` the declared `retention_days` (`GOVERNANCE` mode does **not** count and fails `BUCKET_NOT_WRITE_ONCE`).
+3. **Bucket ownership:** `BucketOwnerEnforced` object ownership.
+4. **Conditional create:** Object puts must support `If-None-Match: *` (returning `412` on duplicate keys).
+5. **Explicit denies:** Bucket policy must explicitly deny delete, retention bypass, policy modification, Object Lock configuration changes, versioning suspension, lifecycle deletion, and ACL edits for the writer role.
+6. **Zero bucket findings:** Any bucket finding anywhere in `--bucket-listing` blocks `C4` for the run.
+
+## 02 Independent vs. operator/customer-owned storage
+
+`C4` protects against the operator rewriting history **only when someone other than the operator owns the bucket** (the auditor or a third party):
+
+- **Independent storage:** Owned by the auditor or an independent third party (`declared_by` names that owner). Operator has write-only prefix credentials; auditor uses their own read-only credentials.
+- **Operator-owned / customer-owned storage:** When the operator (or self-hosting customer) owns the bucket, it is labelled accordingly and does **not** bind that owner alone (they can point an auditor at another bucket/prefix or delete checkpoints once retention expires).
+- The verifier cannot determine bucket ownership from a listing alone — ownership comes from the bucket declaration and the auditor's independent knowledge.
+
+## 03 Running `bucket-check` and capturing `--bucket-listing`
+
+The auditor runs `bucket-check` using their **own read-only credentials** (never accepting a listing prepared by the operator or bundled inside an export):
+
+<Tabs>
+  <Tab title="Python module">
+    ```bash
+    # Verify versioning, COMPLIANCE Object Lock, retention >= declared, and export listing
+    python -m ample_receipts.anchor_service bucket-check \
+      --config ./auditor-bucket.toml \
+      --listing-out ./bucket-listing
+
+    # Optional active write/delete/overwrite refusal probe (against a dedicated probe prefix)
+    python -m ample_receipts.anchor_service bucket-check \
+      --config ./auditor-bucket.toml \
+      --probe --probe-prefix _ample-probe/
+    ```
+  </Tab>
+  <Tab title="VM receipts-kit wrapper">
+    ```bash
+    sudo receipts-kit bucket-check --probe
+    ```
+  </Tab>
+</Tabs>
+
+Exit codes: `0` (`ALL PASS`), `1` (`FAILED: ...`), `2` (usage or `REFUSED`, for example `--listing-out` already exists or `--probe-prefix` passed without `--probe`).
+
+## 04 Expected `--bucket-listing` directory layout (`ample-bucket-listing-v1`)
+
+Whether produced by `bucket-check --listing-out` or assembled with raw `aws s3api` commands, `--bucket-listing DIR` contains:
+
+```text
+bucket-listing/
+├── declared.json                       # listing_rule: "ample-bucket-listing-v1", owner & retention_days
+├── versioning.json                     # GetBucketVersioning output
+├── object-lock.json                    # GetObjectLockConfiguration output (COMPLIANCE)
+├── versions.json                       # ListObjectVersions output
+├── retention/<url-encoded-vid>.json    # GetObjectRetention per version
+└── objects/<url-encoded-vid>           # Downloaded checkpoint object bytes
+```
+
+Pass `--bucket-listing ./bucket-listing` to `ample_replay.verify bundle` (alongside `--keys`, `--client-keys`, `--held-acks`, `--check-anchors --tsa-cert`, and `--genesis-pin`) to verify receipts up to **`C4`**.
