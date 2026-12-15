@@ -1,0 +1,84 @@
+---
+title: "Billing, team roles, OEM graduation & FAQ"
+description: "Subscriptions, automatic license renewals, RBAC permission matrix, team invitations, OEM graduation, and common troubleshooting answers."
+---
+
+Everything related to subscriptions, invoices, organization membership, and OEM channel graduation lives in **Tab `04 Billing & Team`** of [`portal.isrm.ai`](https://portal.isrm.ai).
+
+## 01 Billing modes and subscriptions
+
+Ample supports three billing paths depending on how your organization contracted:
+
+- **Stripe (self-serve):** `Pilot — Quarterly`, `Pilot — Annual`, and `Pro — Annual` (billed in SEK).
+  - Click **Subscribe via Stripe Checkout** to start a subscription.
+  - Once active, click **Manage Billing** to open the hosted Stripe Billing Portal where you can update payment methods, download past invoices, or schedule cancellation.
+  - Every paid invoice triggers automatic issuance of your signed `ample-license.json` and sends a confirmation email with the official Stripe PDF invoice attached.
+- **Invoiced / Enterprise:** Organizations on annual enterprise contracts or invoiced arrears receive Key A offline licenses directly in **Tab `01 Overview & License`**. Contact your account representative for plan changes.
+- **OEM Bundled / Marketplace:** Managed through your hardware or platform partner unless you choose to graduate to direct billing (see section 04).
+
+### License renewal and billing status lifecycle
+
+| Organization status | Offline service keeps running? | New license downloads | Pull tokens (`downloads.ample.isrm.ai`) |
+|---|---|---|---|
+| **Active** | Yes | Allowed | Active |
+| **Past Due** *(Stripe dunning retries)* | Yes | Allowed | **Kept active** during Stripe retry window |
+| **Inquiry** *(early dispute inquiry)* | Yes | Allowed | **Kept active** while inquiry is reviewed |
+| **Unpaid / Disputed / Suspended / Canceled** | Existing mounted license runs until expiry + grace | Blocked | Automatically revoked |
+
+<Note>
+  Because Ample's service never phones home, billing state changes **never** remotely kill an already-running self-hosted ledger mid-operation. Existing licenses continue through their `expires_at_utc` + `grace_days` window, and historical bundle export + offline verification always remain available.
+</Note>
+
+## 02 Team roles and permissions (RBAC)
+
+Invite colleagues in **Tab `04 Billing & Team`**. Every new member receives a **consent-based invitation email** valid for 7 days — no one is added silently without confirming via the link.
+
+| Capability | `Owner` | `Admin` | `Billing` | `Viewer` |
+|---|---|---|---|---|
+| View overview, entitlements & download active license | Yes | Yes | Yes | Yes |
+| Create & revoke pull tokens (`02 Downloads & Tokens`) | Yes | Yes | View only | View only |
+| Register reporting keys & upload usage reports (`03`) | Yes | Yes | View only | View only |
+| Start Stripe Checkout & open Stripe Billing Portal (`04`) | Yes* | No | Yes* | No |
+| Invite / remove `Viewer`, `Billing`, or `Admin` members | Yes* | `Viewer` / `Billing` only | No | No |
+| Promote / demote / remove an `Owner` | Yes* | No | No | No |
+| Graduate OEM organization to direct billing | Yes* | No | No | No |
+
+*\*Requires a fresh sign-in session (`< 15 minutes` old).*
+
+### Built-in safety rails
+- **Sole-owner protection:** The last remaining `Owner` cannot be demoted, removed, or leave the organization until another `Owner` is confirmed.
+- **Owner recovery & 48-hour hold:** If all owners lose access to their email accounts, ISRM Labs operators can execute a dual-control owner recovery. That automatically places a **48-hour recovery hold** during which no `Owner` can be added, promoted, demoted, or removed, preventing account-takeover eviction.
+
+## 03 Graduating an OEM-bundled organization to direct billing
+
+If your organization started as `OEM Bundled` via a partner claim code and you want to manage billing directly with ISRM Labs:
+
+1. Sign in as an organization `Owner` (session `< 15 minutes` old).
+2. Open **Tab `04 Billing & Team`** and locate the **OEM-bundled organization** panel.
+3. Click **Graduate to Direct Billing**.
+4. Your organization transitions to `Direct` billing, old partner-scoped pull tokens and OEM licenses are retired cleanly, and you can immediately subscribe to a direct plan via Stripe Checkout.
+
+## 04 Troubleshooting FAQ
+
+<AccordionGroup>
+  <Accordion title="I see 'Step-up sign-in required' when clicking Manage Billing or changing roles">
+    Sensitive actions require a session authenticated within the last **15 minutes**. Open [`portal.isrm.ai/login`](https://portal.isrm.ai/login) in a tab (you do not need to sign out first), enter your work email, and confirm the fresh sign-in link. Then retry the action.
+  </Accordion>
+
+  <Accordion title="My sign-in link says invalid or expired">
+    Sign-in links expire after **10 minutes** and can only be used once. If your corporate security gateway pre-fetches links or strips query parameters, request a new sign-in email and use the **20-character fallback code** in the exact same browser window where you requested it.
+  </Accordion>
+
+  <Accordion title="I downloaded ample-license.json — how do I update a running Kubernetes or Ubuntu deployment?">
+    - **Kubernetes (Helm):** Update the Secret (`kubectl -n ample-receipts create secret generic ample-receipts-license --from-file=ample-license.json=./ample-license.json --dry-run=client -o yaml | kubectl apply -f -`) and restart the API and anchor pods (`kubectl -n ample-receipts rollout restart deployment`).
+    - **Ubuntu VM (`receipts-kit`):** Overwrite `/etc/ample-receipts/license/ample-license.json` with `0440` permissions and run `sudo receipts-kit restart`.
+  </Accordion>
+
+  <Accordion title="I got a 403 Forbidden from downloads.ample.isrm.ai">
+    Check three things: (1) the token has not expired or been revoked in **Tab `02 Downloads & Tokens`**; (2) the artifact key starts with a prefix allowed by your plan (`Pilot` and `Pro` allow `service-` only; `plugin-` requires `Enterprise` or `Partner`); and (3) your organization status is `Active`, `Past Due`, or `Inquiry`.
+  </Accordion>
+
+  <Accordion title="Our team member never received the invitation email">
+    Check spam/quarantine for messages from `auth@auth.ample.isrm.ai`. Invitations remain pending for **7 days** and are listed under **Pending invitations** in **Tab `04 Billing & Team`**, where an `Owner` or `Admin` can revoke and re-send at any time.
+  </Accordion>
+</AccordionGroup>

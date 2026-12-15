@@ -40,3 +40,12 @@ ample usage-report verify \
 ```
 
 `--public-keys` accepts `ample.ledger-public-keys.v1`, `ample.client-public-keys.v1`, or `ample.weights-host-keys.v1`. Exit codes: `0` (`VERIFIED`), `1` (signature/schema mismatch), `2` (usage/unreadable file).
+
+## 04 Upload in the Customer Portal
+
+Once you have generated a signed `usage-YYYY-MM.json` report, submit it through [`portal.isrm.ai`](https://portal.isrm.ai):
+
+1. Open **Tab `03 Usage Reports`** (requires `Owner` or `Admin` role).
+2. Under **Reporting keys**, enter a label (for example `prod-cluster-01`) and the **64-character lowercase hex Ed25519 public key** corresponding to the `--signing-key` used to sign your report, then click **Register reporting key**.
+3. Drag and drop `usage-YYYY-MM.json` into the **Upload monthly report** dropzone.
+4. The portal verifies the Ed25519 signature, checks the `ample.usage-report.v1` schema, rejects any plaintext fields, and records the verified aggregate totals in **Report history**.

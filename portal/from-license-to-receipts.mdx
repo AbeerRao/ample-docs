@@ -1,0 +1,146 @@
+---
+title: "From signed license to first verified receipt"
+description: "Complete Day-1 runbook bridging portal.isrm.ai, downloads.ample.isrm.ai, self-hosted deployment, SDK capture, and offline verification."
+---
+
+Once you have signed in to [`portal.isrm.ai`](https://portal.isrm.ai), follow this end-to-end sequence to go from a fresh organization to your first cryptographically verified AI receipt and offline HTML audit report.
+
+```mermaid
+flowchart LR
+  Portal["1. Ample Portal<br/>(portal.isrm.ai)"] -->|"Download ample-license.json"| Lic["Offline Ed25519 License"]
+  Portal -->|"Create pull token"| DL["2. Private Downloads<br/>(downloads.ample.isrm.ai)"]
+  DL -->|"Verify SHA256SUMS.sig + install"| Svc["3. Self-Hosted Service<br/>(Helm or Ubuntu VM)"]
+  Lic -->|"Read-only mount (no phone-home)"| Svc
+  App["4. Your AI App / Agent<br/>(Python SDK or Proxy)"] -->|"Zero-plaintext commitments"| Svc
+  Svc -->|"Export bundle"| Ver["5. Offline Verifier<br/>(ample-receipts-verifier)"]
+  Ver -->|"Verdict + HTML report"| Audit["Auditor Handover"]
+```
+
+## 01 Understand the three credentials
+
+Before starting, keep these three distinct items straight:
+
+| Item | Where it comes from | What it does |
+|---|---|---|
+| **Signed License** (`ample-license.json`) | Tab `01 Overview & License` | Offline Ed25519 file mounted into `ample-receipts-service`. Defines your tier, expiry, grace window, and entitlements with zero outbound network checks. |
+| **Pull Token** (`ample_dl_v1_...`) | Tab `02 Downloads & Tokens` | Bearer token used by `curl` or CI to download signed commercial release tarballs and Helm charts from `downloads.ample.isrm.ai`. |
+| **Client API Key & Keys** (`client.key`, `salt.key`, `api.token`) | Generated locally on your deployed host | Authenticates your application to your own `ample-receipts-service` and keeps prompt/answer plaintext strictly inside your boundary. |
+
+## 02 Step-by-step Day-1 runbook
+
+<Steps>
+  <Step title="Activate your plan and download ample-license.json">
+    1. If your organization does not yet have an active license, open **Tab `04 Billing & Team`**, choose a plan, and complete Stripe Checkout.
+    2. Once active, open **Tab `01 Overview & License`** (or your license-ready confirmation email) and click **Download JSON** in the **Signed licenses** table.
+    3. Save the file as `ample-license.json`. You do **not** need to keep this file secret like a private key — it is signed by ISRM Labs — but store it alongside your deployment config with read-only permissions (`0440` for rootless Kubernetes UID `10001`).
+  </Step>
+
+  <Step title="Create a scoped pull token">
+    1. Open **Tab `02 Downloads & Tokens`**.
+    2. Give the token a descriptive label (for example `prod-deploy-eu-north`), optionally scope it to a single system, choose a validity period (default `90` days), and click **Create pull token**.
+    3. Copy the `ample_dl_v1_...` token immediately from the one-time dialog and store it in your secrets manager. It is stored only as a cryptographic hash and cannot be displayed again.
+  </Step>
+
+  <Step title="Download and verify the Ample release kit">
+    Use your pull token against `https://downloads.ample.isrm.ai/v1/catalog` and `/v1/artifacts/<key>`, and always verify `SHA256SUMS.sig` against the pinned release signing public key before extracting:
+
+    ```bash
+    export AMPLE_PULL_TOKEN="ample_dl_v1_REPLACE_WITH_TOKEN"
+
+    # Discover the latest release tarball key
+    CATALOG_JSON="$(curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+      https://downloads.ample.isrm.ai/v1/catalog)"
+    KIT_KEY="$(printf '%s' "${CATALOG_JSON}" | jq -r '.releases[0].files[].key | select(endswith(".tar.gz"))' | head -n1)"
+    REL_PREFIX="${KIT_KEY%/*}"
+    KIT_FILE="$(basename "${KIT_KEY}")"
+
+    # Download tarball, checksum manifest, and Ed25519 signature
+    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+      "https://downloads.ample.isrm.ai/v1/artifacts/${KIT_KEY}" -o "${KIT_FILE}"
+    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+      "https://downloads.ample.isrm.ai/v1/artifacts/${REL_PREFIX}/SHA256SUMS" -o SHA256SUMS
+    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+      "https://downloads.ample.isrm.ai/v1/artifacts/${REL_PREFIX}/SHA256SUMS.sig" -o SHA256SUMS.sig
+
+    # Verify signature and SHA-256 checksum
+    openssl pkeyutl -verify -pubin -inkey ample-release-pub.pem \
+      -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+    grep -F "  ${KIT_FILE}" SHA256SUMS | sha256sum -c -
+    ```
+
+    See [Pull tokens & private downloads](/portal/downloads-and-tokens) for the full release key reference and prefix scopes.
+  </Step>
+
+  <Step title="Deploy Ample and mount your license">
+    Choose your target platform:
+
+    <Tabs>
+      <Tab title="Kubernetes (Helm v3)">
+        Create the license Secret in your namespace and enable license mounting in Helm:
+
+        ```bash
+        kubectl -n ample-receipts create secret generic ample-receipts-license \
+          --from-file=ample-license.json=./ample-license.json \
+          --dry-run=client -o yaml | kubectl apply -f -
+
+        helm upgrade --install ample ./deploy/charts/ample-receipts \
+          --namespace ample-receipts --create-namespace \
+          -f ./deploy/charts/ample-receipts/examples/values-production.yaml \
+          --set license.enabled=true \
+          --set license.required=true \
+          --set license.secretName=ample-receipts-license \
+          --atomic --timeout 5m
+        ```
+
+        Full Helm instructions, PostgreSQL/CNPG TLS, MinIO `C4`, and OpenBao ESO profiles are in [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm).
+      </Tab>
+      <Tab title="Ubuntu 24.04 VM (receipts-kit)">
+        Extract the verified kit, install, place your license file, and provision the service:
+
+        ```bash
+        tar -xzf "${KIT_FILE}"
+        sudo ./deploy/receipts-kit/install-receipts-kit.sh
+        sudo install -d -m 0750 /etc/ample-receipts/license
+        sudo install -m 0440 ./ample-license.json /etc/ample-receipts/license/ample-license.json
+        sudo receipts-kit check-config
+        sudo receipts-kit install
+        sudo receipts-kit tsa-pin
+        sudo receipts-kit provision
+        sudo receipts-kit status
+        ```
+
+        Full `customer.toml` setup, encrypted backups, and all 23 subcommands are in [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit).
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step title="Connect your AI application (Python SDK or Proxy Sidecar)">
+    Once your service is healthy (`receipts-kit status` or Kubernetes readiness green), issue a client API key and connect your workload:
+
+    - **In-process Python SDK (recommended for Python apps & agents):** Install `ample-receipts-client[httpx2]==0.5.1`, run `ample-receipts init`, and wrap `OpenAI` / `Anthropic` / `httpx` inside `with ar.setup(dir="./receipts", statement_version=2)`. See [Python Client SDK](/sdk/python-client).
+    - **Transparent HTTP/SSE Proxy (any language / framework):** Point `OPENAI_BASE_URL` at `receipts-proxy` so existing services emit receipts without code changes. See [Proxy Sidecar](/sdk/proxy-sidecar).
+  </Step>
+
+  <Step title="Export a bundle and verify it offline">
+    Export public handover files from the client (`ample-receipts handover`) and the ledger bundle from the service (`sudo receipts-kit export ./bundle`), then run the Apache-2.0 offline verifier with zero network access:
+
+    ```bash
+    pip install ample-receipts-verifier==0.5.1
+
+    python -I -B -m ample_replay.verify bundle ./bundle \
+      --keys ./for-auditor/ledger-keys.json \
+      --client-keys ./for-auditor/client-keys.json \
+      --held-acks ./for-auditor/held-acks.jsonl \
+      --check-anchors --tsa-cert ./tsa-root.der \
+      --report ./audit-report.html
+    ```
+
+    Open `./audit-report.html` offline in any browser to inspect your tamper-evident verdict (`C1`–`C4`). See [Quickstart](/quickstart) and [Offline Verifier](/verification/offline-verifier) for selective reveals and agent-run verification.
+  </Step>
+</Steps>
+
+## 03 Ongoing operations after Day 1
+
+- **Renewals:** When your Stripe subscription renews, Ample Portal automatically mints a fresh signed `ample-license.json` and emails it with your PDF invoice. Replace the mounted file before the 30-day grace window ends.
+- **Usage reporting (optional / air-gapped):** Generate a zero-plaintext monthly summary with `ample usage-report generate`, register your 64-hex Ed25519 public key in **Tab `03 Usage Reports`**, and drag-and-drop the JSON file. See [Air-gapped monthly usage reporting](/deployment/usage-reporting).
+- **Team access:** Invite colleagues in **Tab `04 Billing & Team`** with least-privilege roles (`Viewer`, `Billing`, `Admin`, `Owner`). See [Billing, team roles & FAQ](/portal/billing-team-and-roles).

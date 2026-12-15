@@ -5,6 +5,17 @@ description: "Air-gapped Ed25519 license files (ample.license.v1), TSA/ledger cl
 
 Ample never phones home to a remote license server. Self-hosted commercial deployments use a cryptographically signed offline license file (`ample-license.json`, schema `ample.license.v1`) validated locally against a pinned ISRM Labs public licensing key (`ample.license-public-keys.v1`).
 
+## 00 Getting your license from Ample Portal
+
+Most customers do not mint licenses manually — ISRM Labs issues and renews them automatically in the [Ample Customer Portal](https://portal.isrm.ai):
+
+1. Sign in to [`portal.isrm.ai`](https://portal.isrm.ai) (or redeem an OEM claim code at `/activate`).
+2. Open **Tab `01 Overview & License`** and click **Download JSON** in the **Signed licenses** table to save `ample-license.json`.
+3. Mount `ample-license.json` into your Kubernetes cluster or Ubuntu VM (see section 03 below and [From signed license to first verified receipt](/portal/from-license-to-receipts)).
+4. On subscription renewal, a fresh license is minted automatically and emailed with your PDF invoice so you can rotate the mounted file before the grace window ends.
+
+*(Section 04 below documents the offline CLI used for verification, inspection, and air-gapped key management.)*
+
 ## 01 Schema, channels, and tier defaults
 
 Every `ample.license.v1` payload is canonicalized with RFC 8785 JCS and domain-separated Ed25519 signed (`"ample.license.v1\x00" + canonical_json_bytes`, rejecting RFC 8032 weak keys, unknown fields, and duplicate JSON keys).

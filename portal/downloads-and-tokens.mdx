@@ -1,0 +1,83 @@
+---
+title: "Pull tokens & private release downloads"
+description: "How to create scoped pull tokens in portal.isrm.ai, query downloads.ample.isrm.ai/v1/catalog, verify signed release kits, and manage token lifecycles."
+---
+
+Commercial Ample distributions (`ample-receipts-service`, deployment kits, and the `ample_model_proof_host` plugin) are served from **`https://downloads.ample.isrm.ai`** using short-lived, revocable pull tokens created in **Tab `02 Downloads & Tokens`** of [`portal.isrm.ai`](https://portal.isrm.ai).
+
+*(Apache-2.0 packages — `ample-receipts-client` and `ample-receipts-verifier` — remain publicly available on PyPI and [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) without a pull token.)*
+
+## 01 Prefix scopes by license tier
+
+Every pull token inherits the artifact prefixes allowed by your active signed license:
+
+| Plan tier | Allowed artifact prefixes | Included distributions |
+|---|---|---|
+| `Pilot` | `service-` | `ample-receipts-service`, Helm chart, Kubernetes kit, Ubuntu VM kit (`receipts-kit`), proxy sidecar |
+| `Pro` | `service-` | `ample-receipts-service`, Helm chart, Kubernetes kit, Ubuntu VM kit (`receipts-kit`), proxy sidecar |
+| `Enterprise` | `service-`, `plugin-` | All `service-` artifacts **plus** `ample_model_proof_host` (`plugin-*`) model-proof host plugin |
+| `Partner` | `service-`, `plugin-` | All `service-` and `plugin-` artifacts |
+
+Requests for an artifact outside your token's allowed prefixes return `403 Forbidden`.
+
+## 02 Creating a pull token
+
+1. Sign in to [`portal.isrm.ai`](https://portal.isrm.ai) as an `Owner` or `Admin` and open **Tab `02 Downloads & Tokens`**.
+2. Fill in:
+   - **Label:** human-readable identifier (for example `ci-prod-eu-north` or `vm-upgrade-2026-q4`).
+   - **System scope (optional):** bind the token to a specific registered customer system or leave it organization-wide.
+   - **Validity (days):** between `1` and `365` days (default `90`).
+3. Click **Create pull token** and copy `ample_dl_v1_...` immediately.
+
+<Warning>
+  Pull token secrets are displayed **exactly once**. The portal stores only a one-way cryptographic hash. If a token is lost, revoke it and create a replacement.
+</Warning>
+
+## 03 Querying the catalog and downloading artifacts
+
+`downloads.ample.isrm.ai` exposes two authenticated endpoints (all require `Authorization: Bearer <token>`):
+
+- `GET /v1/catalog` — returns JSON listing available releases and file keys you are authorized to access.
+- `GET /v1/artifacts/<key>` — streams the release tarball, `SHA256SUMS`, or `SHA256SUMS.sig` (supports HTTP `Range` and `If-Range` / ETag integrity checks).
+
+```bash
+export AMPLE_PULL_TOKEN="ample_dl_v1_REPLACE_WITH_TOKEN"
+
+# 1. Inspect available releases in /v1/catalog
+curl -fsSL \
+  -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+  https://downloads.ample.isrm.ai/v1/catalog | jq .
+
+# 2. Download a specific release artifact, checksum list, and signature
+REL="service-v0.2.1"
+FILE="ample-receipts-service-0.2.1.tar.gz"
+
+curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+  "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
+curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+  "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS" -o SHA256SUMS
+curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+  "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS.sig" -o SHA256SUMS.sig
+```
+
+## 04 Verifying release signatures before installing
+
+Always verify the detached Ed25519 signature over `SHA256SUMS` and check the SHA-256 hash of every downloaded file before unpacking or running any installer:
+
+```bash
+# Verify Ed25519 signature using the pinned ISRM Labs release signing key
+openssl pkeyutl -verify -pubin -inkey ample-release-pub.pem \
+  -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+
+# Verify the downloaded tarball matches SHA256SUMS
+grep -F "  ${FILE}" SHA256SUMS | sha256sum -c -
+```
+
+See [Public release verification](/releases/public-verification) for the pinned release signing public key fingerprint and out-of-band verification steps.
+
+## 05 Rotation, revocation, and download audit logs
+
+- **Revoke a single token:** Click **Revoke** next to any active token in **Tab `02 Downloads & Tokens`**. Revocation takes effect immediately on the next request to `downloads.ample.isrm.ai`.
+- **Emergency revoke all:** Click **Revoke all tokens** at the top of Tab `02` (requires a fresh `< 15 minute` session).
+- **Recent downloads table:** Displays timestamp, token ID, artifact key, HTTP method/status, bytes transferred, and Cloudflare edge colocation code (`colo`) for authenticated requests so your security team can spot unexpected locations or spikes.
+- **Automatic suspension:** Pull tokens continue working during Stripe payment retries (`Past Due`) and dispute inquiries, but are automatically revoked if an organization transitions to `Unpaid`, `Disputed`, `Suspended`, or `Canceled`.

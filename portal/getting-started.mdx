@@ -1,0 +1,70 @@
+---
+title: "Customer Portal overview"
+description: "How to sign in to portal.isrm.ai, redeem an OEM claim code, navigate the five portal tabs, and switch organizations."
+---
+
+The **Ample Customer Portal** at [`portal.isrm.ai`](https://portal.isrm.ai) is where your team manages signed offline licenses, private download pull tokens, optional zero-plaintext monthly usage reports, billing, and team access.
+
+Ample's self-hosted service **never phones home** to the portal. You use the portal to download your signed `ample-license.json` file, pull signed release kits from `downloads.ample.isrm.ai`, and manage subscriptions or teammates.
+
+## 01 How to sign in
+
+Ample Portal uses passwordless authentication — there is no password to create or rotate.
+
+<Steps>
+  <Step title="Enter your work email">
+    Open [`portal.isrm.ai/login`](https://portal.isrm.ai/login) and enter your work email address. Click **Send sign-in link**.
+  </Step>
+  <Step title="Confirm sign-in from your inbox">
+    Open the sign-in email (valid for **10 minutes**). Click **Sign in to Ample Portal**, then click the confirmation button on the verification page.
+
+    *(The extra confirmation click prevents automated corporate mail scanners from consuming your one-time sign-in link.)*
+  </Step>
+  <Step title="Fallback code if your mail gateway rewrites or blocks links">
+    Every sign-in email also includes a **20-character browser-bound verification code** (`XXXX-XXXX-XXXX-XXXX-XXXX`). Expand **Use browser-bound 20-character verification code instead** on the same browser tab where you requested sign-in and enter the code (maximum 5 attempts).
+  </Step>
+</Steps>
+
+<Note>
+  **Step-up freshness (15 minutes):** Normal browsing sessions remain active for up to 7 days. Sensitive actions — opening Stripe Billing Portal, starting checkout, changing team roles, graduating an OEM org, or revoking all pull tokens — require a session signed in within the last **15 minutes**. If prompted, sign in again via `/login` to refresh your session.
+</Note>
+
+## 02 Activating an OEM-bundled organization
+
+If you received Ample bundled with hardware or a sovereign platform partner, your partner will supply a single-use claim code (`ample_claim_v1_...`).
+
+1. Open [`portal.isrm.ai/activate`](https://portal.isrm.ai/activate).
+2. Enter your **OEM claim code** and the **Owner work email** address.
+3. Click **Redeem claim code** and confirm via the verification link (or 20-character fallback code) sent to that inbox.
+4. Once confirmed, you become the organization `Owner` with full access to your signed license and pull tokens.
+
+## 03 Portal navigation map
+
+The left sidebar gives you access to five sections, your active organization switcher, the interactive **Portal tour**, and direct links back to this documentation:
+
+| Tab | What you do here | Who can make changes |
+|---|---|---|
+| **01 Overview & License** | Check organization status and entitlements, track your live Getting Started checklist, download `ample-license.json`, copy quick Helm/Ubuntu deploy commands, and view registered systems. | All roles can view & download active licenses |
+| **02 Downloads & Tokens** | Create one-time scoped pull tokens (`ample_dl_v1_...`) for `downloads.ample.isrm.ai`, revoke individual tokens or all tokens at once, and inspect the edge download audit log. | `Owner`, `Admin` (`Viewer`/`Billing` read-only) |
+| **03 Usage Reports** | Register your deployment's Ed25519 reporting public key and drag-and-drop zero-plaintext monthly reports (`ample.usage-report.v1`) for contract reporting. | `Owner`, `Admin` (`Viewer`/`Billing` read-only) |
+| **04 Billing & Team** | Subscribe via Stripe Checkout, open Stripe Billing Portal for invoices/cards, graduate an OEM org to direct billing, and invite or manage team members by role. | Billing: `Owner`, `Billing`; Team: `Owner`, `Admin` |
+| **05 Setup Guide** | Interactive step-by-step operating manual inside the portal — explains licenses vs pull tokens, pre-fills Helm/Ubuntu commands with your `customer_id`, and links straight to the SDK and verifier walkthroughs. | All roles |
+
+<Tip>
+  Need a quick visual walkthrough inside the portal? Click **Portal tour** in the bottom-left sidebar at any time to step through every tab in 60 seconds.
+</Tip>
+
+## 04 Switching between multiple organizations
+
+If your email belongs to more than one Ample organization (for example, a staging pilot org and a production org), use the **Organization** dropdown at the top of the left sidebar. Switching organizations updates your active session context across all five tabs and remembers your last selected organization on your next sign-in.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="From signed license to first verified receipt" icon="rocket" href="/portal/from-license-to-receipts">
+    Step-by-step Day-1 walkthrough: license download, pull token, deployment, SDK capture, and offline verification.
+  </Card>
+  <Card title="Pull tokens & private downloads" icon="key" href="/portal/downloads-and-tokens">
+    How to query /v1/catalog, download release kits, and verify Ed25519 signatures before installing.
+  </Card>
+</CardGroup>

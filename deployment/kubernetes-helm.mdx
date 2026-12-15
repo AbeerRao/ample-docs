@@ -5,6 +5,10 @@ description: "Deploy and upgrade rootless ample-receipts-service, anchor worker,
 
 The Helm v3 chart at `deploy/charts/ample-receipts/` (`Chart.yaml` v`0.2.1`, `appVersion: "0.2.1"`, `kubeVersion: ">=1.26.0-0"`) packages `ample-receipts-service`, the single-writer anchor worker (`replicas: 1`, `Recreate`), database bootstrap/migration Job, optional `NetworkPolicy`, `PodDisruptionBudget`, `ServiceMonitor`, `ExternalSecret`s, and optional `receipts-proxy`.
 
+<Tip>
+  **Before you begin:** Download your `ample-license.json` from **Tab `01 Overview & License`** and create a scoped pull token in **Tab `02 Downloads & Tokens`** of [`portal.isrm.ai`](https://portal.isrm.ai). See [From signed license to first verified receipt](/portal/from-license-to-receipts) and [Pull tokens & private downloads](/portal/downloads-and-tokens).
+</Tip>
+
 ## 01 Rootless security defaults and probes
 
 Every container and initContainer enforces:

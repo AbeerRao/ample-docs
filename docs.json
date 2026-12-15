@@ -43,6 +43,10 @@
   "navbar": {
     "links": [
       {
+        "label": "Customer Portal",
+        "href": "https://portal.isrm.ai"
+      },
+      {
         "label": "Public releases",
         "href": "https://releases.ample.isrm.ai"
       },
@@ -75,6 +79,20 @@
               "architecture/overview",
               "architecture/guarantees-and-limits",
               "architecture/zero-plaintext"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Customer Portal",
+        "groups": [
+          {
+            "group": "01 Portal & Day-1 setup",
+            "pages": [
+              "portal/getting-started",
+              "portal/from-license-to-receipts",
+              "portal/downloads-and-tokens",
+              "portal/billing-team-and-roles"
             ]
           }
         ]

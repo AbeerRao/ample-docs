@@ -32,23 +32,23 @@ flowchart LR
 ## What Ample provides
 
 <CardGroup cols={2}>
-  <Card title="01 Quickstart" icon="terminal" href="/quickstart">
+  <Card title="01 Customer Portal & Day-1 setup" icon="compass" href="/portal/getting-started">
+    Sign in to portal.isrm.ai, download your signed license, create a pull token, deploy Ample, and verify your first receipt.
+  </Card>
+  <Card title="02 Quickstart" icon="terminal" href="/quickstart">
     Initialize a client folder, record calls in Python, export auditor handover files, verify offline, and generate a standalone HTML report.
   </Card>
-  <Card title="02 Architecture and C1-C4 limits" icon="shield-check" href="/architecture/guarantees-and-limits">
+  <Card title="03 Architecture and C1-C4 limits" icon="shield-check" href="/architecture/guarantees-and-limits">
     Exact definitions of C1 through C4, NONE, G1 through G5, and every stated limit of a call receipt.
   </Card>
-  <Card title="03 Python SDK and proxy sidecar" icon="layers" href="/sdk/python-client">
+  <Card title="04 Python SDK and proxy sidecar" icon="layers" href="/sdk/python-client">
     Instrument Python apps directly (including `openai`/`anthropic` `[httpx2]`, `AgentRun`, and P2 tool records) or capture traffic transparently via `receipts-proxy`.
   </Card>
-  <Card title="04 Offline verification and agent runs" icon="check-circle" href="/verification/offline-verifier">
+  <Card title="05 Offline verification and agent runs" icon="check-circle" href="/verification/offline-verifier">
     Verify bundles (`C1`-`C4`), selective reveals, `agent-run` tool chains, independent S3/MinIO Object Lock buckets, and offline HTML reports.
   </Card>
-  <Card title="05 Self-hosted model proof" icon="cpu" href="/verification/model-proof">
-    Prove which model weights served an individual call on SGLang/vLLM via `SignedLoadRecord`, tamper drills, calibrated `logprobs`, and detached `call_join`.
-  </Card>
-  <Card title="06 Self-hosted deployment" icon="server" href="/deployment/kubernetes-helm">
-    Deploy rootless on Kubernetes (Helm v3 chart or `receipts-k8s` kit) or Ubuntu 24.04 (`receipts-kit`), with Prometheus metrics, offline licensing, and air-gapped usage reports.
+  <Card title="06 Self-hosted deployment & model proof" icon="server" href="/deployment/kubernetes-helm">
+    Deploy rootless on Kubernetes or Ubuntu 24.04 (`receipts-kit`), prove served model weights, and configure offline licensing and usage reports.
   </Card>
 </CardGroup>
 
