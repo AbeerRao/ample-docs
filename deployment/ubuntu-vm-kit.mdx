@@ -20,8 +20,11 @@ Start from `deploy/receipts-kit/customer.toml.example` and configure:
 - `[tsa]`: RFC 3161 Time-Stamp Authority URL and pinned certificate path (`receipts-kit tsa-pin`).
 - `[anchor]` and `[anchor.bucket]`: `bucket` (`auditor`, `third_party`, or `customer` ownership declaration) or `directory` (local WORM directory).
 - `[postgresql]`: `local` Unix socket or `tcp` (enforces `sslmode=verify-full`).
-- `[backup]`: required explicit choice — OpenSSL 3 CMS AES-256-GCM encrypted `.tar.cms` backups + optional off-site S3 Object Lock upload.
+- `[backup]`: required explicit choice — OpenSSL 3 CMS AES-256-GCM encrypted `.tar.cms` backups (automatically including `blobs/` when present) + optional off-site S3 Object Lock upload.
 - `[monitor]`: enabled by default (14 local health checks writing private `0640` `status.json`, plus optional dead-man's-switch ping URLs in `monitor-ping.env`).
+- `[model_proof]`: built-in Model Proof toggle (`enabled = false`, `engine = "sglang"` | `"vllm"`, optional `weights_dir`) included across all 4 tiers — no separate plugin download required.
+- `[history]`: permanent searchable history & hybrid blob store (`store_payloads = true` in `customer.toml.example` for fresh installs, `blob_backend = "local_fs"` | `"s3"`, `blob_dir`). **Safe upgrade default:** pre-existing `customer.toml` files that omit `[history]` remain strictly commitments-only (`store_payloads = false`) until you opt in.
+- `[console]`: isolated self-hosted **Ample Console** systemd unit (`ample-console@<tenant>.service`) and nginx `/console/` + SSE `/console/api/stream` routes (`enabled = true`, `listen_port = 8081`, `auth_mode = "local"` | `"proxy_header"`, `background_integrity_check = false` strictly OFF by default). See [Self-hosted Console & Searchable History](/deployment/console-and-history).
 
 ## 02 Provisioning and daily operations
 
@@ -42,18 +45,19 @@ sudo receipts-kit api-key --name prod-app
 sudo receipts-kit export /root/export-bundle
 ```
 
-## 03 All 23 `receipts-kit` subcommands
+## 03 All `receipts-kit` subcommands
 
 | Category | Subcommands |
 |---|---|
 | **Install & config** | `check-config`, `install`, `tsa-pin`, `provision`, `apply`, `migrate`, `version`, `upgrade` |
 | **Daily operations** | `status`, `health`, `ping-test`, `anchor-once`, `export`, `restart`, `logs`, `bucket-check` |
+| **Console & Model Proof** | `console-user` (`add`, `list`, `set-role`, `disable`, `enable`, `reset-password`), `model-proof-env` |
 | **Keys & ledger lifecycle** | `api-key`, `api-key-revoke`, `rotate-key`, `close-ledger` |
 | **Backups & support** | `backup`, `restore`, `support-bundle` |
 
 ## 04 Encrypted backups and restore drill
 
-`receipts-kit backup` produces OpenSSL 3 CMS (`AES-256-GCM`) encrypted archives (`<tenant>-<UTC>.tar.cms`) using your public backup encryption certificate so the VM never holds the backup decryption private key. Practice `receipts-kit restore` on a clean drill VM before relying on backups in production.
+`receipts-kit backup` produces OpenSSL 3 CMS (`AES-256-GCM`) encrypted archives (`<tenant>-<UTC>.tar.cms`) using your public backup encryption certificate so the VM never holds the backup decryption private key. When local searchable-history attachments are present in `blobs/`, `backup_archive.py` automatically includes and SHA-256-verifies them alongside the PostgreSQL dump and tenant state directory. Practice `receipts-kit restore` on a clean drill VM before relying on backups in production.
 
 ## 05 Upgrades and ledger closure
 

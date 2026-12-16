@@ -3,7 +3,7 @@ title: "Kubernetes (Helm v3 chart)"
 description: "Deploy and upgrade rootless ample-receipts-service, anchor worker, bootstrap migrations, ESO, MinIO C4, license Secret, and proxy via Helm v3 and Cosign."
 ---
 
-The Helm v3 chart at `deploy/charts/ample-receipts/` (`Chart.yaml` v`0.2.1`, `appVersion: "0.2.1"`, `kubeVersion: ">=1.26.0-0"`) packages `ample-receipts-service`, the single-writer anchor worker (`replicas: 1`, `Recreate`), database bootstrap/migration Job, optional `NetworkPolicy`, `PodDisruptionBudget`, `ServiceMonitor`, `ExternalSecret`s, and optional `receipts-proxy`.
+The Helm v3 chart at `deploy/charts/ample-receipts/` (`kubeVersion: ">=1.26.0-0"`) packages `ample-receipts-service`, the isolated self-hosted **Ample Console** UI, the single-writer anchor worker (`replicas: 1`, `Recreate`), database bootstrap/migration Job, optional history blob PVC, optional `NetworkPolicy`, `PodDisruptionBudget`, `ServiceMonitor`, `ExternalSecret`s, optional `receipts-proxy`, and built-in **Model Proof** toggle + engine-hook initContainer ConfigMap.
 
 <Tip>
   **Before you begin:** Download your `ample-license.json` from **Tab `01 Overview & License`** and create a scoped pull token in **Tab `02 Downloads & Tokens`** of [`portal.isrm.ai`](https://portal.isrm.ai). See [From signed license to first verified receipt](/portal/from-license-to-receipts) and [Pull tokens & private downloads](/portal/downloads-and-tokens).
@@ -50,8 +50,11 @@ helm upgrade --install ample oci://ghcr.io/ample-ai/charts/ample-receipts \
 - **Database & Anchoring:** `postgresql.mode` (`bundled` | `external`), `tsa`, `anchor.destination` (`bucket` | `directory`, `AWS_CA_BUNDLE`).
 - **Networking & Resilience:** `routing.mode`, `networkPolicy` (`extraIngressNamespaces`), `podDisruptionBudget`.
 - **Observability:** `metrics.enabled` (default `false` -> explicitly sets `AMPLE_RECEIPTS_METRICS_ENABLED="0"`; set `true` -> `"1"`), `metrics.serviceMonitor.authorization` (`type: Bearer`, `credentials: {name, key}`).
-- **Offline Licensing:** `license.enabled` (`false` default), `license.required` (`false` default; fails closed in Helm if `true` without `secretName` and `publicKeyConfigMap`), `license.secretName` (`defaultMode: 0440` read-only `subPath` mount at `/etc/ample-receipts/license/ample-license.json`), `license.publicKeyConfigMap` (`0444` mount at `/etc/ample-receipts/license/license-public-keys.json`), and optional `externalSecrets.license`.
-- **Proxy:** `proxy.mode` (`deployment` | `sidecar`).
+- **Offline Licensing:** `license.enabled` (`false` default), `license.required` (`false` default; fails closed in Helm if `true` without `secretName` or ESO license sync), `license.secretName` (`defaultMode: 0440` read-only directory mount at `/etc/ample-receipts/license` for atomic kubelet hot-reload; Ed25519 licensing public keys are embedded in the binary), and optional `externalSecrets.license`.
+- **Built-In Model Proof (`modelProof`):** `modelProof.enabled: false` (included across all 4 tiers; flip to `true` for self-hosted SGLang/vLLM to automatically pass `--model-proof`, `--inject-logprobs`, and `--capture-reasoning` to `receipts-proxy` and render the rootless engine-hook initContainer ConfigMap referencing `model-proof/ample_model_proof_hook-*.whl`).
+- **Permanent Searchable History & Blobs (`history`):** `history.storePayloads: true` on fresh Helm installs (`AMPLE_HISTORY_STORE_PAYLOADS="1"`, retention = forever; set `false` for strict zero-plaintext commitments-only mode), `history.blobBackend: "local_fs"` (`"local_fs"` | `"s3"`), `history.blobDir: "/var/lib/ample-receipts/blobs"`, `history.s3Bucket`, and optional `history.persistence.enabled: true` PVC (`pvc-history-blobs.yaml`).
+- **Self-Hosted Console (`console`):** `console.enabled: true`, `console.port: 8081`, `console.authMode: "local"` (`"local"` | `"proxy_header"` with fail-closed `console.trustedProxy.cidrs`), and `console.backgroundIntegrityCheck: false` (**strictly OFF by default**). See [Self-hosted Console & Searchable History](/deployment/console-and-history).
+- **Proxy:** `proxy.mode` (`deployment` | `sidecar`), `proxy.storeHistory: true`.
 
 ## 05 Upgrades and ArgoCD / Flux (`UPGRADING.md`)
 

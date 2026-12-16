@@ -9,7 +9,7 @@ Everything related to subscriptions, invoices, organization membership, and OEM 
 
 Ample supports three billing paths depending on how your organization contracted:
 
-- **Stripe (self-serve):** `Pilot — Quarterly`, `Pilot — Annual`, and `Pro — Annual` (billed in SEK).
+- **Stripe (self-serve):** `Pilot — Quarterly`, `Pilot — Annual`, and `Pro — Annual` (billed in SEK). Every tier includes `C4` WORM anchoring, built-in **Model Proof** (`model_proof.enabled`), and the self-hosted **Ample Console** with permanent searchable history and `Admin`/`Analyst`/`Auditor` roles.
   - Click **Subscribe via Stripe Checkout** to start a subscription.
   - Once active, click **Manage Billing** to open the hosted Stripe Billing Portal where you can update payment methods, download past invoices, or schedule cancellation.
   - Every paid invoice triggers automatic issuance of your signed `ample-license.json` and sends a confirmation email with the official Stripe PDF invoice attached.
@@ -75,7 +75,7 @@ If your organization started as `OEM Bundled` via a partner claim code and you w
   </Accordion>
 
   <Accordion title="I got a 403 Forbidden from downloads.ample.isrm.ai">
-    Check three things: (1) the token has not expired or been revoked in **Tab `02 Downloads & Tokens`**; (2) the artifact key starts with a prefix allowed by your plan (`Pilot` and `Pro` allow `service-` only; `plugin-` requires `Enterprise` or `Partner`); and (3) your organization status is `Active`, `Past Due`, or `Inquiry`.
+    Check three things: (1) the token has not expired or been revoked in **Tab `02 Downloads & Tokens`**; (2) the artifact key starts with an allowlisted prefix (`service-` or legacy `plugin-`, both available across all four tiers; built-in Model Proof is already bundled in `service-`); and (3) your organization status is `Active`, `Past Due`, or `Inquiry`.
   </Accordion>
 
   <Accordion title="Our team member never received the invitation email">

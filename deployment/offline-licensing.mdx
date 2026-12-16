@@ -26,12 +26,16 @@ Every `ample.license.v1` payload is canonicalized with RFC 8785 JCS and domain-s
   - `marketplace` — Third-party cloud / app store listing (`partner_id` + `external_ref` holding subscription ID)
 - **Required fields:** `schema`, `license_id` (UUID4), `customer_id`, `org_name`, `channel`, `tier`, `issued_at_utc`, `expires_at_utc`, `grace_days` (default `30`), `entitlements`, `key_id`, `signature`. Optional: `partner_id`, `external_ref`, `updates_until_utc`.
 
-| Tier | `max_tenants` | `c4_anchoring` | `model_proof_plugin` | `ha_replicas` | `metrics` |
-|---|---|---|---|---|---|
-| `pilot` | `1` | `false` | `false` | `1` | `true` |
-| `pro` | `5` | `true` | `false` | `2` | `true` |
-| `enterprise` | `100` | `true` | `true` | `10` | `true` |
-| `partner` | `25` | `true` | `true` | `5` | `true` |
+| Tier | `max_tenants` | `c4_anchoring` | `model_proof_plugin` (built-in) | `ha_replicas` | `metrics` | Self-hosted Console & History |
+|---|---|---|---|---|---|---|
+| `pilot` | `1` | `true` (`C4` WORM) | `true` | `1` | `true` | Built-in (`Admin`/`Analyst`/`Auditor`) |
+| `pro` | `5` | `true` (`C4` WORM) | `true` | `2` | `true` | Built-in (`Admin`/`Analyst`/`Auditor`) |
+| `enterprise` | `100` | `true` (`C4` WORM) | `true` | `10` | `true` | Built-in + S3 blobs + Native OIDC/SSO + Key A |
+| `partner` | `25` | `true` (`C4` WORM) | `true` | `5` | `true` | Built-in (`Admin`/`Analyst`/`Auditor`) |
+
+<Note>
+  `C4` WORM anchoring, built-in **Model Proof** (`model_proof.enabled` toggle, bundled directly in the `service-` release with no separate plugin download), and the self-hosted **Ample Console** with permanent searchable history are included across **all 4 tiers** (`pilot`, `pro`, `enterprise`, `partner`). Tiers scale by tenant count, HA replicas, and Enterprise identity/storage integrations.
+</Note>
 
 ## 02 Clock-rollback guard and non-breaking lifecycle
 
@@ -59,7 +63,7 @@ If `max(last_tsa_utc, last_ledger_utc) - system_utc > 60s`, the service sets `cl
 | `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | *(unset)* | Absolute path to `ample.license-public-keys.v1` |
 | `AMPLE_RECEIPTS_LICENSE_REQUIRED` | `false` (`"0"`) | When `true` (`"1"`), both files are required and startup fails closed unless `valid=true`. |
 
-In Helm (`deploy/charts/ample-receipts/`), mount the license Secret strictly read-only (`0440` for rootless UID `10001`):
+In Helm (`deploy/charts/ample-receipts/`), mount the license Secret strictly read-only (`0440` for rootless UID `10001`; Ed25519 licensing public keys are embedded in the release binary):
 
 ```yaml
 license:
@@ -67,8 +71,6 @@ license:
   required: true
   secretName: ample-receipts-license
   secretKey: ample-license.json
-  publicKeyConfigMap: ample-license-public-keys
-  publicKeyKey: license-public-keys.json
 ```
 
 ## 04 Offline license CLI (`ops.license.license_cli`)

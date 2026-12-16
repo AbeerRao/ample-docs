@@ -1,0 +1,105 @@
+---
+title: "Self-hosted Console & Searchable History"
+description: "Permanent searchable AI call history, live real-time receipt counter, hybrid local/S3 blob store, Admin/Analyst/Auditor RBAC, and optional default-off background tamper check."
+---
+
+The **Ample Console** is a unified, self-hosted web application (`ample_receipts.console`) that runs entirely inside your own VPC, Kubernetes cluster, or Ubuntu VM. It pairs Ample's immutable zero-plaintext ledger with an optional permanent searchable history store and a live real-time receipt stream — while sending **zero data to ISRM Labs** (`portal.isrm.ai` remains strictly commercial for licenses, pull tokens, and billing).
+
+<Note>
+  **Immutable ledger untouched:** `ledger_events`, `receipts`, and `ledger_signatures` keep their exact zero-plaintext schema and byte format. External `C3` TSA timestamps, `C4` WORM auditor buckets, and `ample-receipts-verifier` remain 100% backward-compatible.
+</Note>
+
+## 01 Architecture and cryptographic write-gate
+
+Searchable plaintext payloads live in additive PostgreSQL tables (`call_payloads`, `call_blobs`, `call_payload_blobs`) inside your per-tenant database (`receipts_<tenant>`) and are cryptographically locked 1-to-1 to `receipts.statement_id`:
+
+- **Cryptographic write-gate (`POST /v1/history/payloads`):** Before storing any payload, `ample-receipts-service` recomputes the salted SHA-256 commitment for every supplied part (`request_body`, `response_body`, `reasoning`, `tool_calls`, `tool_results`) and verifies it matches the committed statement already sealed in `receipts`. Any mismatch is rejected fail-closed with `422 PAYLOAD_COMMITMENT_MISMATCH`.
+- **Forever retention by default on fresh installs:** Stored history never auto-expires (`retention = forever`). Strict defense or air-gapped deployments can disable plaintext storage at any time (`history.storePayloads: false` in Helm or `[history] store_payloads = false` in `receipts-kit`) for commitments-only operation; `POST /v1/history/payloads` then returns `404`.
+- **Safe upgrade default:** Pre-existing `receipts-kit` `customer.toml` files that omit `[history]` default to `store_payloads = false` (commitments-only) until an operator explicitly opts in.
+- **Hybrid compression & attachment blob store:**
+  - Text payloads are compressed with **`zstandard`** (with automatic stdlib **`zlib`** fallback, tagged per row in `call_payloads.compression`) and indexed with PostgreSQL GIN full-text search (`search_tsv`).
+  - Binary attachments larger than **256 KiB** (PDFs, screenshots, large tool outputs) are automatically extracted into content-addressed, SHA-256-deduplicated blobs (`local_fs` at `/var/lib/ample-receipts/blobs/<aa>/<bb>/<sha256>` with `0640` atomic writes, or your own S3/MinIO bucket via `blob_backend = "s3"`).
+
+## 02 The four Console views
+
+The Console runs as an isolated ASGI service (`AMPLE_CONSOLE_PORT=8081` or behind nginx/Ingress at `/console`) with strict CSP (`script-src 'self'`, `style-src 'self'`, zero inline scripts/handlers), `__Host-` `HttpOnly` `SameSite=Lax` cookies, CSRF `Origin` + `X-Ample-CSRF` enforcement, and brute-force login rate limiting.
+
+1. **`01 Live Stream` (all roles):** Real-time animated counters (`Total Verified Receipts`, `Calls / min`, `Chain Height`, `Last C3 TSA`, `Last C4 WORM`), live Server-Sent Events (`GET /console/api/stream` backed by PostgreSQL `LISTEN/NOTIFY` with **zero plaintext** on the wire) showing live `C2 -> C3 -> C4` upgrades, and a 1-click **Verify Chain Now** action.
+2. **`02 History & Search` (`Admin` and `Analyst`):** Instant full-text search across prompts, answers, reasoning, tool names/args, models, and labels, plus a threaded **Conversation & Agent-Run Drawer** (`Prompt` -> collapsible `Reasoning` -> `Tool Calls` -> `Local P2 Tool Output` -> `Final Answer` -> `Model Weight Proof`), **1-Click Verify** (`VERIFIED · C4` or red `TAMPERED`), **1-Click Export Selective Reveal**, and `Admin`-only **Redact payload** (requires a reason and leaves the immutable ledger intact).
+3. **`03 Audit & Export` (all roles including `Auditor`):** Export zero-plaintext `ample-receipt-bundle-v1` archives and standalone offline HTML audit reports for any date range, or upload and verify a selective reveal package directly in the UI.
+4. **`04 Trust & Settings`:** Live health cards for the ledger chain, RFC 3161 TSA (`C3`), WORM bucket (`C4`), built-in Model Proof status, offline license expiry countdown, 1-click `ample.usage-report.v1` monthly export, and the optional **Background Integrity Check** toggle.
+
+## 03 Built-in roles (RBAC) and database isolation
+
+| Capability | `Admin` | `Analyst` | `Auditor` |
+|---|---|---|---|
+| Live Receipt Counter & zero-plaintext SSE Stream (`C2 -> C3 -> C4`) | Yes | Yes | Yes |
+| Verify Chain & view Anchor / Model-Proof / License health | Yes | Yes | Yes |
+| Export zero-plaintext audit bundle + offline HTML report | Yes | Yes | Yes |
+| Verify an uploaded Selective Reveal package | Yes | Yes | Yes |
+| Search & browse permanent plaintext history + `AgentRun` threads | Yes | Yes | **Blocked (API + DB role)** |
+| Inline 1-click message Verify & export Selective Reveal | Yes | Yes | **Blocked** |
+| Manage Console users, settings, background tamper check & legal redaction | Yes | No | No |
+
+In PostgreSQL, the dedicated read-only / auditor role has `SELECT` only on `ledger_events`, `receipts`, `ledger_signatures`, and `integrity_check_runs` — with explicit `REVOKE ALL` on `call_payloads`, `call_blobs`, `call_payload_blobs`, and `console_*`.
+
+## 04 Authentication modes and user management
+
+Two authentication adapters ship out of the box (available across all 4 tiers):
+
+1. **Local accounts (`authMode: "local"` / `auth_mode = "local"`):** scrypt-hashed passwords stored in `console_users` inside your tenant database. Manage accounts via the CLI:
+   ```bash
+   # On Ubuntu VM (receipts-kit)
+   sudo receipts-kit console-user add --email security@example.com --role admin
+   sudo receipts-kit console-user add --email auditor@auditfirm.example --role auditor
+   sudo receipts-kit console-user list
+
+   # In Kubernetes (exec into the console or api pod)
+   python -m ample_receipts.console.cli user add --email analyst@example.com --role analyst
+   ```
+2. **Trusted reverse-proxy headers (`authMode: "proxy_header"` / `auth_mode = "proxy_header"`):** Integrates immediately with Cloudflare Access, Authelia, or `oauth2-proxy` (bridging Okta, Entra ID, and Google Workspace). Fail-closed: requires explicit trusted proxy CIDRs (`console.trustedProxy.cidrs` / `trusted_proxy_cidrs`) before any identity header is accepted.
+
+## 05 Optional background tamper check (OFF by default)
+
+On-demand **Verify** (single call) and **Verify Chain Now** (chain sample) are always available with zero idle overhead.
+
+Scheduled background verification (`console.backgroundIntegrityCheck` / `background_integrity_check`) is **strictly OFF (`false`) by default**. An `Admin` can enable it declaratively at deploy time or interactively in **Tab `04 Trust & Settings`** with a configurable interval and sample size; every run is recorded in `integrity_check_runs`.
+
+## 06 Configuring in Helm and Ubuntu VM kit
+
+<Tabs>
+  <Tab title="Kubernetes (Helm v3)">
+    ```yaml
+    history:
+      storePayloads: true
+      blobBackend: "local_fs" # or "s3"
+      blobDir: "/var/lib/ample-receipts/blobs"
+      s3Bucket: ""
+      persistence:
+        enabled: true
+        size: "20Gi"
+
+    console:
+      enabled: true
+      port: 8081
+      authMode: "local" # or "proxy_header"
+      backgroundIntegrityCheck: false
+    ```
+    See [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm) for full `values.yaml` options and rootless security defaults.
+  </Tab>
+  <Tab title="Ubuntu 24.04 VM (receipts-kit)">
+    ```toml
+    [history]
+    store_payloads = true
+    blob_backend = "local_fs" # or "s3"
+    blob_dir = "/var/lib/ample-receipts/acme-prod/blobs"
+
+    [console]
+    enabled = true
+    listen_port = 8081
+    auth_mode = "local" # or "proxy_header"
+    background_integrity_check = false
+    ```
+    Run `sudo receipts-kit install ... && sudo receipts-kit apply` to enable `ample-console@<tenant>.service` and nginx `/console/` + SSE `/console/api/stream` routing. See [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit).
+  </Tab>
+</Tabs>

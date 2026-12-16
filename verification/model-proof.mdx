@@ -14,6 +14,10 @@ description: "Verify which model weights served an individual call on SGLang/vLL
   </div>
 </div>
 
+<Note>
+  **Built-in across all 4 tiers (`Pilot`, `Pro`, `Enterprise`, `Partner`):** Model Proof is bundled directly into the `service-` release (`ample-receipts-service` + `model-proof/ample_model_proof_hook-*.whl`) — no separate plugin download is required. Flip a single toggle (`modelProof.enabled: true` in Helm, `[model_proof] enabled = true` in `receipts-kit`, or `--model-proof` on `receipts-proxy`) to activate it on self-hosted SGLang/vLLM deployments.
+</Note>
+
 ## 01 Hosted APIs vs. self-hosted open-weight inference
 
 | Verification layer | Hosted closed-weight API (OpenAI, Anthropic, etc.) | Self-hosted open-weight (SGLang / vLLM) |
@@ -26,7 +30,7 @@ description: "Verify which model weights served an individual call on SGLang/vLL
 
 ## 02 Pre-flight SGLang hook compatibility check (read-only)
 
-Before attaching `plugin-v0.3.1` (`ample_model_proof_host`) to a serving container, run the static AST pre-flight check inside the container (imports neither `sglang` nor `torch`, touches no GPU, writes nothing, always exits `0`):
+Before attaching the bundled startup hook wheel (`model-proof/ample_model_proof_hook-*.whl` from the `service-` release; legacy `plugin-v0.3.1` scripts remain supported) to a serving container, run the static AST pre-flight check inside the container (imports neither `sglang` nor `torch`, touches no GPU, writes nothing, always exits `0`):
 
 ```bash
 python -I -B -c "$(cat docs/plans/receipts-model-proof/sglang_plugin_compat.py)"
@@ -40,7 +44,9 @@ Look for `"verdict": "COMPATIBLE"` (load-record plugin) and `"verdict_capture": 
    ```bash
    ample verify fingerprint /data/models/my-model --out ./weights-manifest.json
    ```
-2. **Attach `plugin-v0.3.1` at engine startup:**
+2. **Enable built-in Model Proof at engine startup:**
+   - **Helm:** Set `modelProof.enabled: true` (and `modelProof.engine: "sglang"` or `"vllm"`). This automatically turns on `--model-proof` (`--inject-logprobs` + `--capture-reasoning`) in `receipts-proxy` and renders the `model-proof-hook` ConfigMap initContainer patch that unpacks `model-proof/ample_model_proof_hook-*.whl` onto `PYTHONPATH` in your GPU pods.
+   - **Ubuntu VM (`receipts-kit`):** Set `[model_proof] enabled = true` in `customer.toml` and install both `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl` into your inference engine venv (`sudo receipts-kit model-proof-env` prints the exact command and environment).
    - Records every weight file actually opened by the serving process (`weights_opened`, `outside`) into an Ed25519-signed `ample-model-load-record-v1` (`SignedLoadRecord`) signed by the **host/pod key** (`--host-keys`).
    - Blocks 10+ SGLang runtime weight-update, LoRA, weight-version, and memory-occupation hooks.
 3. **Run the 4-phase `weights_tamper_drill.py` (never mutates original `--weights-dir`):**
@@ -61,7 +67,7 @@ Look for `"verdict": "COMPATIBLE"` (load-record plugin) and `"verdict_capture": 
 
 ## 04 Calibrated per-token `logprobs` rescoring (`ample model-proof logprobs`)
 
-`receipts-proxy` (`--inject-logprobs --top-logprobs 5 --logprobs-vault-dir ...`) records `logprobs_commitment` in call statement **labels** (preserving unmodified v1/v2 schemas per `MUST-192`) and writes micro-nat `ample-proxy-logprobs-export-v1` files.
+Enabling `receipts-proxy --model-proof` (or explicitly passing `--inject-logprobs --top-logprobs 5 --capture-reasoning --logprobs-vault-dir ...`) records `logprobs_commitment` in call statement **labels** (preserving unmodified v1/v2 schemas per `MUST-192`), captures reasoning proofs, and writes micro-nat `ample-proxy-logprobs-export-v1` files. All Model Proof status and `SignedLoadRecord` metadata also surface in **Tab `04 Trust & Settings`** and the conversation drawer of the [self-hosted Ample Console](/deployment/console-and-history).
 
 ```bash
 # 1. Convert proxy export to a signed logprobs call record

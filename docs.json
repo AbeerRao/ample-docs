@@ -138,6 +138,7 @@
           {
             "group": "06 Operations and licensing",
             "pages": [
+              "deployment/console-and-history",
               "deployment/observability",
               "deployment/offline-licensing",
               "deployment/usage-reporting",

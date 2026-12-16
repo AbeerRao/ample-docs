@@ -3,7 +3,7 @@ title: "Pull tokens & private release downloads"
 description: "How to create scoped pull tokens in portal.isrm.ai, query downloads.ample.isrm.ai/v1/catalog, verify signed release kits, and manage token lifecycles."
 ---
 
-Commercial Ample distributions (`ample-receipts-service`, deployment kits, and the `ample_model_proof_host` plugin) are served from **`https://downloads.ample.isrm.ai`** using short-lived, revocable pull tokens created in **Tab `02 Downloads & Tokens`** of [`portal.isrm.ai`](https://portal.isrm.ai).
+Commercial Ample distributions (`ample-receipts-service`, self-hosted Console, built-in Model Proof startup hook, deployment kits, and proxy sidecar) are served from **`https://downloads.ample.isrm.ai`** using short-lived, revocable pull tokens created in **Tab `02 Downloads & Tokens`** of [`portal.isrm.ai`](https://portal.isrm.ai).
 
 *(Apache-2.0 packages — `ample-receipts-client` and `ample-receipts-verifier` — remain publicly available on PyPI and [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) without a pull token.)*
 
@@ -13,10 +13,14 @@ Every pull token inherits the artifact prefixes allowed by your active signed li
 
 | Plan tier | Allowed artifact prefixes | Included distributions |
 |---|---|---|
-| `Pilot` | `service-` | `ample-receipts-service`, Helm chart, Kubernetes kit, Ubuntu VM kit (`receipts-kit`), proxy sidecar |
-| `Pro` | `service-` | `ample-receipts-service`, Helm chart, Kubernetes kit, Ubuntu VM kit (`receipts-kit`), proxy sidecar |
-| `Enterprise` | `service-`, `plugin-` | All `service-` artifacts **plus** `ample_model_proof_host` (`plugin-*`) model-proof host plugin |
-| `Partner` | `service-`, `plugin-` | All `service-` and `plugin-` artifacts |
+| `Pilot` | `service-`, `plugin-` | `ample-receipts-service` (with built-in Model Proof `model-proof/ample_model_proof_hook-*.whl` & self-hosted Console), `C4` WORM anchoring, Helm chart, Kubernetes kit, Ubuntu VM kit (`receipts-kit`), proxy sidecar |
+| `Pro` | `service-`, `plugin-` | All `service-` artifacts including built-in Model Proof, `C4` WORM anchoring, and self-hosted Console (up to `5` tenants, `2` HA replicas) |
+| `Enterprise` | `service-`, `plugin-` | All `service-` artifacts including built-in Model Proof, `C4` WORM anchoring, and self-hosted Console (up to `100` tenants, `10` HA replicas, S3 blobs, Native OIDC/SSO, Key A) |
+| `Partner` | `service-`, `plugin-` | All `service-` and legacy `plugin-` artifacts (up to `25` tenants, `5` HA replicas) |
+
+<Note>
+  Model Proof is now **bundled directly inside the `service-` release tarball** (under `model-proof/ample_model_proof_hook-*.whl`) across all four tiers — no separate plugin download is needed. The `plugin-` prefix remains allowed across all tiers during transition for existing `plugin-v0.3.1` pull scripts.
+</Note>
 
 Requests for an artifact outside your token's allowed prefixes return `403 Forbidden`.
 
