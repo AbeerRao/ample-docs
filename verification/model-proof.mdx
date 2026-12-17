@@ -1,6 +1,6 @@
 ---
 title: "Self-hosted model proof"
-description: "Verify which model weights served an individual call on SGLang/vLLM via SGLang hook pre-flight, SignedLoadRecord, tamper drills, calibrated logprobs, and detached call_join."
+description: "Verify which model weights served an individual call on vLLM, SGLang, Unsloth, and llama.cpp (llama-server) via SignedLoadRecord (.safetensors and .gguf), TOPLOC proofs, tamper drills, calibrated logprobs, and detached call_join."
 ---
 
 <div className="ample-hero">
@@ -15,18 +15,23 @@ description: "Verify which model weights served an individual call on SGLang/vLL
 </div>
 
 <Note>
-  **Built-in across all 4 tiers (`Pilot`, `Pro`, `Enterprise`, `Partner`):** Model Proof is bundled directly into the `service-` release (`ample-receipts-service` + `model-proof/ample_model_proof_hook-*.whl`) — no separate plugin download is required. Flip a single toggle (`modelProof.enabled: true` in Helm, `[model_proof] enabled = true` in `receipts-kit`, or `--model-proof` on `receipts-proxy`) to activate it on self-hosted SGLang/vLLM deployments.
+  **Built-in across all 4 tiers (`Pilot`, `Pro`, `Enterprise`, `Partner`):** Model Proof is bundled directly into the `service-` release (`ample-receipts-service` + `model-proof/ample_model_proof_hook-*.whl` + optional `model-proof/llama-cpp/` TOPLOC patch) — no separate plugin download is required. Supports **vLLM**, **SGLang**, **Unsloth**, and **llama.cpp (`llama-server`)**. Flip a single toggle (`modelProof.enabled: true` + `modelProof.engine` in Helm, `[model_proof] enabled = true` in `receipts-kit`, or `--model-proof` on `receipts-proxy`) to activate it. See [Inference servers & selection guide](/deployment/inference-servers) to compare all supported runtimes.
 </Note>
 
 ## 01 Hosted APIs vs. self-hosted open-weight inference
 
-| Verification layer | Hosted closed-weight API (OpenAI, Anthropic, etc.) | Self-hosted open-weight (SGLang / vLLM) |
-|---|---|---|
-| Call receipt (`C1`–`C4`) | Supported | Supported |
-| Agent tool-use and browser audit (`v2` + `P2`) | Supported | Supported |
-| Model identifier exposed | Unauthenticated `model` string (occasionally `system_fingerprint`) | Exact files opened by the serving process (`SignedLoadRecord`) checked against `ample-weights-fingerprint-v1` + runtime swap refusal |
-| Per-token `logprobs` | Absent (Anthropic) or restricted/omitted on reasoning models — and unverifiable without reference weights | Full top-k logprobs captured by `receipts-proxy`; independent reviewer rescores against reference weights |
-| Reasoning / chain-of-thought | Hidden, summarized, or opaque provider-encrypted blocks | Raw `reasoning_content` / `reasoning` / `<think>` hash-committed for selective reveal |
+| Verification layer | Hosted closed-weight API (OpenAI, Anthropic) | Self-hosted `.safetensors` (vLLM, SGLang, Unsloth) | Self-hosted `.gguf` (`llama.cpp` / `llama-server`) |
+|---|---|---|---|
+| Call receipt (`C1`–`C4`) | Supported | Supported | Supported |
+| Agent tool-use and browser audit (`v2` + `P2`) | Supported | Supported | Supported |
+| Model identifier &amp; weight attestation (`C5`) | Unauthenticated `model` string only | Exact `.safetensors` files opened (`SignedLoadRecord`) checked against `ample-weights-fingerprint-v1` + runtime swap / adapter mutation refusal | Exact `.gguf` files (single/multi-shard, pinned `--lora`, `--mmproj`) hashed &amp; sealed by `ample-llama-server launch` + unsafe flag &amp; hot-swap refusal |
+| Per-call TOPLOC activation proofs (`C5`) | Not possible | Native final-norm capture (`AMPLE_TOPLOC_CAPTURE=on`) | Optional C++ `ggml_eval_callback` patch (`ample-toploc-hook.patch`) + `ample-llama-server ingest-toploc` (`--parallel 1`) |
+| Per-token `logprobs` &amp; canaries (`C5`) | Absent or unverifiable without reference weights | Proxy top-k logprobs / Unsloth pre-sampling logprobs + `OpenAICompatibleEngine` / `UnslothCanaryEngine` canaries | `receipts-proxy --model-proof` + native `LlamaCppEngine` (`/tokenize`, `/completion`, `/props`) canaries &amp; `llama_completion` logprobs |
+| Reasoning / chain-of-thought | Hidden, summarized, or provider-encrypted | Raw `reasoning_content` / `reasoning` / `<think>` hash-committed for selective reveal | Raw `reasoning_content` / `<think>` hash-committed for selective reveal |
+
+<Tip>
+  Need full walkthroughs for **Unsloth** (LoRA/QLoRA, 4-bit) or **llama.cpp (`llama-server`)** (CUDA, Apple Silicon Metal, Vulkan, CPU)? Jump directly to [Inference servers & selection guide](/deployment/inference-servers).
+</Tip>
 
 ## 02 Pre-flight SGLang hook compatibility check (read-only)
 
@@ -42,13 +47,17 @@ Look for `"verdict": "COMPATIBLE"` (load-record plugin) and `"verdict_capture": 
 
 1. **Compute the offline weights manifest (`ample-weights-fingerprint-v1`):**
    ```bash
+   # For .safetensors models (vLLM, SGLang, Unsloth):
    ample verify fingerprint /data/models/my-model --out ./weights-manifest.json
+
+   # For .gguf models (llama.cpp / llama-server — absolute --out path required):
+   ample-llama-server fingerprint --model /data/models/model.gguf --out /var/lib/ample/manifests/gguf-manifest.json
    ```
 2. **Enable built-in Model Proof at engine startup:**
-   - **Helm:** Set `modelProof.enabled: true` (and `modelProof.engine: "sglang"` or `"vllm"`). This automatically turns on `--model-proof` (`--inject-logprobs` + `--capture-reasoning`) in `receipts-proxy` and renders the `model-proof-hook` ConfigMap initContainer patch that unpacks `model-proof/ample_model_proof_hook-*.whl` onto `PYTHONPATH` in your GPU pods.
+   - **Helm:** Set `modelProof.enabled: true` and `modelProof.engine` (`"sglang"`, `"vllm"`, `"unsloth"`, or `"llama.cpp"`). This automatically turns on `--model-proof` (`--inject-logprobs` + `--capture-reasoning`) in `receipts-proxy` and renders the `model-proof-hook` ConfigMap initContainer patch that unpacks `model-proof/ample_model_proof_hook-*.whl` onto `PYTHONPATH` in your GPU pods.
    - **Ubuntu VM (`receipts-kit`):** Set `[model_proof] enabled = true` in `customer.toml` and install both `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl` into your inference engine venv (`sudo receipts-kit model-proof-env` prints the exact command and environment).
-   - Records every weight file actually opened by the serving process (`weights_opened`, `outside`) into an Ed25519-signed `ample-model-load-record-v1` (`SignedLoadRecord`) signed by the **host/pod key** (`--host-keys`).
-   - Blocks 10+ SGLang runtime weight-update, LoRA, weight-version, and memory-occupation hooks.
+   - **Unsloth / `llama.cpp` directly (including macOS Apple Silicon Metal):** Call `unsloth_plugin.register()` before `FastLanguageModel.from_pretrained(...)` or launch `llama-server` via `ample-llama-server launch`. See [Inference servers & selection guide](/deployment/inference-servers) and [macOS Apple Silicon (arm64)](/deployment/macos).
+   - Records every weight file actually opened or pinned by the serving process (`weights_opened`, `outside`) into an Ed25519-signed `ample-model-load-record-v1` (`SignedLoadRecord`) signed by the **host/pod key** (`--host-keys`), and refuses post-seal weight or adapter mutations fail-closed.
 3. **Run the 4-phase `weights_tamper_drill.py` (never mutates original `--weights-dir`):**
    ```bash
    python deploy/receipts-k8s/drills/weights_tamper_drill.py \

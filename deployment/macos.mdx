@@ -1,0 +1,164 @@
+---
+title: "macOS Apple Silicon (arm64)"
+description: "Install and operate Ample natively on Apple Silicon macOS with the macosx_arm64 release bundle, launchd services, Homebrew PostgreSQL 16, and Metal llama-server, or run a Docker/OrbStack hybrid."
+---
+
+Ample ships a native **macOS Apple Silicon (`arm64`)** release bundle (`ample-receipts-service-<version>-macos-arm64.tar.gz`) containing Mach-O `arm64` compiled wheels, `launchd` service templates, `receipts-proxy`, and built-in Model Proof hooks — so you can run the full receipts ledger, self-hosted Ample Console, and local Apple Silicon Metal inference (`llama-server`) directly on macOS 13+ without a Linux VM.
+
+<Warning>
+  **Why the Ubuntu Linux kit cannot run natively on macOS:** The Ubuntu VM kit (`deploy/receipts-kit/`) and standard Linux tarball ship Linux ELF `x86_64` shared libraries (`.so`), `systemd` unit files, and Ubuntu `nginx` layout. Neither Linux ELF binaries nor `systemd` execute natively on Darwin `arm64`. Always use `ample-receipts-service-<version>-macos-arm64.tar.gz` for native macOS installs (or run the Linux container image inside Docker / OrbStack as shown in Section `05` below).
+</Warning>
+
+## 01 Prerequisites
+
+- **Hardware & OS:** Apple Silicon Mac (`uname -s == Darwin`, `uname -m == arm64`), macOS 13 (Ventura) or newer. Intel (`x86_64`) Macs are refused by the native installer.
+- **Python:** Python `3.12` (for example via Homebrew `brew install python@3.12`).
+- **PostgreSQL 16:** Local Homebrew `postgresql@16` (`brew install postgresql@16 && brew services start postgresql@16`) or an external PostgreSQL 16 server reachable via `AMPLE_RECEIPTS_DATABASE_URL`.
+- **Signed license & pull token:** Download `ample-license.json` from **Tab `01 Overview & License`** and create a pull token in **Tab `02 Downloads & Tokens`** of [`portal.isrm.ai`](https://portal.isrm.ai).
+
+## 02 Download, verify, and install the native macOS kit
+
+Download `ample-receipts-service-<version>-macos-arm64.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens & private downloads](/portal/downloads-and-tokens)), then verify signatures and SHA-256 digests before running `install-kit.sh`:
+
+```bash
+tar -xzf ample-receipts-service-0.4.0-macos-arm64.tar.gz
+cd ample-receipts-service-0.4.0-macos-arm64
+
+# Verify release signature and every bundled file checksum
+sh check-release.sh . ./release-signing-key.pub SHA256SUMS.sig
+# Or check SHA-256 digests directly:
+shasum -a 256 -c SHA256SUMS
+```
+
+Each macOS bundle contains:
+- `ample_receipts_service-<version>-cp312-cp312-macosx_<major>_0_arm64.whl` (compiled Mach-O `arm64` object-code wheel audited fail-closed)
+- `requirements-service.txt` (hash-pinned dependencies)
+- `macos-kit/` (`install-kit.sh`, `uninstall-kit.sh`, `launchd/` plists, `README.md`)
+- `proxy/` (`deploy/receipts-proxy/`)
+- `model-proof/` (`ample_model_proof_hook-<version>-py3-none-any.whl` and `README.md`)
+- `LICENSE`, `check-release.sh`, `VERSIONS`, `PROVENANCE.json`, and `SHA256SUMS`
+
+Choose user-scoped **LaunchAgents** (default, no `sudo` required) or system-wide **LaunchDaemons**:
+
+<Tabs>
+  <Tab title="User LaunchAgents (default)">
+    Installs an isolated virtual environment, `0700` state directories, `0600` `.env` templates, and `launchd` user agents under `~/Library/Application Support/Ample`:
+
+    ```bash
+    ./macos-kit/install-kit.sh
+    ```
+  </Tab>
+  <Tab title="System-wide LaunchDaemons">
+    Installs under `/usr/local/ample` with `launchd` system daemons in `/Library/LaunchDaemons`:
+
+    ```bash
+    sudo ./macos-kit/install-kit.sh
+    ```
+  </Tab>
+</Tabs>
+
+### Installer flags and uninstall
+
+| Flag | Purpose |
+|---|---|
+| `--prefix <dir>` | Override install root (default `~/Library/Application Support/Ample` for user, `/usr/local/ample` for `sudo`) |
+| `--launchd-dir <dir>` | Override destination directory for rendered `.plist` files |
+| `--python <path>` | Explicit Python 3.12 interpreter path |
+| `--wheel <path>` | Override path to the `macosx_*_arm64.whl` wheel |
+| `--requirements <path>` | Override path to `requirements-service.txt` |
+| `--find-links <dir>` | Local wheel cache directory for offline / air-gapped installs |
+| `--skip-venv` | Reuse an existing virtual environment at `<prefix>/venv` |
+| `--start` | Load and start the `launchd` services immediately after install |
+| `--dry-run` | Print planned actions without modifying the filesystem |
+
+To uninstall the services and binaries while preserving your configuration, keys, and PostgreSQL/blob data:
+
+```bash
+./macos-kit/uninstall-kit.sh
+# Add --purge-data only when you explicitly intend to delete <prefix> data and config
+```
+
+## 03 `launchd` services and `ample-ctl`
+
+The installer registers three loopback-bound `launchd` services and creates `<prefix>/bin/ample-ctl` (`version`, `db-upgrade`, `ledger-open`, `check`, `start`, `stop`, `status`). All three plists enforce `Umask=63` (`0077`) and keep **zero secrets** in plist XML; `<prefix>/bin/ample-launch.sh` refuses to start if its `.env` file is not mode `0600` or `0400`.
+
+| `launchd` label | Plist file | Default bind | Environment file (`0600`) |
+|---|---|---|---|
+| `com.isrm.ample-receipts` | `com.isrm.ample-receipts.plist` | `127.0.0.1:8480` | `<prefix>/etc/receipts.env` |
+| `com.isrm.ample-console` | `com.isrm.ample-console.plist` | `127.0.0.1:8081` | `<prefix>/etc/console.env` |
+| `com.isrm.ample-proxy` | `com.isrm.ample-proxy.plist` | `127.0.0.1:8080` | `<prefix>/etc/proxy.env` |
+
+### Environment files (`<prefix>/etc/*.env`)
+
+1. **`receipts.env`:** `AMPLE_RECEIPTS_HOST`, `AMPLE_RECEIPTS_PORT`, `AMPLE_RECEIPTS_DATABASE_URL`, `AMPLE_RECEIPTS_TENANT`, `AMPLE_RECEIPTS_ISSUER`, `AMPLE_RECEIPTS_API_KEY_FILE`, `AMPLE_RECEIPTS_LEDGER_KEY_FILE`, `AMPLE_RECEIPTS_LICENSE_FILE`, `AMPLE_HISTORY_STORE_PAYLOADS`, `AMPLE_HISTORY_BLOB_DIR`.
+2. **`console.env`:** `AMPLE_CONSOLE_HOST`, `AMPLE_CONSOLE_PORT`, `AMPLE_CONSOLE_SECURE_COOKIES`, `AMPLE_RECEIPTS_DATABASE_URL`, `AMPLE_RECEIPTS_ISSUER`, `AMPLE_RECEIPTS_LICENSE_FILE`, `AMPLE_HISTORY_STORE_PAYLOADS`, `AMPLE_HISTORY_BLOB_DIR`.
+3. **`proxy.env`:** `RECEIPTS_PROXY_LISTEN_HOST`, `RECEIPTS_PROXY_LISTEN_PORT`, `RECEIPTS_PROXY_UPSTREAM`, `RECEIPTS_PROXY_RECEIPTS_SERVICE`, `RECEIPTS_PROXY_SPOOL`, `RECEIPTS_PROXY_SALT_KEY`, `RECEIPTS_PROXY_CLIENT_KEY`, `RECEIPTS_PROXY_API_KEY_FILE`, `RECEIPTS_PROXY_LEDGER_KEYS`, `RECEIPTS_PROXY_MODEL_PROOF`.
+
+Place your signed `ample-license.json` at the path configured in `AMPLE_RECEIPTS_LICENSE_FILE` (mode `0440` or `0600`), initialize PostgreSQL and open the ledger, then start the services:
+
+```bash
+PREFIX="$HOME/Library/Application Support/Ample"
+
+"$PREFIX/bin/ample-ctl" db-upgrade
+"$PREFIX/bin/ample-ctl" ledger-open
+"$PREFIX/bin/ample-ctl" check
+"$PREFIX/bin/ample-ctl" start
+"$PREFIX/bin/ample-ctl" status
+```
+
+Once running, the self-hosted **Ample Console** is available locally at `http://127.0.0.1:8081`.
+
+## 04 Wiring local `llama-server` on Apple Silicon Metal
+
+By default, `proxy.env` points `RECEIPTS_PROXY_UPSTREAM` to `http://127.0.0.1:8082`, matching a local `llama.cpp` `llama-server` running with Apple Silicon Metal GPU offload:
+
+<Tabs>
+  <Tab title="C1-C4 receipts + logprobs (direct llama-server)">
+    ```bash
+    brew install llama.cpp
+
+    llama-server \
+      -m /abs/path/to/model.gguf \
+      --host 127.0.0.1 \
+      --port 8082 \
+      -ngl 99
+    ```
+  </Tab>
+  <Tab title="Full Model Proof (fail-closed GGUF LoadRecord + Canary)">
+    Launch `llama-server` through `ample-llama-server` so Ample hashes the pinned `.gguf` file(s), refuses remote download or hot-swap flags, and signs the `LoadRecord` before the server signals readiness:
+
+    ```bash
+    export AMPLE_LOAD_RECORD_DIR="$HOME/Library/Application Support/Ample/var/load-records"
+    export AMPLE_LOAD_RECORD_KEY_FILE="$HOME/Library/Application Support/Ample/etc/keys/host-weights.key"
+    export AMPLE_LOAD_RECORD_HOST="$(hostname)"
+    export AMPLE_LOAD_RECORD_SERVED_NAME="local-metal-model"
+    export AMPLE_LLAMA_BACKEND="metal"
+
+    ample-llama-server launch -- \
+      --model /abs/path/to/model.gguf \
+      --host 127.0.0.1 \
+      --port 8082 \
+      -ngl 99
+    ```
+  </Tab>
+</Tabs>
+
+Point any OpenAI-compatible application or agent at `OPENAI_BASE_URL=http://127.0.0.1:8080/v1` to record signed receipts through `com.isrm.ample-proxy`.
+
+## 05 Hybrid option: Docker / OrbStack Linux containers + native Metal
+
+If your team standardizes on container-managed PostgreSQL and `ample-receipts-service` (via Docker Desktop or OrbStack on macOS) while keeping inference native on Apple Silicon Metal (because Linux containers on macOS cannot access Apple Metal GPUs directly):
+
+1. Run `llama-server` natively on the macOS host bound to `127.0.0.1:8082` (or via `ample-llama-server launch`).
+2. Run `ample-receipts-service`, `ample-console`, and PostgreSQL 16 inside Docker / OrbStack Linux containers.
+3. Configure `receipts-proxy` inside the container with `RECEIPTS_PROXY_UPSTREAM=http://host.docker.internal:8082` (or run `receipts-proxy` natively on the host pointing `RECEIPTS_PROXY_RECEIPTS_SERVICE` at the container port on `127.0.0.1:8480`).
+
+<Note>
+  Container-to-host calls over `host.docker.internal` stay on the local machine loopback bridge; still restrict `llama-server` to localhost or an explicit API key if untrusted containers share the same Docker/OrbStack runtime.
+</Note>
+
+## Next steps
+
+- Compare all supported inference servers and Model Proof capabilities in [Inference servers & selection guide](/deployment/inference-servers).
+- Review GGUF manifests, `LlamaCppEngine` canaries, and optional C++ TOPLOC builds in [Self-hosted model proof](/verification/model-proof).
+- Configure roles, searchable history, and verification tools in [Self-hosted Console & Searchable History](/deployment/console-and-history).

@@ -1,0 +1,228 @@
+---
+title: "Inference servers & selection guide"
+description: "Compare vLLM, SGLang, Unsloth, llama.cpp (llama-server), Ollama, PyTorch/Transformers, and Hosted APIs across C1-C4 receipts, C5 signed weight-load records, TOPLOC proofs, canaries, and hardware."
+---
+
+<div className="ample-hero">
+  <img src="/images/angle_4.jpg" alt="Ample architectural light render on obsidian background" />
+  <div className="ample-hero-body">
+    <div className="ample-hero-label">05 &nbsp; Inference runtimes &amp; Model Proof parity</div>
+    <div className="ample-hero-title">Choosing your inference server</div>
+    <p className="ample-hero-lead">
+      Ample captures C1-C4 cryptographic call receipts for any OpenAI-compatible or Python-wrapped model. For self-hosted open-weight inference, Ample adds C5 Model Proof across vLLM, SGLang, Unsloth, and llama.cpp (llama-server).
+    </p>
+  </div>
+</div>
+
+## 01 Supported inference servers comparison matrix
+
+| Server / runtime | `C1`–`C4` receipts (Proxy / SDK) | `C5` signed weight-load record | `C5` per-call TOPLOC activation proofs | `C5` canaries &amp; logprobs scoring | Hardware / OS | Best fit |
+|---|---|---|---|---|---|---|
+| **vLLM** | Proxy + Python SDK | Native (`.safetensors`, `vllm.general_plugins`) | Native (`AMPLE_TOPLOC_CAPTURE=on`, requires `enforce_eager`) | Proxy top-k logprobs + `OpenAICompatibleEngine` canary | NVIDIA CUDA, ROCm (Linux) | High-throughput production GPU clusters |
+| **SGLang** | Proxy + Python SDK | Native (`.safetensors`, `sglang.srt.plugins`, 10+ runtime swap refusals) | Native (`AMPLE_TOPLOC_CAPTURE=on`, optional allowlisted speculation) | Proxy top-k logprobs + `OpenAICompatibleEngine` canary | NVIDIA CUDA, ROCm (Linux) | Production GPU serving with strict runtime mutation locks and RadixAttention |
+| **Unsloth** | Python SDK (+ OpenAI wrapper / Proxy) | Native (`.safetensors` base + LoRA `adapter_model.safetensors`, `unsloth_plugin.register()`) | Native (`AMPLE_TOPLOC_CAPTURE=on` on final norm; 4-bit &amp; LoRA supported) | Native pre-sampling `lm_head` logprobs + `UnslothCanaryEngine` (`TorchEngine`-compatible) | NVIDIA CUDA (Linux), PyTorch CPU tests | Fine-tuned LoRA / QLoRA and 4-bit single-node GPU workflows |
+| **llama.cpp (`llama-server`)** | Proxy + Python SDK | Native (`.gguf` single/multi-shard, pinned `--lora` &amp; `--mmproj` via `ample-llama-server launch`) | Optional C++ patch (`deploy/llama-cpp/patches/ample-toploc-hook.patch` + `ingest-toploc`, `--parallel 1`) | Native `LlamaCppEngine` (`/tokenize`, `/completion`, `/props`) + `llama_completion` logprobs | Apple Silicon Metal (macOS), NVIDIA CUDA, Vulkan, ROCm, SYCL, CPU | Air-gapped hosts, edge deployments, quantized GGUF, Apple Silicon Macs, CPU-only nodes |
+| **Ollama** | Proxy (`--upstream http://127.0.0.1:11434`) + Python SDK | Not supported (dynamic runner/manifest layer) | Not supported | Proxy logprobs (when exposed by upstream) | macOS, Linux, Windows | Local developer prototyping (`C1`–`C4` call receipts only) |
+| **PyTorch / Transformers** | Python SDK (`ample-receipts-client`) | Via `unsloth_plugin` (or custom `OpenRecorder`) | Via `unsloth_call_capture` / `toploc_call` | Native `TorchEngine` canary + reference rescoring | CUDA, ROCm, CPU, MPS | Custom research pipelines and offline reference verification nodes |
+| **Hosted APIs (OpenAI, Anthropic)** | Python SDK (`[httpx2]`) + Proxy | Not possible (closed weights) | Not possible (closed weights) | Absent or unverifiable without reference weights | Managed cloud | SaaS workloads requiring `C1`–`C4` call receipts, `v2` tool chains, and `P2` agent runs |
+
+<Note>
+  **Exact claim boundary:** `C1`–`C4` call receipts intentionally make no claim about which weights ran (`proves.md` §13 item 5). Only self-hosted engines with a signed `LoadRecord`, weight manifest (`ample-weights-fingerprint-v1`), and per-call TOPLOC or calibrated logprobs/canary verification establish `C5` model-identity evidence.
+</Note>
+
+## 02 How to select your server
+
+Use the workload constraints below to pick the right runtime:
+
+- **Production multi-tenant GPU cluster (Linux + NVIDIA/ROCm):** Choose **SGLang** or **vLLM**. Both integrate as native engine plugins (`sglang.srt.plugins` / `vllm.general_plugins`), seal `.safetensors` load records at startup before serving traffic, and pair directly with `receipts-proxy --model-proof`. Choose **SGLang** if you want the widest set of blocked runtime weight-update endpoints and RadixAttention prefix reuse; choose **vLLM** if your fleet already standardizes on vLLM V1 workers.
+- **Fine-tuned LoRA / QLoRA or 4-bit single-node GPU workflows:** Choose **Unsloth**. `unsloth_plugin` hooks `FastLanguageModel.from_pretrained` (and `FastVisionModel.from_pretrained`), seals both base weights and LoRA adapters (`adapter_model.safetensors`, `adapter_config.json`) in one `LoadRecord`, blocks post-seal adapter swaps (`load_adapter`, `merge_and_unload`, etc.), and captures per-call TOPLOC activation proofs and optional pre-sampling logprobs directly in Python.
+- **Air-gapped, edge, quantized GGUF, Apple Silicon Metal, or CPU hosts:** Choose **llama.cpp (`llama-server`)**. `ample-llama-server launch` hashes and seals single- or multi-shard `.gguf` weights (plus pinned `--lora` and `--mmproj`), runs natively on Apple Silicon Metal, CUDA, Vulkan, ROCm, SYCL, or CPU with zero third-party Python dependencies, supports live `LlamaCppEngine` canaries, and offers an optional C++ `ggml_eval_callback` TOPLOC patch.
+- **Local developer machines using Ollama:** Point `receipts-proxy --upstream http://127.0.0.1:11434` (or `ample-receipts-client`) at Ollama for `C1`–`C4` receipts and agent-run audits. When you need `C5` signed weight-load records or canaries on the same `.gguf` weights, switch to `llama-server` launched via `ample-llama-server`.
+- **Closed-weight cloud APIs (OpenAI, Anthropic):** Use `ample-receipts-client[httpx2]` (in-process) or `receipts-proxy` for full `C1`–`C4` receipts, selective reveals, and `P2` agent-run tool verification. Closed APIs cannot produce `C5` weight proofs because weights and activations are unavailable to the caller or auditor.
+
+## 03 Setup walkthrough: Unsloth
+
+`ample.evidence.model_proof.unsloth_plugin` and `ample.evidence.model_proof.unsloth_call_capture` import `unsloth`, `torch`, `transformers`, `safetensors`, and `peft` lazily, so they carry zero heavy import-time dependencies.
+
+### 1. Generate the offline weights manifest and host key
+
+```bash
+# Compute the offline safetensors fingerprint (record the 64-hex root digest)
+ample verify fingerprint /abs/path/to/model --out ./weights-manifest.json
+
+# Generate a host Ed25519 signing key + pinned public host-keys file
+python -m ops.weights_statement keygen \
+  --out ./host-weights.key \
+  --public-out ./host-keys.json
+```
+
+### 2. Configure required and optional environment variables
+
+```bash
+# Required for fail-closed LoadRecord sealing (parity with vLLM and SGLang)
+export AMPLE_LOAD_RECORD_DIR="/var/lib/ample/load-records"
+export AMPLE_LOAD_RECORD_KEY_FILE="/etc/ample/keys/host-weights.key"
+export AMPLE_LOAD_RECORD_HOST="$(hostname)"
+export AMPLE_LOAD_RECORD_SERVED_NAME="llama3-8b-lora-prod"
+
+# Optional: enable per-call TOPLOC activation proofs
+# When AMPLE_TOPLOC_CAPTURE=on, AMPLE_CALL_RECORD_FINGERPRINT (64 lower-case hex) is REQUIRED at register()
+export AMPLE_TOPLOC_CAPTURE="on"
+export AMPLE_CALL_RECORD_FINGERPRINT="<64-hex-root-from-weights-manifest>"
+export AMPLE_CALL_RECORD_DIR="/var/lib/ample/call-records"
+
+# Optional: enable per-call pre-sampling logprobs capture (requires AMPLE_TOPLOC_CAPTURE=on)
+export AMPLE_LOGPROBS_CAPTURE="on"
+export AMPLE_LOGPROBS_TOP_K="5"   # integer 1..100, default 5
+```
+
+Additional optional publisher tuning variables (when writing call records to disk): `AMPLE_CALL_RECORD_MAX_FILES` (default `1000`), `AMPLE_CALL_RECORD_MAX_BYTES` (`256 MiB`), `AMPLE_CALL_RECORD_MAX_CALL_BYTES` (`512 MiB`), `AMPLE_CALL_RECORD_MAX_PENDING_BYTES` (`2048 MiB`), and `AMPLE_CALL_RECORD_ONE_TOKEN_GREEDY=on|off`.
+
+`engine.mode` records only deterministic serving settings (`dtype`, `fast_inference`, `load_in_4bit`, `load_in_8bit`, `loader_class`, `lora_enabled`, `max_seq_length`) and allowlisted determinism variables when set (`CUBLAS_WORKSPACE_CONFIG`, `PYTHONHASHSEED`, `TORCH_DETERMINISTIC`, `UNSLOTH_COMPILE_DISABLE`, `UNSLOTH_DISABLE_FAST_GENERATION`, `UNSLOTH_FORCE_FLOAT32`). Secrets such as `HF_TOKEN`, `OPENAI_API_KEY`, or `token=` kwargs are never copied.
+
+### 3. Register the plugin before loading the model
+
+```python
+from pathlib import Path
+from ample.evidence.model_proof import unsloth_plugin
+
+# Must run before from_pretrained(); alias: unsloth_plugin.install()
+unsloth_plugin.register()
+
+from unsloth import FastLanguageModel  # or FastVisionModel
+
+model, tokenizer = FastLanguageModel.from_pretrained(
+    "/abs/path/to/model",
+    load_in_4bit=True,
+)
+FastLanguageModel.for_inference(model)
+
+# Per-call TOPLOC (+ optional logprobs) by passing ample_call_id:
+out = model.generate(input_ids, max_new_tokens=64, ample_call_id="<uuid4>")
+
+# Or via thread-local binding (supports batched generation):
+with unsloth_plugin.call_capture().bind_call("<uuid4>"):
+    out = model.generate(input_ids, max_new_tokens=64)
+
+# Optional TorchEngine-compatible Canary adapter:
+eng = unsloth_plugin.canary_engine(
+    model,
+    tokenizer=tokenizer,
+    model_dir=Path("/abs/path/to/model"),
+)
+```
+
+### 4. Fail-closed refusals enforced by `unsloth_plugin`
+
+The plugin refuses startup or raises `PluginRefused` on any condition that would weaken weight attestation:
+- Missing `AMPLE_LOAD_RECORD_*` variables, non-absolute paths, or unreadable host key.
+- `AMPLE_TOPLOC_CAPTURE=on` without a valid 64 lower-case hex `AMPLE_CALL_RECORD_FINGERPRINT`, or with `fast_inference=True` / `torch_compile=True`.
+- `AMPLE_LOGPROBS_CAPTURE=on` when `AMPLE_TOPLOC_CAPTURE` is not `on`.
+- Hugging Face Hub IDs or relative paths, `local_files_only=False`, `force_download=True`, `resume_download=True`, `use_safetensors=False`, or an `adapter_config.json` with a non-local `base_model_name_or_path`.
+- Zero `.safetensors` files opened inside `model_dir` (`weights_opened == 0`), a second `from_pretrained` call in the same process, or `for_inference` called on an unsealed model.
+- Any post-seal adapter or weight mutation: `load_adapter`, `set_adapter`, `delete_adapter`, `add_adapter`, `enable_adapters`, `disable_adapters`, `merge_adapter`, `merge_and_unload`, `unmerge_adapter`, `unload`, `get_peft_model`.
+
+### 5. Verify records offline
+
+`LoadRecord`, `CallRecord`, and `LogprobsCallRecord` carry `engine.name == "unsloth"` and verify with standard Ample offline tools:
+
+```bash
+python -m ops.model_load_record check \
+  --record /var/lib/ample/load-records/load-record-*.json \
+  --manifest ./weights-manifest.json \
+  --host-keys ./host-keys.json
+
+python -m ops.model_toploc check \
+  --record /var/lib/ample/call-records/ready/toploc-call-<uuid4>.json \
+  --host-keys ./host-keys.json \
+  --model-dir /abs/path/to/model
+```
+
+Then bind the call statement, load record, manifest, and call proofs with `ample model-proof join build` / `verify` (see [Self-hosted model proof](/verification/model-proof)).
+
+## 04 Setup walkthrough: llama.cpp (`llama-server`)
+
+`ample.evidence.model_proof.llama_cpp_plugin` and `LlamaCppEngine` use only the Python standard library plus first-party Ample modules — zero PyTorch, CUDA, or third-party runtime dependencies are required on the serving host.
+
+### 1. Compute the offline GGUF weights manifest
+
+Single-shard `.gguf`, multi-shard `.gguf` (`-00001-of-00002.gguf`), pinned LoRA `.gguf`, and multimodal projector (`--mmproj`) `.gguf` files are all hashed with SHA-256 and byte sizes:
+
+```bash
+ample-llama-server fingerprint \
+  --model /abs/path/to/models/qwen2.5-7b-q4_k_m.gguf \
+  [--mmproj /abs/path/to/models/mmproj.gguf] \
+  [--lora /abs/path/to/models/adapter.gguf] \
+  --out /var/lib/ample/manifests/gguf-manifest.json
+```
+
+*(You can also invoke `python -m ample.evidence.model_proof.llama_cpp_plugin` anywhere `ample-llama-server` is shown.)*
+
+### 2. Launch `llama-server` fail-closed and seal `LoadRecord`
+
+Set the four required `AMPLE_LOAD_RECORD_*` variables (plus optional `AMPLE_LLAMA_SERVER_BIN`, `AMPLE_LLAMA_BACKEND`, and `AMPLE_GGUF_MANIFEST_OUT`) and pass standard `llama-server` flags after `--`:
+
+```bash
+export AMPLE_LOAD_RECORD_DIR="/var/lib/ample/load-records"
+export AMPLE_LOAD_RECORD_KEY_FILE="/etc/ample/keys/host-weights.key"
+export AMPLE_LOAD_RECORD_HOST="$(hostname)"
+export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5-7b-q4km"
+export AMPLE_LLAMA_BACKEND="metal"   # cuda | metal | vulkan | rocm | sycl | cpu | unknown
+
+ample-llama-server launch \
+  --write-manifest /var/lib/ample/manifests/gguf-manifest.json \
+  --ready-file /run/ample/llama-ready.json \
+  --startup-timeout 120 \
+  -- \
+  --model /abs/path/to/models/qwen2.5-7b-q4_k_m.gguf \
+  --host 127.0.0.1 \
+  --port 8082 \
+  -ngl 99 \
+  --ctx-size 8192
+```
+
+Before signaling readiness, `ample-llama-server launch`:
+1. Validates all CLI flags and `LLAMA_ARG_*` environment variables, refusing remote downloads (`--model-url`, `-mu`, `--hf-repo`, `-hf`, `--hf-file`, `--hf-token`, `--mmproj-url`, `--docker-repo`), router hot-swap flags (`--models-dir`, `--models-preset`, `--models-max`, `--models-autoload`, `LLAMA_ARG_NO_MODELS_AUTOLOAD`), and post-start mutation flags (`--lora-scaled`, `--lora-init-without-apply`, `--model-draft`, `--control-vector`, `--props`), including short flags using `=` syntax.
+2. Enforces that `--model`, `--lora` / `LLAMA_ARG_LORA`, and `--mmproj` / `LLAMA_ARG_MMPROJ` resolve to pinned local `.gguf` files inside `--model-dir`, verifies GGUF headers and shard completeness, hashes every file, and re-checks against TOCTOU swaps and `/props` after startup.
+3. Writes an Ed25519-signed `LoadRecord` (`engine.name == "llama.cpp"`, `Via.GGUF`) containing only allowlisted `engine.mode` fields (`backend`, `cache_type_k`, `cache_type_v`, `ctx_size`, `flash_attn`, `n_gpu_layers`, `seed`, `slots`, `toploc_enabled` — never leaking `--api-key`, `LLAMA_API_KEY`, `LLAMA_ARG_API_KEY`, or `HF_TOKEN`).
+
+### 3. Capture calls via `receipts-proxy` and run live `LlamaCppEngine` canaries
+
+Point `receipts-proxy --upstream http://127.0.0.1:8082 --model-proof` at `llama-server`. `receipts-proxy` captures `llama-server`'s OpenAI-compatible `/v1/chat/completions` traffic (including cached tokens with strict precedence `usage.prompt_tokens_details.cached_tokens > usage.prompt_cache_hit_tokens > timings.cache_n` without letting `timings` floats enter JCS-committed `usage`, `reasoning_content` / chunk-split `<think>` blocks, `logprobs`, and `system_fingerprint`).
+
+For live canary challenges against `llama-server` on CUDA, Metal, Vulkan, ROCm, SYCL, or CPU, `LlamaCppEngine` (`ample.evidence.model_proof.engines`) talks directly to native `/tokenize`, `/completion`, and `/props` using stdlib-only HTTP with no redirects, no proxy env bleed, integer micro-nat logprobs, and deterministic lower-token-id tie-breaking. Per-call logprobs records use `dialect="llama_completion"` via `build_llama_logprobs_record` / `sign_llama_logprobs_call`.
+
+### 4. Optional native C++ TOPLOC activation proofs (`ample-toploc-hook.patch`)
+
+Stock `llama-server` does not export pre-`lm_head` final-norm activations. To enable per-call TOPLOC proofs across CUDA, Metal, Vulkan, or CPU:
+
+1. Apply `deploy/llama-cpp/patches/ample-toploc-hook.patch` (bundled as `model-proof/llama-cpp/patches/ample-toploc-hook.patch` inside `service-` release tarballs) to your `llama.cpp` checkout following `deploy/llama-cpp/README.md` and build `llama-server`.
+2. Launch with single-slot determinism (`--parallel 1` is enforced fail-closed both pre-spawn and against `/props` `total_slots == 1`):
+   ```bash
+   export AMPLE_TOPLOC_CAPTURE="on"
+   export AMPLE_LLAMA_TOPLOC_DIR="/var/lib/ample/llama-toploc-sidecars"
+
+   ample-llama-server launch -- \
+     --model /abs/path/to/models/qwen2.5-7b-q4_k_m.gguf \
+     --host 127.0.0.1 --port 8082 --parallel 1 -ngl 99
+   ```
+3. Send requests with `X-Ample-Call-Id: <uuid4>` (so the patched `llama-server` names each emitted sidecar cleanly), then ingest and sign emitted `ample-llama-toploc-sidecar-v1` files into standard Ample `CallRecord` JSON using pure-Python `toploc_port`:
+   ```bash
+   ample-llama-server ingest-toploc \
+     --sidecar-dir /var/lib/ample/llama-toploc-sidecars \
+     --out-dir /var/lib/ample/call-records \
+     --model-fingerprint "<64-hex-gguf-manifest-root>"
+   ```
+
+## 05 Notes for vLLM, SGLang, Ollama, PyTorch, and Hosted APIs
+
+- **vLLM & SGLang:** See [Self-hosted model proof](/verification/model-proof) for the bundled `model-proof/ample_model_proof_hook-*.whl` (exposing `sglang.srt.plugins`, `vllm.general_plugins`, `ample.model_proof.plugins`, and `ample-llama-server`), SGLang AST pre-flight check, `weights_tamper_drill.py`, Helm `modelProof.engine` (`"sglang"`, `"vllm"`, `"unsloth"`, or `"llama.cpp"`), and calibrated logprobs rescoring.
+- **Ollama:** Run `receipts-proxy --upstream http://127.0.0.1:11434` and point your client at `http://127.0.0.1:8080/v1` for full `C1`–`C4` receipts and `P2` agent runs. For `C5` weight attestation on GGUF models, serve the underlying `.gguf` files through `ample-llama-server launch` instead.
+- **PyTorch / Transformers:** Wrap outbound calls with [Python client SDK](/sdk/python-client) for `C1`–`C4` receipts; use `TorchEngine` (`ample.evidence.model_proof.engines`) for offline reference rescoring and canary verification.
+- **Hosted APIs (OpenAI, Anthropic):** Install `ample-receipts-client[httpx2]==0.5.1` (see [Quickstart](/quickstart)) or place `receipts-proxy` in front of your OpenAI-compatible base URL. Because closed-weight providers do not expose weight files or verifiable hidden states, receipts reach up to `C4` (with optional `P2` tool-run proofs) and intentionally omit `C5`.
+
+## Next steps
+
+- Deep-dive into `SignedLoadRecord`, tamper drills, calibrated logprobs, and `call_join` in [Self-hosted model proof](/verification/model-proof).
+- Deploy Ample natively on Apple Silicon Macs with `llama-server` on Metal in [macOS Apple Silicon (arm64)](/deployment/macos).
+- Configure `receipts-proxy` flags and sidecar deployments in [Proxy sidecar](/sdk/proxy-sidecar) and [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm).

@@ -130,9 +130,11 @@
           {
             "group": "05 Deployment",
             "pages": [
+              "deployment/inference-servers",
               "deployment/kubernetes-helm",
               "deployment/kubernetes-raw-kit",
-              "deployment/ubuntu-vm-kit"
+              "deployment/ubuntu-vm-kit",
+              "deployment/macos"
             ]
           },
           {

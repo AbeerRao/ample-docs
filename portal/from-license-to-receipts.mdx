@@ -9,7 +9,7 @@ Once you have signed in to [`portal.isrm.ai`](https://portal.isrm.ai), follow th
 flowchart LR
   Portal["1. Ample Portal<br/>(portal.isrm.ai)"] -->|"Download ample-license.json"| Lic["Offline Ed25519 License"]
   Portal -->|"Create pull token"| DL["2. Private Downloads<br/>(downloads.ample.isrm.ai)"]
-  DL -->|"Verify SHA256SUMS.sig + install"| Svc["3. Self-Hosted Service<br/>(Helm or Ubuntu VM)"]
+  DL -->|"Verify SHA256SUMS.sig + install"| Svc["3. Self-Hosted Service<br/>(Helm, Ubuntu VM, or macOS arm64)"]
   Lic -->|"Read-only mount (no phone-home)"| Svc
   App["4. Your AI App / Agent<br/>(Python SDK or Proxy)"] -->|"Zero-plaintext commitments"| Svc
   Svc -->|"Export bundle"| Ver["5. Offline Verifier<br/>(ample-receipts-verifier)"]
@@ -110,6 +110,18 @@ Before starting, keep these three distinct items straight:
         ```
 
         Full `customer.toml` setup, encrypted backups, and all 23 subcommands are in [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit).
+      </Tab>
+      <Tab title="macOS Apple Silicon (arm64)">
+        Download the native `ample-receipts-service-<version>-macos-arm64.tar.gz` bundle (the Ubuntu Linux kit contains ELF `x86_64` binaries and `systemd` units and cannot run natively on macOS), verify `SHA256SUMS`, and install user `launchd` agents:
+
+        ```bash
+        tar -xzf ample-receipts-service-0.4.0-macos-arm64.tar.gz
+        cd ample-receipts-service-0.4.0-macos-arm64
+        shasum -a 256 -c SHA256SUMS
+        ./macos-kit/install-kit.sh
+        ```
+
+        Full `launchd` setup, `ample-ctl` commands, Homebrew `postgresql@16`, Metal `llama-server` wiring, and Docker/OrbStack hybrid instructions are in [macOS Apple Silicon (arm64)](/deployment/macos).
       </Tab>
     </Tabs>
   </Step>

@@ -68,13 +68,13 @@ Ample avoids parser-differential bugs by fixing two deterministic encodings:
 
 ## Self-hosted model-proof extension
 
-Call receipts alone (`C1`–`C4`) intentionally make **no weights claim** (`proves.md` §13 item 5). For self-hosted open-weight inference (SGLang / vLLM), Ample adds a detached model-proof layer:
+Call receipts alone (`C1`–`C4`) intentionally make **no weights claim** (`proves.md` §13 item 5). For self-hosted open-weight inference (**vLLM**, **SGLang**, **Unsloth**, and **llama.cpp (`llama-server`)**), Ample adds a detached `C5` model-proof layer supporting both `.safetensors` and `.gguf` weight formats:
 
 ```mermaid
 flowchart LR
-  Engine["SGLang / vLLM + plugin-v0.3.1"] -->|"Startup opened weights"| LoadRec["SignedLoadRecord (host key)"]
+  Engine["vLLM / SGLang / Unsloth / llama.cpp + Ample hook"] -->|"Startup opened weights (.safetensors or .gguf)"| LoadRec["SignedLoadRecord (host key)"]
   Weights["Model weights dir"] -->|"Offline hash"| Manifest["ample-weights-fingerprint-v1"]
-  Proxy["receipts-proxy (--inject-logprobs)"] -->|"Micro-nat top-5 logprobs"| LP["logprobs_call (calibrate / verify)"]
+  Proxy["receipts-proxy (--model-proof) / Engine capture"] -->|"Micro-nat logprobs & optional TOPLOC"| LP["logprobs_call / toploc_call"]
   Proxy -->|"Statement + labels"| Stmt["Signed call receipt (client key)"]
   Stmt --> Join["call_join (ample-call-join-v1)"]
   LoadRec --> Join
@@ -82,4 +82,4 @@ flowchart LR
   LP --> Join
 ```
 
-See [Model proof](/verification/model-proof) for exact commands, key boundaries, and hosted API comparisons.
+See [Inference servers & selection guide](/deployment/inference-servers) to pick the right runtime and [Model proof](/verification/model-proof) for exact commands, key boundaries, and verification workflows.

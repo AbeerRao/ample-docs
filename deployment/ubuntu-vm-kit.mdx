@@ -5,6 +5,10 @@ description: "Deploy and operate Ample on a single Ubuntu 24.04 x86_64 VM using 
 
 For teams running on a dedicated Linux VM instead of Kubernetes, the `ample-receipts-service` bundle ships `deploy/receipts-kit/` targeting **Ubuntu 24.04 x86_64** with systemd, Python 3.12, PostgreSQL 16, and nginx.
 
+<Note>
+  **Running on macOS Apple Silicon (`arm64`)?** The Ubuntu VM kit ships Linux ELF `x86_64` binaries and `systemd` unit files and cannot run natively on macOS. Use the native macOS bundle (`ample-receipts-service-<version>-macos-arm64.tar.gz`) documented in [macOS Apple Silicon (arm64)](/deployment/macos).
+</Note>
+
 ## 00 Download and verify the VM kit
 
 1. Sign in to [`portal.isrm.ai`](https://portal.isrm.ai), download `ample-license.json` from **Tab `01 Overview & License`**, and create a pull token in **Tab `02 Downloads & Tokens`**.

@@ -16,6 +16,7 @@ Ample provides focused CLIs for each role — auditors, application developers, 
 | `ample reveal ...` | `ample_replay.verify reveal-call` | Convenience alias for verifying a selectively revealed **call receipt** part (not routing-receipt `reveal`). |
 | `ample model-proof logprobs ...` | `ample.evidence.model_proof.logprobs_call` | `convert-proxy-export`, `calibrate`, and `verify` per-token logprobs. |
 | `ample model-proof join ...` | `ample.evidence.model_proof.call_join` | `build` and `verify` detached 6-artifact `ample-call-join-v1` proofs. |
+| `ample-llama-server <launch\|fingerprint\|ingest-toploc>` | `ample.evidence.model_proof.llama_cpp_plugin` | Fail-closed `llama-server` launcher (GGUF `LoadRecord`), offline GGUF manifest fingerprinting, and optional C++ TOPLOC sidecar ingestion. |
 | `ample k8s ...` | `deploy/receipts-k8s/cli.py` | `build-context`, `init-secrets`, and `render` for raw Kubernetes manifests (exits `2` outside a source checkout). |
 | `ample usage-report <generate\|verify> ...` | `ample_receipts.usage_report` | Generates and verifies air-gapped zero-plaintext monthly usage reports (`ample.usage-report.v1`). |
 
@@ -41,3 +42,5 @@ Ample provides focused CLIs for each role — auditors, application developers, 
 | `python -m ample_receipts.support bundle --live-database --out FILE [--journal-days 7]` | Produces a zero-secret `0600` JSON diagnostic bundle for support (default `7` days, range `1..90`). |
 | `python -m ops.license.license_cli <keygen\|mint\|verify\|inspect>` | Offline Ed25519 license keypair generation, minting, verification, and inspection. |
 | `sudo receipts-kit <subcmd>` | All 23 Ubuntu 24.04 VM kit operational commands. See [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit). |
+| `<prefix>/bin/ample-ctl <subcmd>` | Native macOS Apple Silicon (`arm64`) control wrapper (`version`, `db-upgrade`, `ledger-open`, `check`, `start`, `stop`, `status`). See [macOS Apple Silicon (arm64)](/deployment/macos). |
+| `python -m ops.release.macos_bundle --out-dir DIR [--tag TAG] [--dry-run]` | Builds a checksummed `ample-receipts-service-<version>-macos-arm64.tar.gz` release bundle on Apple Silicon. |

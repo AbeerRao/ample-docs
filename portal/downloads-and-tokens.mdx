@@ -13,7 +13,7 @@ Every pull token inherits the artifact prefixes allowed by your active signed li
 
 | Plan tier | Allowed artifact prefixes | Included distributions |
 |---|---|---|
-| `Pilot` | `service-`, `plugin-` | `ample-receipts-service` (with built-in Model Proof `model-proof/ample_model_proof_hook-*.whl` & self-hosted Console), `C4` WORM anchoring, Helm chart, Kubernetes kit, Ubuntu VM kit (`receipts-kit`), proxy sidecar |
+| `Pilot` | `service-`, `plugin-` | `ample-receipts-service` (with built-in Model Proof `model-proof/ample_model_proof_hook-*.whl` & self-hosted Console), `C4` WORM anchoring, Helm chart, Kubernetes kit, Ubuntu VM kit (`receipts-kit`), native macOS Apple Silicon (`arm64`) kit (`macos-arm64.tar.gz`), proxy sidecar |
 | `Pro` | `service-`, `plugin-` | All `service-` artifacts including built-in Model Proof, `C4` WORM anchoring, and self-hosted Console (up to `5` tenants, `2` HA replicas) |
 | `Enterprise` | `service-`, `plugin-` | All `service-` artifacts including built-in Model Proof, `C4` WORM anchoring, and self-hosted Console (up to `100` tenants, `10` HA replicas, S3 blobs, Native OIDC/SSO, Key A) |
 | `Partner` | `service-`, `plugin-` | All `service-` and legacy `plugin-` artifacts (up to `25` tenants, `5` HA replicas) |
@@ -53,8 +53,10 @@ curl -fsSL \
   https://downloads.ample.isrm.ai/v1/catalog | jq .
 
 # 2. Download a specific release artifact, checksum list, and signature
-REL="service-v0.2.1"
-FILE="ample-receipts-service-0.2.1.tar.gz"
+# Linux (Ubuntu 24.04 x86_64):  FILE="ample-receipts-service-0.4.0.tar.gz"
+# macOS (Apple Silicon arm64):  FILE="ample-receipts-service-0.4.0-macos-arm64.tar.gz"
+REL="service-v0.4.0"
+FILE="ample-receipts-service-0.4.0.tar.gz"
 
 curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
   "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
