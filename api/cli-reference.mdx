@@ -5,9 +5,9 @@ description: "Complete command reference for the unified ample CLI, ample-receip
 
 Ample provides focused CLIs for each role — auditors, application developers, Kubernetes operators, and service administrators.
 
-## 01 Unified `ample` CLI (source checkout)
+## 01 Unified `ample` CLI and packaged Model Proof launchers
 
-`ample` (`ample/cli.py`, stdlib-only at import time with lazy subcommand dispatch) consolidates six workflows under one entrypoint:
+Packaged in `ample-receipts-service` (`0.5.1`) and `model-proof/ample_model_proof_hook-*.whl` (`ample` is stdlib-only at import time with lazy subcommand dispatch):
 
 | Command | Delegates to | Purpose |
 |---|---|---|
@@ -16,12 +16,13 @@ Ample provides focused CLIs for each role — auditors, application developers, 
 | `ample reveal ...` | `ample_replay.verify reveal-call` | Convenience alias for verifying a selectively revealed **call receipt** part (not routing-receipt `reveal`). |
 | `ample model-proof logprobs ...` | `ample.evidence.model_proof.logprobs_call` | `convert-proxy-export`, `calibrate`, and `verify` per-token logprobs. |
 | `ample model-proof join ...` | `ample.evidence.model_proof.call_join` | `build` and `verify` detached 6-artifact `ample-call-join-v1` proofs. |
-| `ample-mlx-server <fingerprint\|launch\|canary>` | `ample.evidence.model_proof.mlx_plugin` | Fail-closed Apple Silicon MLX (`mlx-lm`) launcher (`LoadRecord`, `mode: "mlx"`, `HF_HUB_OFFLINE=1`), LoRA `--adapter-path` hashing, native `MlxCallCapture` TOPLOC, and `MlxEngine` canaries. |
-| `ample-llama-server <launch\|fingerprint\|ingest-toploc>` | `ample.evidence.model_proof.llama_cpp_plugin` | Fail-closed `llama-server` launcher (GGUF `LoadRecord`), offline GGUF manifest fingerprinting, and optional C++ TOPLOC sidecar ingestion. |
-| `ample-ollama <fingerprint\|launch\|canary\|verify-running>` | `ample.evidence.model_proof.ollama_plugin` | Fail-closed Ollama `C5-Lite` CLI: streaming SHA-256 OCI/GGUF blob verification, managed or `--attach` `LoadRecord`, `/api/ps` digest check, and deterministic `seed`/`temperature=0` canaries. |
-| `ample-splash <fingerprint\|launch\|canary\|ingest-toploc>` | `ample.evidence.model_proof.splash_plugin` | Fail-closed Splash (Inco AI) CLI: recursive weight + DFlash 2 draft-model attestation, OpenAI/Anthropic canaries, and target-verified TOPLOC ingestion (`activation_source == "target_verified"`). |
+| `ample-mlx-server <fingerprint\|launch\|canary>` | `ample.evidence.model_proof.mlx_plugin` | Fail-closed Apple Silicon MLX (`mlx-lm`) launcher (`LoadRecord`, `mode: "mlx"`, `HF_HUB_OFFLINE=1`), LoRA `--adapter-path` hashing, hooked HTTP `MlxCallCapture` TOPLOC, and `MlxEngine` canaries. |
+| `ample-llama-server <launch\|fingerprint\|ingest-toploc>` | `ample.evidence.model_proof.llama_cpp_plugin` | Fail-closed `llama-server` launcher (`C5-Lite` GGUF `LoadRecord`), offline GGUF manifest fingerprinting, and optional HMAC-authenticated C++ TOPLOC sidecar ingestion. |
+| `ample-ollama <fingerprint\|launch\|canary\|verify-running>` | `ample.evidence.model_proof.ollama_plugin` | Fail-closed Ollama `C5-Lite` CLI: streaming SHA-256 OCI/GGUF blob verification, managed or `--attach` `LoadRecord`, single-model `/api/ps` digest check (requires `--host-keys`), and deterministic `seed`/`temperature=0` canaries. |
+| `ample-splash <fingerprint\|launch\|canary>` | `ample.evidence.model_proof.splash_plugin` | Fail-closed Splash (Inco AI) `C5-Lite` CLI: recursive weight + DFlash 2 draft-model attestation, `HF_HUB_OFFLINE=1`, `/v1/models` verification, and OpenAI/Anthropic canaries. |
 | `ample k8s ...` | `deploy/receipts-k8s/cli.py` | `build-context`, `init-secrets`, and `render` for raw Kubernetes manifests (exits `2` outside a source checkout). |
 | `ample usage-report <generate\|verify> ...` | `ample_receipts.usage_report` | Generates and verifies air-gapped zero-plaintext monthly usage reports (`ample.usage-report.v1`). |
+| `ample console-user <add\|list\|set-role\|disable\|enable\|reset-password>` | `ample_receipts.console.cli` | Manages local self-hosted Ample Console user accounts. |
 
 ## 02 Client SDK CLIs (`ample-receipts-client`)
 
@@ -36,15 +37,23 @@ Ample provides focused CLIs for each role — auditors, application developers, 
 | `python -m ample_receipts_client.submit PAIRS ...` | After-the-fact batch submission of v1 statements from JSONL request/response pairs. |
 | `python -m ample_receipts_client.demo <init\|run\|handover> ...` | Self-contained mock demo runner for testing a receipts service end to end. |
 
-## 03 Receipts service & ops CLIs
+## 03 Receipts service &amp; platform CLIs
 
 | Command | Purpose |
 |---|---|
 | `python -m ample_receipts.service <serve\|open\|check\|version> [--live-database]` | Runs FastAPI server (`--host 127.0.0.1 --port 8480`), opens/checks ledger readiness, or prints service/schema version (`--live-database` required on PG port `5432`). |
+| `python -m ample_receipts.keys <generate\|public\|rotate\|api-key\|api-key-revoke>` | Generates Ed25519 signing keys (`0600`) and public key sets (`0644`), rotates ledger keys, and manages tenant API keys. |
 | `python -m ample_receipts.anchor_service bucket-check --config FILE [--probe] [--listing-out DIR]` | Verifies `C4` S3/MinIO `COMPLIANCE` Object Lock bucket and exports auditor `--bucket-listing`. |
 | `python -m ample_receipts.support bundle --live-database --out FILE [--journal-days 7]` | Produces a zero-secret `0600` JSON diagnostic bundle for support (default `7` days, range `1..90`). |
-| `python -m ops.license.license_cli <keygen\|mint\|verify\|inspect>` | Offline Ed25519 license keypair generation, minting, verification, and inspection. |
 | `sudo receipts-kit <subcmd>` | All 23 Ubuntu 24.04 VM kit operational commands. See [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit). |
 | `<prefix>/bin/ample-ctl <subcmd>` | Native macOS Apple Silicon (`arm64`) control wrapper (`version`, `db-upgrade`, `ledger-open`, `check`, `start`, `stop`, `status`). See [macOS Apple Silicon (arm64)](/deployment/macos). |
-| `python -m ops.release.macos_bundle --out-dir DIR [--tag TAG] [--dry-run]` | Builds a checksummed `ample-receipts-service-<version>-macos-arm64.tar.gz` release bundle on Apple Silicon. |
-| `python -m ops.macos_kernel_smoke [--dry-run\|--live]` | Apple Silicon kernel verification smoke script covering `mlx-lm`, `pytorch-mps` (`TorchEngine`), `llama.cpp`, `splash`, and `ollama` (CPU-only safe `--dry-run` by default). |
+
+## 04 Source-checkout / operator diagnostic tools
+
+*(Available in an Ample source repository checkout; not packaged inside customer service wheels.)*
+
+| Command | Purpose |
+|---|---|
+| `python -m ops.macos_kernel_smoke [--dry-run\|--live]` | Source-checkout / operator diagnostic tool for Apple Silicon kernel parity (`mlx-lm`, `pytorch-mps`, `llama.cpp`, `splash`, `ollama`; CPU-only `--dry-run` by default). |
+| `python -m ops.license.license_cli <keygen\|mint\|verify\|inspect>` | Source-checkout / ISRM Labs operator utility for offline Ed25519 license keypair generation, minting, verification, and inspection. |
+| `python -m ops.release.macos_bundle --out-dir DIR [--tag TAG] [--dry-run]` | Source-checkout / release-builder tool for producing checksummed `ample-receipts-service-<version>-macos-arm64.tar.gz` bundles on Apple Silicon. |

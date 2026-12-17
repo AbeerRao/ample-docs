@@ -11,9 +11,9 @@ For Kubernetes teams that prefer rendered static YAML manifests over Helm, `depl
   <Step title="Build the rootless image context">
     ```bash
     ./deploy/receipts-k8s/receipts-k8s build-context \
-      --bundle-dir ./ample-receipts-service-0.2.1 \
+      --bundle-dir ./ample-receipts-service-0.5.1 \
       --base-image python:3.12-slim@sha256:<DIGEST> \
-      --tag ample-receipts-service:0.2.1 \
+      --tag ample-receipts-service:0.5.1 \
       --out ./build-ctx
     ```
     *(Or pass `--wheel` and `--requirements` directly.)*
@@ -39,7 +39,7 @@ For Kubernetes teams that prefer rendered static YAML manifests over Helm, `depl
 
     Rendered manifests include:
     - `00-configmap-anchor.yaml`, `10-pvc-anchor-state.yaml`
-    - Optional `15-postgres.yaml` (when `postgresql.mode = "bundled"`)
+    - Optional `15-postgres.yaml` (when `postgresql.mode = "in_cluster"`)
     - `20-service-api.yaml`, `30-deployment-anchor.yaml`, `40-job-bootstrap.yaml`
     - Optional `50-httproute.yaml` (Gateway API) and `60-networkpolicy.yaml` (`extra_ingress_namespaces`)
   </Step>
@@ -49,14 +49,24 @@ For Kubernetes teams that prefer rendered static YAML manifests over Helm, `depl
 
 - **CloudNativePG (`external` Postgres):** Supports `sslrootcert_secret` (mounts CNPG's `<cluster>-ca` Secret directly) with `sslmode=verify-full` and normalized database naming (`receipts_<underscores>`). Ensure CNPG's bootstrap role has `createrole: true`.
 - **MinIO / S3 internal CA (`C4`):** Configure `ca_configmap` or `ca_secret` + `ca_key` under `[anchor.bucket]` to mount `AWS_CA_BUNDLE` into both the anchor Deployment and bootstrap Job.
-- **OpenBao / Vault via ESO:** Reference `examples/openbao-test/` (`deletionPolicy: Retain`) to sync runtime and bootstrap secrets from an OpenBao `ClusterSecretStore`.
+- **OpenBao / Vault via ESO:** Use External Secrets Operator (`deletionPolicy: Retain`) to sync runtime and bootstrap secrets from an OpenBao `ClusterSecretStore` without storing plaintext secrets in Git.
 - **3-way mTLS and air-gapped TSA:** Supports Gateway -> API TLS, API/Anchor -> Postgres `sslmode=verify-full` + optional `PGSSLCERT`/`PGSSLKEY`, and internal RFC 3161 TSA (note: an operator-run TSA only binds an auditor who trusts that TSA independently).
 
-## 03 Included verification harnesses (`drills/`)
+## 03 Post-deploy verification
 
-| Harness | Purpose |
-|---|---|
-| `deploy/receipts-k8s/drills/verify_k8s_deploy.py` | 6-point live deployment gate (pod readiness, rootless UID, DB migration, key intro, statement append, anchor check). |
-| `deploy/receipts-k8s/examples/openbao-test/verify_openbao_eso.py` | Verifies External Secrets Operator syncing from OpenBao without plaintext secrets in Git. |
-| `deploy/receipts-k8s/drills/weights_tamper_drill.py` | 4-phase safetensors manifest + 1-byte tamper + runtime hot-swap refusal drill. |
-| `deploy/receipts-k8s/drills/hermes_soak_driver.py` | Sustained concurrent load soak test against `receipts-proxy` and `ample-receipts-service`. |
+After `kubectl apply -f ./manifests` completes and the bootstrap Job finishes:
+
+```bash
+# 1. Confirm rootless API and anchor pods are Ready
+kubectl -n ample-receipts get pods
+
+# 2. Verify ledger readiness inside the API container (MUST-93 compliant)
+kubectl -n ample-receipts exec deploy/ample-receipts-api-<tenant> -- \
+  python -I -m ample_receipts.service check --live-database
+
+# 3. Export and verify a ledger bundle offline using the packaged verifier
+ample verify bundle ./bundle \
+  --keys ./ledger-public.json \
+  --client-keys ./client-keys.json \
+  --check-anchors --tsa-cert ./tsa-root.der
+```

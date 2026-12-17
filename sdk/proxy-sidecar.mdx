@@ -1,17 +1,19 @@
 ---
 title: "Proxy sidecar"
-description: "Complete reference for receipts-proxy: OpenAI-compatible capture, SSE drain, CLI flags, env vars, TLS/mTLS, reasoning reveal/verify, and metrics."
+description: "Complete reference for receipts-proxy: OpenAI-compatible, Anthropic /v1/messages, and Ollama /api/chat + /api/generate capture, SSE drain, Model Proof correlation, CLI flags, env vars, TLS/mTLS, reasoning reveal/verify, and metrics."
 ---
 
-`receipts-proxy` (`deploy/receipts-proxy/proxy.py`) runs as a transparent HTTP/SSE proxy between any OpenAI-compatible agent or application and an upstream inference engine (**vLLM**, **SGLang**, **Unsloth**, **Apple Silicon MLX (`mlx_lm.server`)**, **llama.cpp (`llama-server`)**, **Ollama**, **Splash (Inco AI)**, or a hosted API). It requires zero code changes in your agent: point `OPENAI_BASE_URL` at `http://127.0.0.1:<port>/v1`. For Anthropic `/v1/messages` endpoints (including Splash's Anthropic endpoint), use the [Python client SDK](/sdk/python-client) (`wire_kind="OPAQUE"`).
+`receipts-proxy` (`deploy/receipts-proxy/proxy.py`) runs as a transparent HTTP/SSE proxy between any OpenAI-compatible, Anthropic, or Ollama client and an upstream inference engine (**vLLM**, **SGLang**, **Unsloth**, **Apple Silicon MLX (`mlx_lm.server`)**, **llama.cpp (`llama-server`)**, **Ollama**, **Splash (Inco AI)**, or a hosted API). It requires zero code changes in your agent: point `OPENAI_BASE_URL` at `http://127.0.0.1:8080/v1` (or point Anthropic/Ollama SDKs at `http://127.0.0.1:8080`).
 
-It emits `ample-call-statement-v1` (v1) statements with `capture_basis="REPORTED_AFTER_THE_FACT"`, and optional reasoning/logprobs sidecars marked `provenance="HOST_PROXY_REPORT"`.
+It emits `ample-call-statement-v1` (v1) statements with `capture_basis="REPORTED_AFTER_THE_FACT"`, optional reasoning/logprobs sidecars marked `provenance="HOST_PROXY_REPORT"`, and optional Model Proof evidence ingestion (`RECEIPTS_PROXY_LOAD_RECORD_DIR`, `RECEIPTS_PROXY_CALL_RECORDS_DIR`).
 
 ## 01 Endpoints and headers
 
 | Method | Path | Behavior |
 |---|---|---|
-| `POST` | `/v1/chat/completions` | Proxied to upstream, captured, signed, spooled, and submitted. Always echoes `X-Ample-Statement-Id: <statement_id>` both upstream and on downstream responses (including `502`/`504`). Preserves incoming `X-Request-Id` verbatim (injects `statement_id` only when omitted). |
+| `POST` | `/v1/chat/completions` | Proxied to upstream, captured (structured OpenAI JSON/SSE), signed, spooled, and submitted. Forwards both `X-Ample-Statement-Id: <statement_id>` and `X-Ample-Call-Id: <statement_id>` upstream for engine TOPLOC call correlation, and echoes `X-Ample-Statement-Id` on downstream responses (including `502`/`504`). Preserves incoming `X-Request-Id` verbatim (injects `statement_id` only when omitted). |
+| `POST` | `/v1/messages` | Proxied to Anthropic-compatible upstreams (including **Splash** `/v1/messages` and Anthropic API) and recorded as signed `OPAQUE` receipts (`wire_kind="OPAQUE"`). Forwards `X-Ample-Statement-Id` and `X-Ample-Call-Id` upstream and echoes `X-Ample-Statement-Id` downstream. |
+| `POST` | `/api/chat`, `/api/generate` | Proxied to native **Ollama** endpoints and recorded as signed `OPAQUE` receipts (`wire_kind="OPAQUE"`). Forwards `X-Ample-Statement-Id` and `X-Ample-Call-Id` upstream and echoes `X-Ample-Statement-Id` downstream. |
 | `GET` | `/v1/models` | Read-only pass-through (no receipt; non-GET returns `405`). |
 | `GET` | `/healthz` | Liveness check (`{"status": "ok"}`). |
 | `GET` | `/readyz` | Readiness + spool counters: `{"status": "ready"\|"degraded", "spool_pending", "spool_acked", "spool_refused", "spool_ack_failed", "seal_errors"}` (`degraded` if `ack_failed > 0`, `refused > 0`, or `seal_errors > 0`). |
@@ -37,6 +39,10 @@ It emits `ample-call-statement-v1` (v1) statements with `capture_basis="REPORTED
 | `--api-key-file` | `RECEIPTS_PROXY_API_KEY_FILE` | Required with `--receipts-service` (`0600`) |
 | `--ledger-keys` | `RECEIPTS_PROXY_LEDGER_KEYS` | Required with `--receipts-service` (MUST-107 pinned keys) |
 | `--auto-introduce-key` | `RECEIPTS_PROXY_AUTO_INTRODUCE_KEY` | `False` (retries in background if service starts later) |
+| `--model-proof` | `RECEIPTS_PROXY_MODEL_PROOF` | `False` (single ON/OFF toggle; automatically enables `--inject-logprobs` and `--capture-reasoning` and joins host `LoadRecord` / TOPLOC sidecars when configured) |
+| `--store-history` / `--no-store-history` | `RECEIPTS_PROXY_STORE_HISTORY` | `True` when `--receipts-service` is set (submits commitment-verified payloads to `POST /v1/history/payloads` after statement ACK; fails open on `404`/`403` from commitments-only servers) |
+| `--load-record-dir` | `RECEIPTS_PROXY_LOAD_RECORD_DIR` | `None` (directory holding signed `load-record-*.json` artifacts for live `C5` / `C5-Lite` evidence join) |
+| `--call-records-dir` | `RECEIPTS_PROXY_CALL_RECORDS_DIR` | `None` (directory holding `ready/toploc-call-<uuid>.json` TOPLOC sidecars matched by `X-Ample-Call-Id` / `statement_id`) |
 | `--inject-logprobs` | `RECEIPTS_PROXY_INJECT_LOGPROBS` | `False` (requests top-k logprobs, strips before client reply) |
 | `--top-logprobs` | `RECEIPTS_PROXY_TOP_LOGPROBS` | `5` (`1..20`) |
 | `--logprobs-dir` | `RECEIPTS_PROXY_LOGPROBS_DIR` | `None` (`*.logprobs.json` proofs) |
@@ -46,7 +52,7 @@ It emits `ample-call-statement-v1` (v1) statements with `capture_basis="REPORTED
 | `--strip-reasoning` | `RECEIPTS_PROXY_STRIP_REASONING` | `False` (strips reasoning before replying to client) |
 | `--reasoning-vault-dir` | `RECEIPTS_PROXY_REASONING_VAULT_DIR` | `None` (`0700` dir, `0600` plaintext vault files) |
 | `--reasoning-proofs-dir` | `RECEIPTS_PROXY_REASONING_PROOFS_DIR` | `None` (signed `ample-reasoning-proof-v1`) |
-| `--forward-sglang-rid` | `RECEIPTS_PROXY_FORWARD_SGLANG_RID` | `False` (injects `"rid": "<statement_id>"` for SGLang) |
+| `--forward-sglang-rid` | `RECEIPTS_PROXY_FORWARD_SGLANG_RID` | `False` (injects `"rid": "<statement_id>"` for SGLang; enabled automatically when `--model-proof` targets SGLang) |
 | `--max-body-bytes` | `RECEIPTS_PROXY_MAX_BODY_BYTES` | `67108864` (`64 MiB`) |
 | `--upstream-timeout` | `RECEIPTS_PROXY_UPSTREAM_TIMEOUT` | `300.0` s |
 | `--receipts-timeout` | `RECEIPTS_PROXY_RECEIPTS_TIMEOUT` | `15.0` s |

@@ -47,14 +47,15 @@ Before starting, keep these three distinct items straight:
     ```bash
     export AMPLE_PULL_TOKEN="ample_dl_v1_REPLACE_WITH_TOKEN"
 
-    # Discover the latest release tarball key
+    # Discover the latest Linux service release tarball key
     CATALOG_JSON="$(curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
       https://downloads.ample.isrm.ai/v1/catalog)"
-    KIT_KEY="$(printf '%s' "${CATALOG_JSON}" | jq -r '.releases[0].files[].key | select(endswith(".tar.gz"))' | head -n1)"
+    KIT_KEY="$(printf '%s' "${CATALOG_JSON}" | jq -r '[.releases[] | select(.tag | startswith("service-")) | .files[].key | select(endswith(".tar.gz") and (endswith("-macos-arm64.tar.gz") | not))] | last // empty')"
     REL_PREFIX="${KIT_KEY%/*}"
     KIT_FILE="$(basename "${KIT_KEY}")"
+    BUNDLE_DIR="${KIT_FILE%.tar.gz}"
 
-    # Download tarball, checksum manifest, and Ed25519 signature
+    # Download tarball, checksum manifest, and OpenSSH SSHSIG signature
     curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
       "https://downloads.ample.isrm.ai/v1/artifacts/${KIT_KEY}" -o "${KIT_FILE}"
     curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
@@ -62,10 +63,13 @@ Before starting, keep these three distinct items straight:
     curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
       "https://downloads.ample.isrm.ai/v1/artifacts/${REL_PREFIX}/SHA256SUMS.sig" -o SHA256SUMS.sig
 
-    # Verify signature and SHA-256 checksum
-    openssl pkeyutl -verify -pubin -inkey ample-release-pub.pem \
-      -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
-    grep -F "  ${KIT_FILE}" SHA256SUMS | sha256sum -c -
+    # Verify OpenSSH SSHSIG signature, unpack, and verify every bundled file (must end with "OK")
+    curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
+    ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release \
+      -s SHA256SUMS.sig < SHA256SUMS
+    tar -xzf "${KIT_FILE}"
+    cmp -s SHA256SUMS "${BUNDLE_DIR}/SHA256SUMS"
+    sh "${BUNDLE_DIR}/check-release.sh" "${BUNDLE_DIR}" ./release-signing-key.pub ./SHA256SUMS.sig
     ```
 
     See [Pull tokens & private downloads](/portal/downloads-and-tokens) for the full release key reference and prefix scopes.
@@ -76,7 +80,7 @@ Before starting, keep these three distinct items straight:
 
     <Tabs>
       <Tab title="Kubernetes (Helm v3)">
-        Create the license Secret in your namespace and enable license mounting in Helm:
+        Create the license Secret in your namespace, override placeholder image digests with verified release digests, and enable license mounting in Helm:
 
         ```bash
         kubectl -n ample-receipts create secret generic ample-receipts-license \
@@ -86,6 +90,8 @@ Before starting, keep these three distinct items straight:
         helm upgrade --install ample ./deploy/charts/ample-receipts \
           --namespace ample-receipts --create-namespace \
           -f ./deploy/charts/ample-receipts/examples/values-production.yaml \
+          --set image.digest=sha256:REPLACE_WITH_SERVICE_DIGEST \
+          --set proxy.image.digest=sha256:REPLACE_WITH_PROXY_DIGEST \
           --set license.enabled=true \
           --set license.required=true \
           --set license.secretName=ample-receipts-license \
@@ -95,28 +101,28 @@ Before starting, keep these three distinct items straight:
         Full Helm instructions, PostgreSQL/CNPG TLS, MinIO `C4`, and OpenBao ESO profiles are in [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm).
       </Tab>
       <Tab title="Ubuntu 24.04 VM (receipts-kit)">
-        Extract the verified kit, install, place your license file, and provision the service:
+        Enter the verified bundle directory, configure `customer.toml`, place your license file, and install + provision with `receipts-kit`:
 
         ```bash
-        tar -xzf "${KIT_FILE}"
-        sudo ./deploy/receipts-kit/install-receipts-kit.sh
+        cd "${BUNDLE_DIR}"
         sudo install -d -m 0750 /etc/ample-receipts/license
-        sudo install -m 0440 ./ample-license.json /etc/ample-receipts/license/ample-license.json
-        sudo receipts-kit check-config
-        sudo receipts-kit install
-        sudo receipts-kit tsa-pin
-        sudo receipts-kit provision
+        sudo install -m 0440 ../ample-license.json /etc/ample-receipts/license/ample-license.json
+        cp ./receipts-kit/customer.toml.example ./customer.toml  # edit CHANGE values (incl. [backup])
+        ./receipts-kit/receipts-kit check-config ./customer.toml
+        sudo ./receipts-kit/receipts-kit install ./customer.toml ./ample_receipts_service-*.whl ./requirements-service.txt
+        sudo receipts-kit tsa-pin /etc/ample-receipts/tsa/tsa-signing.pem
+        sudo receipts-kit provision prod-api /root/prod-api.token
         sudo receipts-kit status
         ```
 
         Full `customer.toml` setup, encrypted backups, and all 23 subcommands are in [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit).
       </Tab>
       <Tab title="macOS Apple Silicon (arm64)">
-        Download the native `ample-receipts-service-<version>-macos-arm64.tar.gz` bundle (the Ubuntu Linux kit contains ELF `x86_64` binaries and `systemd` units and cannot run natively on macOS), verify `SHA256SUMS`, and install user `launchd` agents:
+        Download the native `ample-receipts-service-0.5.1-macos-arm64.tar.gz` bundle (the Ubuntu Linux kit contains ELF `x86_64` binaries and `systemd` units and cannot run natively on macOS), verify `SHA256SUMS`, and install user `launchd` agents:
 
         ```bash
-        tar -xzf ample-receipts-service-0.5.0-macos-arm64.tar.gz
-        cd ample-receipts-service-0.5.0-macos-arm64
+        tar -xzf ample-receipts-service-0.5.1-macos-arm64.tar.gz
+        cd ample-receipts-service-0.5.1-macos-arm64
         shasum -a 256 -c SHA256SUMS
         ./macos-kit/install-kit.sh
         ```
