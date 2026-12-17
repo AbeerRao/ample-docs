@@ -85,7 +85,7 @@ Look for `"verdict": "COMPATIBLE"` (load-record plugin) and `"verdict_capture": 
 
 ## 04 Calibrated per-token `logprobs` rescoring (`ample model-proof logprobs`)
 
-Enabling `receipts-proxy --model-proof` (or explicitly passing `--inject-logprobs --top-logprobs 5 --capture-reasoning --logprobs-vault-dir ...`) records `logprobs_commitment` in call statement **labels** (preserving unmodified v1/v2 schemas per `MUST-192`), captures reasoning proofs, and writes micro-nat `ample-proxy-logprobs-export-v1` files. All Model Proof status and `SignedLoadRecord` metadata also surface in **Tab `04 Trust &amp; Settings`** and the conversation drawer of the [self-hosted Ample Console](/deployment/console-and-history).
+Enabling `receipts-proxy --model-proof` (or explicitly passing `--inject-logprobs --top-logprobs 5 --capture-reasoning --logprobs-vault-dir ...`) records `logprobs_commitment` in call statement **labels** (preserving unmodified v1/v2 schemas per `MUST-192`), captures reasoning proofs, and writes micro-nat `ample-proxy-logprobs-export-v1` files. All Model Proof status and `SignedLoadRecord` metadata also surface in **Tab `04 Trust & Settings`** and the conversation drawer of the [self-hosted Ample Console](/deployment/console-and-history).
 
 ```bash
 # 1. Convert proxy export to a signed logprobs call record
