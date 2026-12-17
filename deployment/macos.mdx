@@ -18,27 +18,38 @@ Ample ships a native **macOS Apple Silicon (`arm64`)** release bundle (`ample-re
 
 ## 02 Download, verify, and install the native macOS kit
 
-Download `ample-receipts-service-<version>-macos-arm64.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens &amp; private downloads](/portal/downloads-and-tokens)), then verify signatures and SHA-256 digests before running `install-kit.sh`:
+Download `ample-receipts-service-0.5.1-macos-arm64.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens &amp; private downloads](/portal/downloads-and-tokens)), then verify OpenSSH `SSHSIG` signatures and SHA-256 digests before running `install-kit.sh`:
 
 ```bash
-tar -xzf ample-receipts-service-0.5.0-macos-arm64.tar.gz
-cd ample-receipts-service-0.5.0-macos-arm64
+# Fetch ISRM Labs' pinned release signing key in the parent directory (NOT inside the unpacked bundle)
+curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
 
-# Verify release signature and every bundled file checksum
-sh check-release.sh . /etc/ample/keys/release-signing-key.pub SHA256SUMS.sig
-# Or check SHA-256 digests directly:
-shasum -a 256 -c SHA256SUMS
+# Verify OpenSSH SSHSIG signature over SHA256SUMS before unpacking
+ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release \
+  -s SHA256SUMS.sig < SHA256SUMS
+
+# Unpack, confirm the inner SHA256SUMS matches, and verify every bundled file (must end with "OK")
+tar -xzf ample-receipts-service-0.5.1-macos-arm64.tar.gz
+cmp -s SHA256SUMS ample-receipts-service-0.5.1-macos-arm64/SHA256SUMS
+sh ample-receipts-service-0.5.1-macos-arm64/check-release.sh \
+  ample-receipts-service-0.5.1-macos-arm64 ./release-signing-key.pub ./SHA256SUMS.sig
+
+cd ample-receipts-service-0.5.1-macos-arm64
+# If downloaded via a browser, clear macOS Gatekeeper quarantine before running binaries:
+# xattr -dr com.apple.quarantine .
 ```
 
 Each macOS bundle contains:
-- `ample_receipts_service-<version>-cp312-cp312-macosx_<major>_0_arm64.whl` (compiled Mach-O `arm64` object-code wheel audited fail-closed)
+- `ample_receipts_service-0.5.1-cp312-cp312-macosx_<major>_0_arm64.whl` (compiled Mach-O `arm64` object-code wheel with preserved `entry_points.txt` and `codesign --verify` checks)
 - `requirements-service.txt` (hash-pinned dependencies)
 - `macos-kit/` (`install-kit.sh`, `uninstall-kit.sh`, `launchd/` plists, `README.md`)
 - `proxy/` (`deploy/receipts-proxy/`)
-- `model-proof/` (`ample_model_proof_hook-<version>-py3-none-any.whl` exposing `ample-mlx-server`, `ample-llama-server`, `ample-ollama`, `ample-splash`, plus `README.md`)
+- `model-proof/` (`ample_model_proof_hook-0.5.1-py3-none-any.whl`, `llama-cpp/` C++ TOPLOC patch, and `README.md`)
 - `LICENSE`, `check-release.sh`, `VERSIONS`, `PROVENANCE.json`, and `SHA256SUMS`
 
-Choose user-scoped **LaunchAgents** (default, no `sudo` required) or system-wide **LaunchDaemons**:
+`install-kit.sh` installs **both** `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl` into `<prefix>/venv`, creates `var/load-records`, `var/call-records`, and `var/manifests`, and symlinks `ample`, `ample-ctl`, `ample-mlx-server`, `ample-llama-server`, `ample-ollama`, and `ample-splash` into `<prefix>/bin/`.
+
+Choose user-scoped **LaunchAgents** (default, no `sudo` required) or system-wide **LaunchDaemons** (runs under a dedicated non-root service user, never UID `0`):
 
 <Tabs>
   <Tab title="User LaunchAgents (default)">
@@ -110,46 +121,52 @@ Once running, the self-hosted **Ample Console** is available locally at `http://
 
 ## 04 Wiring native Apple Silicon Metal inference engines
 
-By default, `proxy.env` points `RECEIPTS_PROXY_UPSTREAM` to `http://127.0.0.1:8082`. Choose the Apple Silicon Metal runtime that matches your Model Proof requirements:
+By default, `proxy.env` points `RECEIPTS_PROXY_UPSTREAM` to `http://127.0.0.1:8082`. Always store manifests, load records, and call records under user-writable macOS paths (`"$HOME/Library/Application Support/Ample/var/..."`) rather than Linux root-only `/var/lib/ample/...`. Choose the Apple Silicon Metal runtime that matches your Model Proof requirements:
 
 <Tabs>
-  <Tab title="Apple MLX (mlx-lm) — Full C5">
-    **Recommended for full `C5` Model Proof on Apple Silicon with zero C++ fork.** `ample-mlx-server` supports native Metal kernels across `fp16`, `bf16`, `4-bit`, and `8-bit` (dense and MoE), hashes `.safetensors` weights and optional LoRA `--adapter-path` under `HF_HUB_OFFLINE=1`, and emits per-call TOPLOC proofs (`MlxCallCapture`):
+  <Tab title="Apple MLX (mlx-lm) — C5">
+    **Recommended for `C5` Model Proof on Apple Silicon with zero C++ fork.** `ample-mlx-server` supports native Metal kernels across `fp16`, `bf16`, `4-bit`, and `8-bit` (dense and MoE), hashes `.safetensors` weights and optional LoRA `--adapter-path` under `HF_HUB_OFFLINE=1`, and boots a hooked HTTP server wrapper that binds `X-Ample-Call-Id` to `MlxCallCapture` per-call TOPLOC proofs (independent offline TOPLOC re-run verification currently covers unquantized HF `.safetensors` weights):
 
     ```bash
-    export AMPLE_LOAD_RECORD_DIR="$HOME/Library/Application Support/Ample/var/load-records"
-    export AMPLE_LOAD_RECORD_KEY_FILE="$HOME/Library/Application Support/Ample/etc/keys/host-weights.key"
+    PREFIX="$HOME/Library/Application Support/Ample"
+    mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records" "$PREFIX/var/call-records"
+
+    export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
+    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/host-weights.key"
     export AMPLE_LOAD_RECORD_HOST="$(hostname)"
     export AMPLE_LOAD_RECORD_SERVED_NAME="local-mlx-metal"
 
     # Compute manifest root once, then enable per-call TOPLOC (+ optional logprobs)
-    ample-mlx-server fingerprint \
+    "$PREFIX/bin/ample-mlx-server" fingerprint \
       --model /abs/path/to/mlx-model \
-      --out /var/lib/ample/manifests/mlx-manifest.json
+      --out "$PREFIX/var/manifests/mlx-manifest.json"
 
     export AMPLE_TOPLOC_CAPTURE="on"
     export AMPLE_CALL_RECORD_FINGERPRINT="<64-hex-root-from-mlx-manifest>"
-    export AMPLE_CALL_RECORD_DIR="$HOME/Library/Application Support/Ample/var/call-records"
+    export AMPLE_CALL_RECORD_DIR="$PREFIX/var/call-records"
 
-    # Launch mlx_lm.server fail-closed (omit --write-manifest since mlx-manifest.json already exists; --write-manifest uses O_EXCL)
-    ample-mlx-server launch -- \
+    # Launch hooked mlx_lm.server fail-closed (omit --write-manifest since mlx-manifest.json already exists; --write-manifest uses O_EXCL)
+    "$PREFIX/bin/ample-mlx-server" launch -- \
       --model /abs/path/to/mlx-model \
       --host 127.0.0.1 \
       --port 8082
     ```
   </Tab>
   <Tab title="llama.cpp Metal (GGUF)">
-    Launch `llama-server` through `ample-llama-server` so Ample hashes the pinned `.gguf` file(s), refuses remote download or hot-swap flags, and signs the `LoadRecord` before the server signals readiness:
+    Launch `llama-server` through `ample-llama-server` for `C5-Lite` GGUF attestation (hashes the pinned `.gguf` files, refuses remote download and post-seal mutation flags including `--lora`/`--slot-save-path`/`--override-kv`/`--override-tensor`, and signs `LoadRecord` before readiness; add the patched C++ TOPLOC hook for per-call TOPLOC):
 
     ```bash
-    export AMPLE_LOAD_RECORD_DIR="$HOME/Library/Application Support/Ample/var/load-records"
-    export AMPLE_LOAD_RECORD_KEY_FILE="$HOME/Library/Application Support/Ample/etc/keys/host-weights.key"
+    PREFIX="$HOME/Library/Application Support/Ample"
+    mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records"
+
+    export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
+    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/host-weights.key"
     export AMPLE_LOAD_RECORD_HOST="$(hostname)"
     export AMPLE_LOAD_RECORD_SERVED_NAME="local-metal-model"
     export AMPLE_LLAMA_BACKEND="metal"
 
-    ample-llama-server launch \
-      --write-manifest /var/lib/ample/manifests/gguf-manifest.json \
+    "$PREFIX/bin/ample-llama-server" launch \
+      --write-manifest "$PREFIX/var/manifests/gguf-manifest.json" \
       -- \
       --model /abs/path/to/model.gguf \
       --host 127.0.0.1 \
@@ -158,52 +175,62 @@ By default, `proxy.env` points `RECEIPTS_PROXY_UPSTREAM` to `http://127.0.0.1:80
     ```
   </Tab>
   <Tab title="Ollama Metal (C5-Lite)">
-    Attest Ollama's on-disk OCI/GGUF blobs, cross-check live `/api/ps`, seal a `C5-Lite` `LoadRecord`, and run deterministic canaries (`RECEIPTS_PROXY_UPSTREAM=http://127.0.0.1:11434`):
+    Attest Ollama's on-disk OCI/GGUF blobs, pin `OLLAMA_KEEP_ALIVE=-1`, cross-check live `/api/ps`, seal a `C5-Lite` `LoadRecord`, and run deterministic canaries (`RECEIPTS_PROXY_UPSTREAM=http://127.0.0.1:11434`):
 
     ```bash
-    export AMPLE_LOAD_RECORD_DIR="$HOME/Library/Application Support/Ample/var/load-records"
-    export AMPLE_LOAD_RECORD_KEY_FILE="$HOME/Library/Application Support/Ample/etc/keys/host-weights.key"
+    PREFIX="$HOME/Library/Application Support/Ample"
+    mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records"
+
+    export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
+    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/host-weights.key"
     export AMPLE_LOAD_RECORD_HOST="$(hostname)"
     export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5:0.5b"
 
-    ample-ollama launch \
+    "$PREFIX/bin/ample-ollama" launch \
       --model qwen2.5:0.5b \
       --attach http://127.0.0.1:11434 \
-      --write-manifest /var/lib/ample/manifests/ollama-manifest.json
+      --write-manifest "$PREFIX/var/manifests/ollama-manifest.json"
     ```
   </Tab>
-  <Tab title="Splash (Inco AI) Metal">
-    Launch Splash with fused Metal kernels, fail-closed DFlash 2 draft-model attestation, dual OpenAI/Anthropic canary support, and optional target-verified TOPLOC ingestion (`activation_source == "target_verified"`):
+  <Tab title="Splash (Inco AI) Metal (C5-Lite)">
+    Launch Splash with fused Metal kernels, `C5-Lite` recursive target + DFlash 2 draft-model attestation, `HF_HUB_OFFLINE=1`, `/v1/models` verification, and dual OpenAI/Anthropic canary support (stock Splash has no upstream TOPLOC hook yet, so `AMPLE_TOPLOC_CAPTURE=on` is refused fail-closed):
 
     ```bash
-    export AMPLE_LOAD_RECORD_DIR="$HOME/Library/Application Support/Ample/var/load-records"
-    export AMPLE_LOAD_RECORD_KEY_FILE="$HOME/Library/Application Support/Ample/etc/keys/host-weights.key"
+    PREFIX="$HOME/Library/Application Support/Ample"
+    mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records"
+
+    export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
+    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/host-weights.key"
     export AMPLE_LOAD_RECORD_HOST="$(hostname)"
     export AMPLE_LOAD_RECORD_SERVED_NAME="local-splash-metal"
 
-    ample-splash launch \
+    "$PREFIX/bin/ample-splash" launch \
       --model-dir /abs/path/to/splash-model \
       --draft-model-dir /abs/path/to/dflash2-draft \
       --api-format dual \
       --speculative-decoding dflash2 \
-      --write-manifest /var/lib/ample/manifests/splash-manifest.json \
+      --write-manifest "$PREFIX/var/manifests/splash-manifest.json" \
       -- \
       serve --host 127.0.0.1 --port 8082
     ```
   </Tab>
 </Tabs>
 
-Point any OpenAI-compatible application or agent at `OPENAI_BASE_URL=http://127.0.0.1:8080/v1` to record signed receipts through `com.isrm.ample-proxy`. For Splash's Anthropic `/v1/messages` endpoint, wrap the client with `ample-receipts-client` (`wire_kind="OPAQUE"`).
+Point any OpenAI-compatible client at `OPENAI_BASE_URL=http://127.0.0.1:8080/v1` to record signed receipts through `com.isrm.ample-proxy`. `receipts-proxy` also supports `/v1/messages` (Anthropic / Splash) as well as `/api/chat` and `/api/generate` (Ollama) as signed `OPAQUE` receipts, forwarding both `X-Ample-Statement-Id` and `X-Ample-Call-Id` upstream.
 
-## 05 Apple Silicon kernel smoke &amp; PyTorch MPS parity (`ops/macos_kernel_smoke.py`)
+<Warning>
+  **Honest architectural limits on macOS hosts:** `SignedLoadRecord` is host self-attestation (`ATTESTED_BY_HOST`), not hardware GPU/TEE attestation — anyone with root access to `host-weights.key` can sign arbitrary records, and subprocess launchers verify disk hashes rather than inspecting child `mmap()` syscalls. Always bind external inference servers (`mlx_lm.server`, `llama-server`, `ollama serve`, `splash`) to `127.0.0.1`, keep weight directories read-only, and front mutating control endpoints with an allowlist reverse proxy. Ollama and stock Splash are **`C5-Lite`** only (no per-call TOPLOC activation proofs).
+</Warning>
 
-Ample includes `ops/macos_kernel_smoke.py` covering all five Apple Silicon backends: **`mlx-lm`**, **`pytorch-mps`** (`TorchEngine(device="mps")` + `mps_parity_crosscheck`), **`llama.cpp`**, **`splash`**, and **`ollama`**.
+## 05 Source-checkout / operator diagnostic tool (`ops/macos_kernel_smoke.py`)
+
+For operators and maintainers working from an **Ample source checkout** (not shipped in customer service wheels), `ops/macos_kernel_smoke.py` provides a diagnostic smoke runner across all five Apple Silicon backends: **`mlx-lm`**, **`pytorch-mps`** (`TorchEngine(device="mps")` + `mps_parity_crosscheck`), **`llama.cpp`**, **`splash`**, and **`ollama`**.
 
 ```bash
-# Safe CPU-only preflight + TOPLOC vector self-test (never invokes Metal/MPS kernels)
+# Source-checkout / operator diagnostic tool: safe CPU-only preflight + TOPLOC self-test
 python -m ops.macos_kernel_smoke --dry-run
 
-# Live Apple Silicon Metal verification on an authorized workstation
+# Live Apple Silicon Metal verification on an authorized workstation (source checkout)
 python -m ops.macos_kernel_smoke --live \
   --model-dir /abs/path/to/mlx-model \
   --gguf-path /abs/path/to/model.gguf \

@@ -53,10 +53,10 @@ curl -fsSL \
   https://downloads.ample.isrm.ai/v1/catalog | jq .
 
 # 2. Download a specific release artifact, checksum list, and signature
-# Linux (Ubuntu 24.04 x86_64):  FILE="ample-receipts-service-0.5.0.tar.gz"
-# macOS (Apple Silicon arm64):  FILE="ample-receipts-service-0.5.0-macos-arm64.tar.gz"
-REL="service-v0.5.0"
-FILE="ample-receipts-service-0.5.0.tar.gz"
+# Linux (Ubuntu 24.04 x86_64):  FILE="ample-receipts-service-0.5.1.tar.gz"
+# macOS (Apple Silicon arm64):  FILE="ample-receipts-service-0.5.1-macos-arm64.tar.gz"
+REL="service-v0.5.1"
+FILE="ample-receipts-service-0.5.1.tar.gz"
 
 curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
   "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
@@ -68,15 +68,21 @@ curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
 
 ## 04 Verifying release signatures before installing
 
-Always verify the detached Ed25519 signature over `SHA256SUMS` and check the SHA-256 hash of every downloaded file before unpacking or running any installer:
+Always verify the detached OpenSSH `SSHSIG` signature over `SHA256SUMS` and check the SHA-256 hash of every downloaded file before unpacking or running any installer:
 
 ```bash
-# Verify Ed25519 signature using the pinned ISRM Labs release signing key
-openssl pkeyutl -verify -pubin -inkey ample-release-pub.pem \
-  -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+# Fetch ISRM Labs' pinned release signing key (OpenSSH allowed_signers format)
+curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
 
-# Verify the downloaded tarball matches SHA256SUMS
-grep -F "  ${FILE}" SHA256SUMS | sha256sum -c -
+# Verify OpenSSH SSHSIG signature (principal & namespace: ample-release)
+ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release \
+  -s SHA256SUMS.sig < SHA256SUMS
+
+# Unpack, confirm the inner SHA256SUMS matches, and verify every bundled file (must end with "OK")
+BUNDLE_DIR="${FILE%.tar.gz}"
+tar -xzf "${FILE}"
+cmp -s SHA256SUMS "${BUNDLE_DIR}/SHA256SUMS"
+sh "${BUNDLE_DIR}/check-release.sh" "${BUNDLE_DIR}" ./release-signing-key.pub ./SHA256SUMS.sig
 ```
 
 See [Public release verification](/releases/public-verification) for the pinned release signing public key fingerprint and out-of-band verification steps.

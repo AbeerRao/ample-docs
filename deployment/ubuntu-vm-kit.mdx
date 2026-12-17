@@ -12,12 +12,12 @@ For teams running on a dedicated Linux VM instead of Kubernetes, the `ample-rece
 ## 00 Download and verify the VM kit
 
 1. Sign in to [`portal.isrm.ai`](https://portal.isrm.ai), download `ample-license.json` from **Tab `01 Overview & License`**, and create a pull token in **Tab `02 Downloads & Tokens`**.
-2. Query `https://downloads.ample.isrm.ai/v1/catalog` and download the signed release tarball, `SHA256SUMS`, and `SHA256SUMS.sig` using your pull token, then verify the Ed25519 signature and SHA-256 digest before extracting. See [Pull tokens & private downloads](/portal/downloads-and-tokens) for the exact copy-paste script.
-3. Install the kit (`sudo ./deploy/receipts-kit/install-receipts-kit.sh`) and place `ample-license.json` at `/etc/ample-receipts/license/ample-license.json` (`chmod 0440`).
+2. Query `https://downloads.ample.isrm.ai/v1/catalog` and download the signed release tarball (`ample-receipts-service-0.5.1.tar.gz`), `SHA256SUMS`, and `SHA256SUMS.sig` using your pull token, then verify the OpenSSH `SSHSIG` signature (`ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS`) and SHA-256 digest before extracting. See [Pull tokens & private downloads](/portal/downloads-and-tokens) for the exact copy-paste script.
+3. Extract the tarball, `cd` into the extracted bundle directory (`ample-receipts-service-0.5.1/`), place `ample-license.json` at `/etc/ample-receipts/license/ample-license.json` (`chmod 0440`), and run `./receipts-kit/receipts-kit` from inside the unpacked bundle so `install` verifies the wheel and requirements against `SHA256SUMS`.
 
 ## 01 Configuration (`customer.toml`)
 
-Start from `deploy/receipts-kit/customer.toml.example` and configure:
+Start from `./receipts-kit/customer.toml.example` inside the unpacked bundle and configure:
 
 - `[service]`: `domain`, `service_root`, `issuer`, `tenant`, and optional `extra_nginx_include` (must be an absolute path under `/etc/nginx/` ending in `.conf`, `[A-Za-z0-9._/-]` only, no `..`, max 255 chars; emits `include <path>;` in the nginx `server` block right above `location / { return 404; }` so custom subpath routes survive `receipts-kit apply`).
 - `[tls]`: `mode = "files"` (nginx terminates TLS on 443 with your cert/key; port 80 redirects 301 to HTTPS) or `mode = "load_balancer"` (nginx listens on `127.0.0.1:<local_port>`).
@@ -26,26 +26,30 @@ Start from `deploy/receipts-kit/customer.toml.example` and configure:
 - `[postgresql]`: `local` Unix socket or `tcp` (enforces `sslmode=verify-full`).
 - `[backup]`: required explicit choice — OpenSSL 3 CMS AES-256-GCM encrypted `.tar.cms` backups (automatically including `blobs/` when present) + optional off-site S3 Object Lock upload.
 - `[monitor]`: enabled by default (14 local health checks writing private `0640` `status.json`, plus optional dead-man's-switch ping URLs in `monitor-ping.env`).
-- `[model_proof]`: built-in Model Proof toggle (`enabled = false`, `engine = "sglang"` | `"vllm"`, optional `weights_dir`) included across all 4 tiers — no separate plugin download required (for **Unsloth**, **llama.cpp**, or **Ollama** on Linux VMs, install the bundled hook wheel and launch via `unsloth_plugin.register()`, `ample-llama-server`, or `ample-ollama`; see [Inference servers &amp; selection guide](/deployment/inference-servers)).
+- `[model_proof]`: built-in Model Proof toggle (`enabled = false`, `engine = "sglang"` | `"vllm"` | `"unsloth"` | `"llama.cpp"` | `"ollama"`, optional `weights_dir`) included across all 4 tiers — no separate plugin download required (`sudo receipts-kit model-proof-env` prints the install command for both `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl`; see [Inference servers &amp; selection guide](/deployment/inference-servers)).
 - `[history]`: permanent searchable history & hybrid blob store (`store_payloads = true` in `customer.toml.example` for fresh installs, `blob_backend = "local_fs"` | `"s3"`, `blob_dir`). **Safe upgrade default:** pre-existing `customer.toml` files that omit `[history]` remain strictly commitments-only (`store_payloads = false`) until you opt in.
 - `[console]`: isolated self-hosted **Ample Console** systemd unit (`ample-console@<tenant>.service`) and nginx `/console/` + SSE `/console/api/stream` routes (`enabled = true`, `listen_port = 8081`, `auth_mode = "local"` | `"proxy_header"`, `background_integrity_check = false` strictly OFF by default). See [Self-hosted Console & Searchable History](/deployment/console-and-history).
 
 ## 02 Provisioning and daily operations
 
 ```bash
-# 1. Validate customer.toml and install binaries, Postgres roles, systemd units, and nginx
-sudo receipts-kit check-config
-sudo receipts-kit install
-sudo receipts-kit tsa-pin
-sudo receipts-kit provision
+# 1. From inside the extracted bundle directory: validate customer.toml and install
+#    (install links /usr/local/sbin/receipts-kit for all subsequent commands)
+cp ./receipts-kit/customer.toml.example ./customer.toml  # edit CHANGE values (incl. [backup])
+./receipts-kit/receipts-kit check-config ./customer.toml
+sudo ./receipts-kit/receipts-kit install ./customer.toml ./ample_receipts_service-*.whl ./requirements-service.txt
 
-# 2. Verify host health, trigger first anchor checkpoint, and issue a client API key
+# 2. Pin the TSA signing certificate, provision PostgreSQL + ledger + first API key
+sudo receipts-kit tsa-pin /etc/ample-receipts/tsa/tsa-signing.pem
+sudo receipts-kit provision prod-api /root/prod-api.token
+
+# 3. Verify host health, trigger an anchor checkpoint, or issue an additional client API key
 sudo receipts-kit status
 sudo receipts-kit health
 sudo receipts-kit anchor-once
-sudo receipts-kit api-key --name prod-app
+sudo receipts-kit api-key prod-app /root/prod-app.token
 
-# 3. Export a verifiable bundle for offline audit
+# 4. Export a verifiable bundle for offline audit
 sudo receipts-kit export /root/export-bundle
 ```
 

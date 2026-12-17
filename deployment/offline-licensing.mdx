@@ -73,10 +73,12 @@ license:
   secretKey: ample-license.json
 ```
 
-## 04 Offline license CLI (`ops.license.license_cli`)
+## 04 Offline license CLI (source-checkout / ISRM Labs operator utility)
+
+*(Not shipped in customer service wheels — customers download signed `ample-license.json` files from [`portal.isrm.ai`](https://portal.isrm.ai) and `ample-receipts-service` validates them offline automatically. ISRM Labs operators and source-checkout environments can use `ops.license.license_cli` for keypair generation, minting, and standalone verification.)*
 
 ```bash
-# Generate dedicated license signing keypair (separate from release & ledger keys; 0600 private key)
+# Source-checkout / operator utility: generate dedicated license signing keypair (0600 private key)
 python -m ops.license.license_cli keygen \
   --private-out ./license-signing.key \
   --public-out ./license-public-keys.json
