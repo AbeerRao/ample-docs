@@ -68,13 +68,13 @@ Ample avoids parser-differential bugs by fixing two deterministic encodings:
 
 ## Self-hosted model-proof extension
 
-Call receipts alone (`C1`–`C4`) intentionally make **no weights claim** (`proves.md` §13 item 5). For self-hosted open-weight inference (**vLLM**, **SGLang**, **Unsloth**, and **llama.cpp (`llama-server`)**), Ample adds a detached `C5` model-proof layer supporting both `.safetensors` and `.gguf` weight formats:
+Call receipts alone (`C1`–`C4`) intentionally make **no weights claim** (`proves.md` §13 item 5). For self-hosted open-weight inference (**vLLM**, **SGLang**, **Unsloth**, **Apple Silicon MLX (`mlx-lm`)**, **llama.cpp (`llama-server`)**, **Ollama** [`C5-Lite`], and **Splash** [`C5-Lite` + target-verified TOPLOC]), Ample adds a detached `C5` model-proof layer supporting `.safetensors`, `.gguf`, OCI/Ollama blobs, and Splash weight directories:
 
 ```mermaid
 flowchart LR
-  Engine["vLLM / SGLang / Unsloth / llama.cpp + Ample hook"] -->|"Startup opened weights (.safetensors or .gguf)"| LoadRec["SignedLoadRecord (host key)"]
-  Weights["Model weights dir"] -->|"Offline hash"| Manifest["ample-weights-fingerprint-v1"]
-  Proxy["receipts-proxy (--model-proof) / Engine capture"] -->|"Micro-nat logprobs & optional TOPLOC"| LP["logprobs_call / toploc_call"]
+  Engine["vLLM / SGLang / Unsloth / MLX / llama.cpp / Ollama / Splash"] -->|"Startup opened/verified weights"| LoadRec["SignedLoadRecord (host key)"]
+  Weights["Model weights dir / OCI blobs"] -->|"Offline hash"| Manifest["Weights manifest"]
+  Proxy["receipts-proxy (--model-proof) / Engine capture"] -->|"Micro-nat logprobs, canaries & TOPLOC"| LP["logprobs_call / toploc_call"]
   Proxy -->|"Statement + labels"| Stmt["Signed call receipt (client key)"]
   Stmt --> Join["call_join (ample-call-join-v1)"]
   LoadRec --> Join

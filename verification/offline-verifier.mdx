@@ -76,15 +76,15 @@ See [Agent run verification](/verification/agent-runs) for full flags, `manifest
 
 ```bash
 # Write ample-weights-fingerprint-v1 manifest (O_EXCL, never overwrites)
-python -I -B -m ample_replay.verify fingerprint /path/to/model-weights --out ./manifest.json
+python -I -B -m ample_replay.verify fingerprint /abs/path/to/model-weights --out /var/lib/ample/manifests/manifest.json
 
 # Verify a weights receipt against a directory or manifest (and optional host statement / call record)
 python -I -B -m ample_replay.verify weights \
-  --receipt ./weights-receipt.txt \
-  --manifest ./manifest.json \
-  [--dir /path/to/model-weights] \
-  [--host-keys ./host-keys.json --statement ./weights-statement.json] \
-  [--proof-inputs ./proof-inputs.json [--call-record ./call-record.json [--model-config ./config.json]]]
+  --receipt /var/lib/ample/receipts/weights-receipt.txt \
+  --manifest /var/lib/ample/manifests/manifest.json \
+  [--dir /abs/path/to/model-weights] \
+  [--host-keys /etc/ample/keys/host-keys.json --statement /var/lib/ample/statements/weights-statement.json] \
+  [--proof-inputs /var/lib/ample/proofs/proof-inputs.json [--call-record /var/lib/ample/call-records/call-record.json [--model-config /abs/path/to/model-weights/config.json]]]
 ```
 
 ### `export` — Read-only PostgreSQL bundle export (`[export]` extra)

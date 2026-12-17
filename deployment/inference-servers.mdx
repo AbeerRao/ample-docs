@@ -1,6 +1,6 @@
 ---
 title: "Inference servers & selection guide"
-description: "Compare vLLM, SGLang, Unsloth, llama.cpp (llama-server), Ollama, PyTorch/Transformers, and Hosted APIs across C1-C4 receipts, C5 signed weight-load records, TOPLOC proofs, canaries, and hardware."
+description: "Compare vLLM, SGLang, Unsloth, Apple Silicon MLX (mlx-lm), llama.cpp (llama-server), Ollama, Splash (Inco AI), PyTorch/MPS, and Hosted APIs across C1-C4 receipts, C5 signed weight-load records, TOPLOC proofs, canaries, and hardware."
 ---
 
 <div className="ample-hero">
@@ -9,7 +9,7 @@ description: "Compare vLLM, SGLang, Unsloth, llama.cpp (llama-server), Ollama, P
     <div className="ample-hero-label">05 &nbsp; Inference runtimes &amp; Model Proof parity</div>
     <div className="ample-hero-title">Choosing your inference server</div>
     <p className="ample-hero-lead">
-      Ample captures C1-C4 cryptographic call receipts for any OpenAI-compatible or Python-wrapped model. For self-hosted open-weight inference, Ample adds C5 Model Proof across vLLM, SGLang, Unsloth, and llama.cpp (llama-server).
+      Ample captures C1-C4 cryptographic call receipts for any OpenAI-compatible or Python-wrapped model. For self-hosted open-weight inference, Ample provides C5 Model Proof across vLLM, SGLang, Unsloth, Apple Silicon MLX (mlx-lm), and llama.cpp (llama-server), plus C5-Lite Model Proof for Ollama and Splash (with target-verified TOPLOC ingestion).
     </p>
   </div>
 </div>
@@ -21,13 +21,15 @@ description: "Compare vLLM, SGLang, Unsloth, llama.cpp (llama-server), Ollama, P
 | **vLLM** | Proxy + Python SDK | Native (`.safetensors`, `vllm.general_plugins`) | Native (`AMPLE_TOPLOC_CAPTURE=on`, requires `enforce_eager`) | Proxy top-k logprobs + `OpenAICompatibleEngine` canary | NVIDIA CUDA, ROCm (Linux) | High-throughput production GPU clusters |
 | **SGLang** | Proxy + Python SDK | Native (`.safetensors`, `sglang.srt.plugins`, 10+ runtime swap refusals) | Native (`AMPLE_TOPLOC_CAPTURE=on`, optional allowlisted speculation) | Proxy top-k logprobs + `OpenAICompatibleEngine` canary | NVIDIA CUDA, ROCm (Linux) | Production GPU serving with strict runtime mutation locks and RadixAttention |
 | **Unsloth** | Python SDK (+ OpenAI wrapper / Proxy) | Native (`.safetensors` base + LoRA `adapter_model.safetensors`, `unsloth_plugin.register()`) | Native (`AMPLE_TOPLOC_CAPTURE=on` on final norm; 4-bit &amp; LoRA supported) | Native pre-sampling `lm_head` logprobs + `UnslothCanaryEngine` (`TorchEngine`-compatible) | NVIDIA CUDA (Linux), PyTorch CPU tests | Fine-tuned LoRA / QLoRA and 4-bit single-node GPU workflows |
-| **llama.cpp (`llama-server`)** | Proxy + Python SDK | Native (`.gguf` single/multi-shard, pinned `--lora` &amp; `--mmproj` via `ample-llama-server launch`) | Optional C++ patch (`deploy/llama-cpp/patches/ample-toploc-hook.patch` + `ingest-toploc`, `--parallel 1`) | Native `LlamaCppEngine` (`/tokenize`, `/completion`, `/props`) + `llama_completion` logprobs | Apple Silicon Metal (macOS), NVIDIA CUDA, Vulkan, ROCm, SYCL, CPU | Air-gapped hosts, edge deployments, quantized GGUF, Apple Silicon Macs, CPU-only nodes |
-| **Ollama** | Proxy (`--upstream http://127.0.0.1:11434`) + Python SDK | Not supported (dynamic runner/manifest layer) | Not supported | Proxy logprobs (when exposed by upstream) | macOS, Linux, Windows | Local developer prototyping (`C1`–`C4` call receipts only) |
-| **PyTorch / Transformers** | Python SDK (`ample-receipts-client`) | Via `unsloth_plugin` (or custom `OpenRecorder`) | Via `unsloth_call_capture` / `toploc_call` | Native `TorchEngine` canary + reference rescoring | CUDA, ROCm, CPU, MPS | Custom research pipelines and offline reference verification nodes |
+| **Apple Silicon MLX (`mlx-lm`)** | Proxy (`mlx_lm.server`) + Python SDK | Native (`.safetensors` + LoRA `--adapter-path`, `ample-mlx-server` / `mlx_plugin.register()`, `mode: "mlx"`, `HF_HUB_OFFLINE=1`) | Native (`MlxCallCapture`, `AMPLE_TOPLOC_CAPTURE=on`, zero C++ fork; fp16/bf16/4-bit/8-bit, dense &amp; MoE) | Optional pre-sampling `AMPLE_LOGPROBS_CAPTURE=on` + Proxy flat `token_logprobs` normalization + `MlxEngine` / `ample-mlx-server canary` | Apple Silicon Metal (macOS `arm64`) | Native Apple Silicon production &amp; workstation serving requiring full `C5` TOPLOC without a C++ fork |
+| **llama.cpp (`llama-server`)** | Proxy + Python SDK | Native (`.gguf` single/multi-shard, pinned `--lora` &amp; `--mmproj` via `ample-llama-server launch`) | Optional C++ patch (`deploy/llama-cpp/patches/ample-toploc-hook.patch` + `ingest-toploc`, `--parallel 1`) | Native `LlamaCppEngine` (`/tokenize`, `/completion`, `/props`) + `llama_completion` logprobs | Apple Silicon Metal (macOS), NVIDIA CUDA, Vulkan, ROCm, SYCL, CPU | Air-gapped hosts, edge deployments, quantized GGUF, cross-platform Metal/CUDA/Vulkan/CPU |
+| **Ollama** | Proxy (`--upstream http://127.0.0.1:11434`) + Python SDK | **`C5-Lite`** (`ample-ollama launch`, `mode: "ollama"`, `proof_tier: "c5-lite"`; streaming SHA-256 of OCI manifest blobs + GGUF header check + `/api/ps` digest check) | Not exposed by Ollama (use `vLLM`, `SGLang`, `Unsloth`, `mlx-lm`, or patched `llama-server` for TOPLOC) | Deterministic `seed` + `temperature=0` `ample-ollama canary` (`/api/generate` or `/v1/chat/completions`) + Proxy logprobs when returned | Linux CUDA / CPU, macOS Metal | Teams already running Ollama who want signed blob attestation, `/api/ps` checks, and deterministic canaries |
+| **Splash (Inco AI)** | Proxy (`/v1/chat/completions`) + Python SDK (`wire_kind="OPAQUE"` for Anthropic `/v1/messages`) | **`C5-Lite`** (`ample-splash launch`, `mode: "splash"`; recursive weight hashing + fail-closed DFlash 2 draft-model attestation) | Target-verified ingestion (`ample-splash ingest-toploc`, strictly requires `activation_source == "target_verified"`, refuses draft-only activations) | Deterministic `temperature=0` `ample-splash canary` over OpenAI `/v1/chat/completions` or Anthropic `/v1/messages` | Apple Silicon fused Metal kernels (macOS `arm64`) | High-speed Apple Silicon serving with fused Metal kernels, DFlash 2 speculative decoding, and dual OpenAI/Anthropic endpoints |
+| **PyTorch / Transformers (incl. MPS)** | Python SDK (`ample-receipts-client`) | Via `unsloth_plugin` (or custom `OpenRecorder`) | Via `unsloth_call_capture` / `toploc_call` | Native `TorchEngine` canary + reference rescoring (CUDA, ROCm, CPU, Apple MPS) | CUDA, ROCm, CPU, Apple MPS | Custom research pipelines, Apple MPS parity checks (`ops/macos_kernel_smoke.py`), and offline reference verification nodes |
 | **Hosted APIs (OpenAI, Anthropic)** | Python SDK (`[httpx2]`) + Proxy | Not possible (closed weights) | Not possible (closed weights) | Absent or unverifiable without reference weights | Managed cloud | SaaS workloads requiring `C1`–`C4` call receipts, `v2` tool chains, and `P2` agent runs |
 
 <Note>
-  **Exact claim boundary:** `C1`–`C4` call receipts intentionally make no claim about which weights ran (`proves.md` §13 item 5). Only self-hosted engines with a signed `LoadRecord`, weight manifest (`ample-weights-fingerprint-v1`), and per-call TOPLOC or calibrated logprobs/canary verification establish `C5` model-identity evidence.
+  **Exact claim boundary:** `C1`–`C4` call receipts intentionally make no claim about which weights ran (`proves.md` §13 item 5). Only self-hosted engines with a signed `LoadRecord`, weight manifest, and per-call TOPLOC or calibrated logprobs/canary verification establish `C5` model-identity evidence. `C5-Lite` engines (**Ollama** and stock **Splash**) cryptographically attest on-disk weight blobs/manifests, live loaded digests, and deterministic canaries, while honestly declaring that per-call pre-`lm_head` TOPLOC activation proofs require `vLLM`, `SGLang`, `Unsloth`, `mlx-lm`, patched `llama-server`, or a Splash build emitting `target_verified` activations.
 </Note>
 
 ## 02 How to select your server
@@ -36,11 +38,95 @@ Use the workload constraints below to pick the right runtime:
 
 - **Production multi-tenant GPU cluster (Linux + NVIDIA/ROCm):** Choose **SGLang** or **vLLM**. Both integrate as native engine plugins (`sglang.srt.plugins` / `vllm.general_plugins`), seal `.safetensors` load records at startup before serving traffic, and pair directly with `receipts-proxy --model-proof`. Choose **SGLang** if you want the widest set of blocked runtime weight-update endpoints and RadixAttention prefix reuse; choose **vLLM** if your fleet already standardizes on vLLM V1 workers.
 - **Fine-tuned LoRA / QLoRA or 4-bit single-node GPU workflows:** Choose **Unsloth**. `unsloth_plugin` hooks `FastLanguageModel.from_pretrained` (and `FastVisionModel.from_pretrained`), seals both base weights and LoRA adapters (`adapter_model.safetensors`, `adapter_config.json`) in one `LoadRecord`, blocks post-seal adapter swaps (`load_adapter`, `merge_and_unload`, etc.), and captures per-call TOPLOC activation proofs and optional pre-sampling logprobs directly in Python.
-- **Air-gapped, edge, quantized GGUF, Apple Silicon Metal, or CPU hosts:** Choose **llama.cpp (`llama-server`)**. `ample-llama-server launch` hashes and seals single- or multi-shard `.gguf` weights (plus pinned `--lora` and `--mmproj`), runs natively on Apple Silicon Metal, CUDA, Vulkan, ROCm, SYCL, or CPU with zero third-party Python dependencies, supports live `LlamaCppEngine` canaries, and offers an optional C++ `ggml_eval_callback` TOPLOC patch.
-- **Local developer machines using Ollama:** Point `receipts-proxy --upstream http://127.0.0.1:11434` (or `ample-receipts-client`) at Ollama for `C1`–`C4` receipts and agent-run audits. When you need `C5` signed weight-load records or canaries on the same `.gguf` weights, switch to `llama-server` launched via `ample-llama-server`.
+- **Apple Silicon Macs needing full `C5` Model Proof with zero C++ fork:** Choose **Apple Silicon MLX (`mlx-lm`)**. `ample-mlx-server` (and in-process `mlx_plugin.register()`) runs natively on Apple Silicon Metal kernels across `fp16`, `bf16`, `4-bit`, and `8-bit` dense and MoE models, hashes base `.safetensors` and `--adapter-path` LoRA weights under `HF_HUB_OFFLINE=1`, and emits full per-call TOPLOC activation proofs (`MlxCallCapture`) plus optional pre-sampling logprobs with no custom C++ fork.
+- **Apple Silicon Macs using fused Metal kernels, DFlash 2 speculation, or Anthropic `/v1/messages`:** Choose **Splash (Inco AI)**. `ample-splash` recursively hashes target weights and fail-closed attests DFlash 2 draft models into a signed `LoadRecord`, runs deterministic canaries over OpenAI `/v1/chat/completions` or Anthropic `/v1/messages`, and upgrades to target-verified TOPLOC proofs via `ample-splash ingest-toploc` whenever Splash emits `activation_source == "target_verified"` dumps.
+- **Air-gapped, edge, quantized GGUF, cross-platform Metal/CUDA/Vulkan/CPU hosts:** Choose **llama.cpp (`llama-server`)**. `ample-llama-server launch` hashes and seals single- or multi-shard `.gguf` weights (plus pinned `--lora` and `--mmproj`) with zero third-party Python dependencies, supports native `LlamaCppEngine` canaries, and offers an optional C++ `ggml_eval_callback` TOPLOC patch.
+- **Existing Ollama fleets (Linux CUDA/CPU or macOS Metal):** Use **Ollama** with `ample-ollama` for **`C5-Lite`** Model Proof (streaming SHA-256 verification of every OCI manifest blob on disk, GGUF header check, `/api/ps` digest check, signed `LoadRecord`, and deterministic `seed`/`temperature=0` canaries) alongside `receipts-proxy` for `C1`–`C4` call receipts. Because Ollama does not expose pre-`lm_head` activations or raw token-ID teacher-forced scoring, switch to `vLLM`, `SGLang`, `Unsloth`, `mlx-lm`, or patched `llama-server` when per-call TOPLOC activation proofs are required.
 - **Closed-weight cloud APIs (OpenAI, Anthropic):** Use `ample-receipts-client[httpx2]` (in-process) or `receipts-proxy` for full `C1`–`C4` receipts, selective reveals, and `P2` agent-run tool verification. Closed APIs cannot produce `C5` weight proofs because weights and activations are unavailable to the caller or auditor.
 
-## 03 Setup walkthrough: Unsloth
+## 03 Setup walkthrough: Apple Silicon MLX (`mlx-lm`)
+
+`ample.evidence.model_proof.mlx_plugin`, `mlx_call_capture`, and `mlx_engine` lazily import `mlx` and `mlx_lm` inside functions only (zero heavy import-time dependencies). They deliver **full `C5` Model Proof** on native Apple Silicon Metal kernels (`fp16`, `bf16`, `4-bit`/`8-bit`, dense and MoE) with zero C++ fork required.
+
+### 1. Compute the offline safetensors manifest and optional LoRA adapter hash
+
+```bash
+ample-mlx-server fingerprint \
+  --model /abs/path/to/mlx-model \
+  [--adapter-path /abs/path/to/lora-adapter] \
+  --out /var/lib/ample/manifests/mlx-manifest.json
+```
+
+*(You can also invoke `python -m ample.evidence.model_proof.mlx_plugin` anywhere `ample-mlx-server` is shown.)*
+
+### 2. Launch `mlx_lm.server` fail-closed and seal `LoadRecord`
+
+`ample-mlx-server launch` validates all `mlx_lm.server` arguments fail-closed, verifies local `.safetensors` shards (and optional `--adapter-path` LoRA files) with symlink-escape and TOCTOU checks, enforces `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`, launches `mlx_lm.server`, seals and signs `LoadRecord` (`engine.name == "mlx"`, `engine.mode["mode"] == "mlx"`, `weights_opened >= 1`), and writes `--ready-file` only after signing succeeds:
+
+```bash
+export AMPLE_LOAD_RECORD_DIR="/var/lib/ample/load-records"
+export AMPLE_LOAD_RECORD_KEY_FILE="/etc/ample/keys/host-weights.key"
+export AMPLE_LOAD_RECORD_HOST="$(hostname)"
+export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5-7b-mlx-4bit"
+
+# Optional: enable per-call TOPLOC activation proofs (MlxCallCapture)
+# Requires 64-hex AMPLE_CALL_RECORD_FINGERPRINT matching the manifest root (fail-closed)
+export AMPLE_TOPLOC_CAPTURE="on"
+export AMPLE_CALL_RECORD_FINGERPRINT="<64-hex-root-from-mlx-manifest>"
+export AMPLE_CALL_RECORD_DIR="/var/lib/ample/call-records"
+
+# Optional: enable pre-sampling logprobs capture (requires AMPLE_TOPLOC_CAPTURE=on)
+export AMPLE_LOGPROBS_CAPTURE="on"
+export AMPLE_LOGPROBS_TOP_K="5"
+
+# Omit --write-manifest if Step 1 already wrote mlx-manifest.json (--write-manifest uses O_EXCL and refuses overwrite)
+ample-mlx-server launch \
+  --write-manifest /var/lib/ample/manifests/mlx-launch-manifest.json \
+  --ready-file /var/lib/ample/run/mlx-ready.json \
+  --startup-timeout 120 \
+  -- \
+  --model /abs/path/to/mlx-model \
+  --host 127.0.0.1 \
+  --port 8082
+```
+
+### 3. In-process Python `mlx_lm.load` + `MlxCallCapture` and canary checks
+
+For in-process Python workflows on Apple Silicon, register the plugin before calling `mlx_lm.load`:
+
+```python
+from ample.evidence.model_proof import mlx_plugin
+
+# Validates AMPLE_LOAD_RECORD_* and AMPLE_TOPLOC_CAPTURE_* fail-closed
+mlx_plugin.register()
+
+import mlx_lm
+
+# Both keyword and positional adapter_path arguments are validated and hashed
+model, tokenizer = mlx_lm.load(
+    "/abs/path/to/mlx-model",
+    adapter_path="/abs/path/to/lora-adapter",
+)
+```
+
+`MlxCallCapture` handles standard `lm_head`, tied embeddings (`embed_tokens.as_linear`), quantized `QuantizedLinear` heads (`4-bit`/`8-bit`/`fp16`/`bf16`, dense and MoE), fused residual-add norm tuples, and prefix-cached calls, writing atomic `0600` records to `<call_records_dir>/ready/toploc-call-<uuid>.json` compatible with `toploc 0.1.6` verification.
+
+Run canary verification against a live `mlx_lm.server` or local MLX model directory:
+
+```bash
+ample-mlx-server canary \
+  --set /var/lib/ample/canaries/canary-set.json \
+  --reference /var/lib/ample/canaries/canary-reference.json \
+  --base-url http://127.0.0.1:8082 \
+  --model qwen2.5-7b-mlx-4bit \
+  --model-dir /abs/path/to/mlx-model \
+  --sign-key-file /etc/ample/keys/host-weights.key \
+  --out /var/lib/ample/canaries/mlx-canary-result.json
+```
+
+For Mac kernel and PyTorch MPS (`TorchEngine`) preflight verification across `mlx-lm`, `pytorch-mps`, `llama.cpp`, `splash`, and `ollama`, Ample ships `ops/macos_kernel_smoke.py` (`python -m ops.macos_kernel_smoke --dry-run` for safe CPU-only static + TOPLOC self-test checks, or `--live` when authorized on Apple Silicon hardware).
+
+## 04 Setup walkthrough: Unsloth
 
 `ample.evidence.model_proof.unsloth_plugin` and `ample.evidence.model_proof.unsloth_call_capture` import `unsloth`, `torch`, `transformers`, `safetensors`, and `peft` lazily, so they carry zero heavy import-time dependencies.
 
@@ -48,18 +134,18 @@ Use the workload constraints below to pick the right runtime:
 
 ```bash
 # Compute the offline safetensors fingerprint (record the 64-hex root digest)
-ample verify fingerprint /abs/path/to/model --out ./weights-manifest.json
+ample verify fingerprint /abs/path/to/model --out /var/lib/ample/manifests/weights-manifest.json
 
 # Generate a host Ed25519 signing key + pinned public host-keys file
 python -m ops.weights_statement keygen \
-  --out ./host-weights.key \
-  --public-out ./host-keys.json
+  --out /etc/ample/keys/host-weights.key \
+  --public-out /etc/ample/keys/host-keys.json
 ```
 
 ### 2. Configure required and optional environment variables
 
 ```bash
-# Required for fail-closed LoadRecord sealing (parity with vLLM and SGLang)
+# Required for fail-closed LoadRecord sealing (parity with vLLM, SGLang, and MLX)
 export AMPLE_LOAD_RECORD_DIR="/var/lib/ample/load-records"
 export AMPLE_LOAD_RECORD_KEY_FILE="/etc/ample/keys/host-weights.key"
 export AMPLE_LOAD_RECORD_HOST="$(hostname)"
@@ -129,18 +215,18 @@ The plugin refuses startup or raises `PluginRefused` on any condition that would
 ```bash
 python -m ops.model_load_record check \
   --record /var/lib/ample/load-records/load-record-*.json \
-  --manifest ./weights-manifest.json \
-  --host-keys ./host-keys.json
+  --manifest /var/lib/ample/manifests/weights-manifest.json \
+  --host-keys /etc/ample/keys/host-keys.json
 
 python -m ops.model_toploc check \
   --record /var/lib/ample/call-records/ready/toploc-call-<uuid4>.json \
-  --host-keys ./host-keys.json \
+  --host-keys /etc/ample/keys/host-keys.json \
   --model-dir /abs/path/to/model
 ```
 
 Then bind the call statement, load record, manifest, and call proofs with `ample model-proof join build` / `verify` (see [Self-hosted model proof](/verification/model-proof)).
 
-## 04 Setup walkthrough: llama.cpp (`llama-server`)
+## 05 Setup walkthrough: llama.cpp (`llama-server`)
 
 `ample.evidence.model_proof.llama_cpp_plugin` and `LlamaCppEngine` use only the Python standard library plus first-party Ample modules — zero PyTorch, CUDA, or third-party runtime dependencies are required on the serving host.
 
@@ -169,8 +255,9 @@ export AMPLE_LOAD_RECORD_HOST="$(hostname)"
 export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5-7b-q4km"
 export AMPLE_LLAMA_BACKEND="metal"   # cuda | metal | vulkan | rocm | sycl | cpu | unknown
 
+# Omit --write-manifest if Step 1 already wrote gguf-manifest.json (--write-manifest uses O_EXCL and refuses overwrite)
 ample-llama-server launch \
-  --write-manifest /var/lib/ample/manifests/gguf-manifest.json \
+  --write-manifest /var/lib/ample/manifests/gguf-launch-manifest.json \
   --ready-file /run/ample/llama-ready.json \
   --startup-timeout 120 \
   -- \
@@ -214,15 +301,149 @@ Stock `llama-server` does not export pre-`lm_head` final-norm activations. To en
      --model-fingerprint "<64-hex-gguf-manifest-root>"
    ```
 
-## 05 Notes for vLLM, SGLang, Ollama, PyTorch, and Hosted APIs
+## 06 Setup walkthrough: Ollama (`C5-Lite`)
 
-- **vLLM & SGLang:** See [Self-hosted model proof](/verification/model-proof) for the bundled `model-proof/ample_model_proof_hook-*.whl` (exposing `sglang.srt.plugins`, `vllm.general_plugins`, `ample.model_proof.plugins`, and `ample-llama-server`), SGLang AST pre-flight check, `weights_tamper_drill.py`, Helm `modelProof.engine` (`"sglang"`, `"vllm"`, `"unsloth"`, or `"llama.cpp"`), and calibrated logprobs rescoring.
-- **Ollama:** Run `receipts-proxy --upstream http://127.0.0.1:11434` and point your client at `http://127.0.0.1:8080/v1` for full `C1`–`C4` receipts and `P2` agent runs. For `C5` weight attestation on GGUF models, serve the underlying `.gguf` files through `ample-llama-server launch` instead.
-- **PyTorch / Transformers:** Wrap outbound calls with [Python client SDK](/sdk/python-client) for `C1`–`C4` receipts; use `TorchEngine` (`ample.evidence.model_proof.engines`) for offline reference rescoring and canary verification.
+`ample.evidence.model_proof.ollama_plugin` (`ample-ollama`) and `OllamaEngine` provide stdlib-only **`C5-Lite` Model Proof** for Ollama on Linux CUDA/CPU and macOS Metal. Every referenced blob in `$OLLAMA_MODELS` is stream-hashed on disk via `O_NOFOLLOW` descriptors (never trusting manifest digest strings or filenames), verified for the `b"GGUF"` format header on model/projector layers, cross-checked against live `/api/ps` and `/api/show`, and sealed into a signed `LoadRecord` (`engine.name == "ollama"`, `engine.mode["mode"] == "ollama"`, `engine.mode["proof_tier"] == "c5-lite"`, `toploc_enabled == "false"`).
+
+<Note>
+  **Honest `C5-Lite` scope for Ollama:** Ollama does not expose pre-`lm_head` hidden-state activations or raw token-ID teacher-forced scoring. `ample-ollama` proves on-disk OCI/GGUF blob integrity, live `/api/ps` loaded model identity, and deterministic `seed`/`temperature=0` canary digests, while `receipts-proxy` captures `C1`–`C4` receipts. When per-call TOPLOC activation proofs are required, run `vLLM`, `SGLang`, `Unsloth`, `mlx-lm`, or patched `llama-server`.
+</Note>
+
+### 1. Fingerprint and optionally sign an Ollama model manifest
+
+```bash
+ample-ollama fingerprint \
+  --model qwen2.5:0.5b \
+  --models-dir /var/lib/ollama/models \
+  --sign \
+  --key-file /etc/ample/keys/host-weights.key \
+  --out /var/lib/ample/manifests/ollama-manifest.json
+```
+
+*(You can also invoke `python -m ample.evidence.model_proof.ollama_plugin` anywhere `ample-ollama` is shown.)*
+
+### 2. Launch managed `ollama serve` or `--attach` to a running daemon
+
+```bash
+export AMPLE_LOAD_RECORD_DIR="/var/lib/ample/load-records"
+export AMPLE_LOAD_RECORD_KEY_FILE="/etc/ample/keys/host-weights.key"
+export AMPLE_LOAD_RECORD_HOST="$(hostname)"
+export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5:0.5b"
+
+# Option A: launch a managed ollama serve process and seal LoadRecord before signaling readiness
+# (omit --write-manifest if Step 1 already wrote ollama-manifest.json; --write-manifest uses O_EXCL and refuses overwrite)
+ample-ollama launch \
+  --model qwen2.5:0.5b \
+  --models-dir /var/lib/ollama/models \
+  --host 127.0.0.1:11434 \
+  --write-manifest /var/lib/ample/manifests/ollama-launch-manifest.json \
+  --ready-file /var/lib/ample/run/ollama-ready.json
+
+# Option B: attach to an already-running Ollama daemon (seals LoadRecord, writes --ready-file, prints JSON summary, exits 0)
+ample-ollama launch \
+  --model qwen2.5:0.5b \
+  --models-dir /var/lib/ollama/models \
+  --attach http://127.0.0.1:11434 \
+  --ready-file /var/lib/ample/run/ollama-attach-ready.json
+```
+
+### 3. Verify live `/api/ps` and run deterministic canaries
+
+```bash
+# Re-verify that the live Ollama server still has the attested digest loaded
+ample-ollama verify-running \
+  --base-url http://127.0.0.1:11434 \
+  --load-record /var/lib/ample/load-records/load-record-*.json \
+  --host-keys /etc/ample/keys/host-keys.json
+
+# Run deterministic temperature=0 + seed canary over /api/generate (or --endpoint chat for /v1/chat/completions)
+ample-ollama canary \
+  --base-url http://127.0.0.1:11434 \
+  --model qwen2.5:0.5b \
+  --endpoint chat \
+  --seed 0 \
+  --max-tokens 32 \
+  --load-record /var/lib/ample/load-records/load-record-*.json \
+  --host-keys /etc/ample/keys/host-keys.json \
+  --sign \
+  --key-file /etc/ample/keys/host-weights.key \
+  --out /var/lib/ample/canaries/ollama-canary.json
+```
+
+Point `receipts-proxy --upstream http://127.0.0.1:11434 --model-proof` at Ollama to capture `C1`–`C4` receipts, `<think>` / `reasoning` commitments, and `logprobs` when returned.
+
+## 07 Setup walkthrough: Splash (Inco AI)
+
+`ample.evidence.model_proof.splash_plugin` (`ample-splash`) and `SplashEngine` provide fail-closed **`C5-Lite` Model Proof** plus **target-verified TOPLOC ingestion** for Inco AI's Apple Silicon **Splash** engine (fused Metal kernels, optional DFlash 2 speculative decoding, and dual OpenAI `/v1/chat/completions` + Anthropic `/v1/messages` APIs).
+
+### 1. Fingerprint primary target weights (and optional DFlash 2 draft model)
+
+If speculative decoding (`dflash2` or `draft`) is enabled, the draft model directory **must** be local, pinned, and hashed alongside the target model — unattested or remote draft models are refused fail-closed:
+
+```bash
+ample-splash fingerprint \
+  --model-dir /abs/path/to/splash-model \
+  [--draft-model-dir /abs/path/to/dflash2-draft] \
+  --sign \
+  --key-file /etc/ample/keys/host-weights.key \
+  --out /var/lib/ample/manifests/splash-manifest.json
+```
+
+### 2. Launch Splash fail-closed and seal `LoadRecord`
+
+```bash
+export AMPLE_LOAD_RECORD_DIR="/var/lib/ample/load-records"
+export AMPLE_LOAD_RECORD_KEY_FILE="/etc/ample/keys/host-weights.key"
+export AMPLE_LOAD_RECORD_HOST="$(hostname)"
+export AMPLE_LOAD_RECORD_SERVED_NAME="splash-prod-metal"
+
+ample-splash launch \
+  --model-dir /abs/path/to/splash-model \
+  --draft-model-dir /abs/path/to/dflash2-draft \
+  --manifest /var/lib/ample/manifests/splash-manifest.json \
+  --host-keys /etc/ample/keys/host-keys.json \
+  --api-format dual \
+  --speculative-decoding dflash2 \
+  --ready-file /var/lib/ample/run/splash-ready.json \
+  -- \
+  serve --host 127.0.0.1 --port 8082
+```
+
+`LoadRecord` records `engine.name == "splash"`, `engine.mode["mode"] == "splash"`, `splash_version`, `api_format` (`openai` | `anthropic` | `dual`), `fused_metal_kernels`, `speculative_decoding`, `draft_model_fingerprint`, `capability_tier`, and `toploc_enabled` without ever leaking API keys or bearer tokens.
+
+### 3. Run OpenAI or Anthropic canaries and ingest target-verified TOPLOC dumps
+
+```bash
+# Deterministic temperature=0 canary over OpenAI (/v1/chat/completions) or Anthropic (/v1/messages)
+ample-splash canary \
+  --base-url http://127.0.0.1:8082 \
+  --model splash-prod-metal \
+  --api-format anthropic \
+  --sign \
+  --key-file /etc/ample/keys/host-weights.key \
+  --out /var/lib/ample/canaries/splash-canary.json
+
+# Ingest target-verified pre-lm_head activation dumps (Speculative-Decoding Honesty Guard)
+ample-splash ingest-toploc \
+  --input-dir /var/lib/ample/splash-toploc-dumps \
+  --call-records-dir /var/lib/ample/call-records \
+  --model-fingerprint "<64-hex-root-from-splash-manifest>"
+```
+
+<Warning>
+  **Speculative-Decoding Honesty Guard:** `ample-splash ingest-toploc` strictly requires `activation_source == "target_verified"` in every `ample-splash-toploc-v1` dump. Draft-only or unverified speculative activations (`draft`, `dflash2_draft`, `speculative*`, `is_draft=true`, or `speculative_verified=false`) are refused fail-closed with exit code `2` so draft-model activations can never be misrepresented as target-model TOPLOC proofs.
+</Warning>
+
+For `C1`–`C4` receipts on Splash's OpenAI `/v1/chat/completions` endpoint, place `receipts-proxy --upstream http://127.0.0.1:8082` in front of Splash. For Splash's Anthropic `/v1/messages` endpoint, use the Python SDK (`ample-receipts-client`, `wire_kind="OPAQUE"`), which commits full request/response bytes and allow-listed headers without sending API keys.
+
+## 08 Notes for vLLM, SGLang, PyTorch/MPS, and Hosted APIs
+
+- **vLLM &amp; SGLang:** See [Self-hosted model proof](/verification/model-proof) for the bundled `model-proof/ample_model_proof_hook-*.whl` (exposing `sglang.srt.plugins`, `vllm.general_plugins`, `ample.model_proof.plugins`, and the `ample-llama-server`, `ample-mlx-server`, `ample-ollama`, and `ample-splash` CLIs), SGLang AST pre-flight check, `weights_tamper_drill.py`, Helm `modelProof.engine` (`"sglang"`, `"vllm"`, `"unsloth"`, `"llama.cpp"`, `"ollama"`, `"mlx"`, or `"splash"`), and calibrated logprobs rescoring.
+- **PyTorch / Transformers (CUDA, ROCm, CPU, Apple MPS):** Wrap outbound calls with [Python client SDK](/sdk/python-client) for `C1`–`C4` receipts; use `TorchEngine` (`ample.evidence.model_proof.engines`, including `device="mps"` on Apple Silicon) for offline reference rescoring, canary verification, and `ops/macos_kernel_smoke.py` MPS parity checks.
 - **Hosted APIs (OpenAI, Anthropic):** Install `ample-receipts-client[httpx2]==0.5.1` (see [Quickstart](/quickstart)) or place `receipts-proxy` in front of your OpenAI-compatible base URL. Because closed-weight providers do not expose weight files or verifiable hidden states, receipts reach up to `C4` (with optional `P2` tool-run proofs) and intentionally omit `C5`.
 
 ## Next steps
 
 - Deep-dive into `SignedLoadRecord`, tamper drills, calibrated logprobs, and `call_join` in [Self-hosted model proof](/verification/model-proof).
-- Deploy Ample natively on Apple Silicon Macs with `llama-server` on Metal in [macOS Apple Silicon (arm64)](/deployment/macos).
+- Deploy Ample natively on Apple Silicon Macs with `mlx-lm`, `llama-server`, Ollama, or Splash in [macOS Apple Silicon (arm64)](/deployment/macos).
 - Configure `receipts-proxy` flags and sidecar deployments in [Proxy sidecar](/sdk/proxy-sidecar) and [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm).

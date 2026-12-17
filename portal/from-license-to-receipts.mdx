@@ -115,13 +115,13 @@ Before starting, keep these three distinct items straight:
         Download the native `ample-receipts-service-<version>-macos-arm64.tar.gz` bundle (the Ubuntu Linux kit contains ELF `x86_64` binaries and `systemd` units and cannot run natively on macOS), verify `SHA256SUMS`, and install user `launchd` agents:
 
         ```bash
-        tar -xzf ample-receipts-service-0.4.0-macos-arm64.tar.gz
-        cd ample-receipts-service-0.4.0-macos-arm64
+        tar -xzf ample-receipts-service-0.5.0-macos-arm64.tar.gz
+        cd ample-receipts-service-0.5.0-macos-arm64
         shasum -a 256 -c SHA256SUMS
         ./macos-kit/install-kit.sh
         ```
 
-        Full `launchd` setup, `ample-ctl` commands, Homebrew `postgresql@16`, Metal `llama-server` wiring, and Docker/OrbStack hybrid instructions are in [macOS Apple Silicon (arm64)](/deployment/macos).
+        Full `launchd` setup, `ample-ctl` commands, Homebrew `postgresql@16`, native Apple Silicon Metal inference (`mlx-lm`, `llama-server`, Ollama, and Splash), and Docker/OrbStack hybrid instructions are in [macOS Apple Silicon (arm64)](/deployment/macos).
       </Tab>
     </Tabs>
   </Step>

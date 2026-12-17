@@ -48,13 +48,13 @@ flowchart LR
     Verify bundles (`C1`-`C4`), selective reveals, `agent-run` tool chains, independent S3/MinIO Object Lock buckets, and offline HTML reports.
   </Card>
   <Card title="06 Self-hosted deployment, macOS & model proof" icon="server" href="/deployment/kubernetes-helm">
-    Deploy rootless on Kubernetes, Ubuntu 24.04 (`receipts-kit`), or native macOS Apple Silicon (`arm64`), enable built-in Model Proof (vLLM, SGLang, Unsloth, llama.cpp), and configure offline licensing.
+    Deploy rootless on Kubernetes, Ubuntu 24.04 (`receipts-kit`), or native macOS Apple Silicon (`arm64`), enable built-in Model Proof (vLLM, SGLang, Unsloth, Apple MLX, llama.cpp, Ollama, Splash), and configure offline licensing.
   </Card>
   <Card title="07 Self-hosted Console & Searchable History" icon="search" href="/deployment/console-and-history">
     Run the isolated self-hosted Ample Console with live `C2 -> C3 -> C4` receipt counters, forever full-text history, hybrid blob storage, and `Admin` / `Analyst` / `Auditor` RBAC.
   </Card>
   <Card title="08 Inference servers & selection guide" icon="cpu" href="/deployment/inference-servers">
-    Compare vLLM, SGLang, Unsloth, llama.cpp (`llama-server`), Ollama, PyTorch/Transformers, and Hosted APIs across `C1`–`C4` receipts and `C5` Model Proof.
+    Compare vLLM, SGLang, Unsloth, Apple Silicon MLX (`mlx-lm`), llama.cpp (`llama-server`), Ollama, Splash (Inco AI), PyTorch/MPS, and Hosted APIs across `C1`–`C4` receipts and `C5` Model Proof.
   </Card>
 </CardGroup>
 
@@ -64,7 +64,7 @@ flowchart LR
 |---|---|---|---|---|
 | **Python Client SDK** | `ample-receipts-client` (`0.5.1`) | Apache-2.0 | PyPI | Wraps `httpx`/`httpx2` calls, records v1/v2 statements and P2 tool-run records, spools locally, holds delivery (`G3`), manages optional encrypted `Vault` (`G5`). |
 | **Offline Verifier** | `ample-receipts-verifier` (`0.5.1`) | Apache-2.0 | PyPI & `releases.ample.isrm.ai` | Standard-library-only offline verifier for `bundle` (`C1`–`C4`), `reveal-call`, `agent-run`, `genesis-pin`, `weights`, `fingerprint`, and offline HTML `--report`. |
-| **Receipts Service & Self-Hosted Console** | `ample-receipts-service` (`0.4.0`) | Proprietary | Licensed distribution (`service-`) | FastAPI/Postgres append-only ledger (`C2`), anchor worker (`C3` TSA + `C4` WORM across all tiers), permanent searchable history (`POST /v1/history/payloads`), hybrid blob store, isolated self-hosted **Ample Console** UI (`Admin`/`Analyst`/`Auditor`), built-in **Model Proof** (`model_proof.enabled` toggle + bundled `model-proof/ample_model_proof_hook-*.whl`), MUST-93 `/v1/*`, `/readyz`, `/metrics`, and offline licensing. |
+| **Receipts Service & Self-Hosted Console** | `ample-receipts-service` (`0.5.0`) | Proprietary | Licensed distribution (`service-`) | FastAPI/Postgres append-only ledger (`C2`), anchor worker (`C3` TSA + `C4` WORM across all tiers), permanent searchable history (`POST /v1/history/payloads`), hybrid blob store, isolated self-hosted **Ample Console** UI (`Admin`/`Analyst`/`Auditor`), built-in **Model Proof** (`model_proof.enabled` toggle + bundled `model-proof/ample_model_proof_hook-*.whl` covering vLLM, SGLang, Unsloth, Apple MLX, llama.cpp, Ollama, and Splash), MUST-93 `/v1/*`, `/readyz`, `/metrics`, and offline licensing. |
 | **Proxy Sidecar** | `deploy/receipts-proxy/` | Proprietary | Licensed distribution | Transparent OpenAI-compatible HTTP/SSE proxy with `--model-proof` toggle, `--store-history` payload capture, bounded SSE drain, `cached_tokens`, `X-Ample-Statement-Id`, reasoning + top-k logprobs vaults, and `/metrics`. |
 | **Deployment Kits** | `deploy/charts/ample-receipts/`, `deploy/receipts-k8s/`, `deploy/receipts-kit/`, `deploy/macos/` | Proprietary | Licensed distribution | Rootless Helm v3 chart (with `console`, `history`, and `modelProof` values), raw Kubernetes manifest kit, Ubuntu 24.04 `x86_64` systemd/nginx VM kit (`receipts-kit`), and native macOS Apple Silicon `arm64` `launchd` kit (`macos-arm64.tar.gz`). |
 

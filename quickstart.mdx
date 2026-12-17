@@ -151,6 +151,6 @@ This walkthrough covers the full loop: installing the Apache-2.0 packages, recor
 - Review [Architecture overview](/architecture/overview) and [Guarantees and limits](/architecture/guarantees-and-limits).
 - Capture OpenAI-compatible agent traffic without changing app code in [Proxy sidecar](/sdk/proxy-sidecar).
 - Audit multi-step tool calls and headless browser runs in [Agent run verification](/verification/agent-runs).
-- Compare vLLM, SGLang, Unsloth, llama.cpp (`llama-server`), Ollama, PyTorch, and Hosted APIs in [Inference servers & selection guide](/deployment/inference-servers).
+- Compare vLLM, SGLang, Unsloth, Apple Silicon MLX (`mlx-lm`), llama.cpp (`llama-server`), Ollama, Splash, PyTorch/MPS, and Hosted APIs in [Inference servers &amp; selection guide](/deployment/inference-servers).
 - Prove which model weights served a call on self-hosted open-weight engines in [Model proof](/verification/model-proof).
-- Deploy natively on Apple Silicon Macs with Metal `llama-server` in [macOS Apple Silicon (arm64)](/deployment/macos).
+- Deploy natively on Apple Silicon Macs with Apple MLX (`mlx-lm`), Metal `llama-server`, Ollama, or Splash in [macOS Apple Silicon (arm64)](/deployment/macos).
