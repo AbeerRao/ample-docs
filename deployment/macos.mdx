@@ -3,10 +3,10 @@ title: "macOS Apple Silicon (arm64)"
 description: "1-line Quick Install and interactive ample setup for native Apple Silicon macOS (macosx_arm64): launchd services, C2/C3/C4/C5-Lite out of the box, automatic agent harness wiring (including splash pi port-swap), Apple MLX, llama.cpp, Ollama, and Splash."
 ---
 
-Ample ships a native **macOS Apple Silicon (`arm64`)** release bundle (`ample-receipts-service-0.6.0-macos-arm64.tar.gz`) containing Mach-O `arm64` compiled wheels, hardened `launchd` service templates, `receipts-proxy`, built-in Model Proof hooks, and interactive `ample setup` — so you can run the full `C2`/`C3`/`C4`/`C5`-`C5-Lite` receipts stack, self-hosted Ample Console, and native Apple Silicon Metal inference (**Apple MLX `mlx-lm`**, **`llama.cpp` `llama-server`**, **Ollama Metal**, and **Splash**) directly on macOS 13+ without a Linux VM.
+Ample ships a native **macOS Apple Silicon (`arm64`)** release bundle (`ample-receipts-service-0.6.1-macos-arm64.tar.gz`) containing Mach-O `arm64` compiled wheels, hardened `launchd` service templates, `receipts-proxy`, built-in Model Proof hooks, and interactive `ample setup` — so you can run the full `C2`/`C3`/`C4`/`C5`-`C5-Lite` receipts stack, self-hosted Ample Console, and native Apple Silicon Metal inference (**Apple MLX `mlx-lm`**, **`llama.cpp` `llama-server`**, **Ollama Metal**, and **Splash**) directly on macOS 13+ without a Linux VM.
 
 <Warning>
-  **Why the Ubuntu Linux kit cannot run natively on macOS:** The Ubuntu VM kit (`deploy/receipts-kit/`) and standard Linux tarball ship Linux ELF `x86_64` shared libraries (`.so`), `systemd` unit files, and Ubuntu `nginx` layout. Neither Linux ELF binaries nor `systemd` execute natively on Darwin `arm64`. Always use `install.sh` (which auto-selects `-macos-arm64.tar.gz` on Darwin `arm64`) or `ample-receipts-service-0.6.0-macos-arm64.tar.gz` for native macOS installs (or run the Linux container image inside Docker / OrbStack as shown in Section `07` below).
+  **Why the Ubuntu Linux kit cannot run natively on macOS:** The Ubuntu VM kit (`deploy/receipts-kit/`) and standard Linux tarball ship Linux ELF `x86_64` shared libraries (`.so`), `systemd` unit files, and Ubuntu `nginx` layout. Neither Linux ELF binaries nor `systemd` execute natively on Darwin `arm64`. Always use `install.sh` (which auto-selects `-macos-arm64.tar.gz` on Darwin `arm64`) or `ample-receipts-service-0.6.1-macos-arm64.tar.gz` for native macOS installs (or run the Linux container image inside Docker / OrbStack as shown in Section `07` below).
 </Warning>
 
 ## 01 1-Line Quick Install & Interactive `ample setup`
@@ -18,7 +18,7 @@ curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TO
 ```
 
 `install.sh` performs the full verified Day-1 bootstrap automatically:
-1. Pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the latest `service-v0.6.0` `macosx_arm64` bundle, and verifies `ssh-keygen -Y verify` + `check-release.sh` fail-closed.
+1. Pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the latest `service-v0.6.1` `macosx_arm64` bundle, and verifies `ssh-keygen -Y verify` + `check-release.sh` fail-closed.
 2. Ensures Python `3.12` and Homebrew `postgresql@16` are available, installs the native kit under `~/Library/Application Support/Ample`, places `ample-license.json` at `0600` (verified offline against ISRM Labs' embedded production licensing public keys), creates the database, runs `init-keys`, `db-upgrade`, `ledger-open`, starts core `launchd` agents, and launches interactive `ample setup`.
 
 ### What interactive `ample setup` configures on macOS
@@ -46,27 +46,27 @@ curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TO
 
 ## 03 Air-gapped / manual download, verification, and kit installation
 
-If you prefer manual verification instead of `install.sh`, download `ample-receipts-service-0.6.0-macos-arm64.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens &amp; private downloads](/portal/downloads-and-tokens)), then fetch ISRM Labs' pinned release signing key in the parent directory, verify OpenSSH `SSHSIG` signatures, unpack, confirm inner checksums, and enter the verified directory:
+If you prefer manual verification instead of `install.sh`, download `ample-receipts-service-0.6.1-macos-arm64.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens &amp; private downloads](/portal/downloads-and-tokens)), then fetch ISRM Labs' pinned release signing key in the parent directory, verify OpenSSH `SSHSIG` signatures, unpack, confirm inner checksums, and enter the verified directory:
 
 ```bash
 curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
 ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release \
   -s SHA256SUMS.sig < SHA256SUMS
-tar -xzf ample-receipts-service-0.6.0-macos-arm64.tar.gz
-cmp -s SHA256SUMS ample-receipts-service-0.6.0-macos-arm64/SHA256SUMS
-sh ample-receipts-service-0.6.0-macos-arm64/check-release.sh \
-  ample-receipts-service-0.6.0-macos-arm64 ./release-signing-key.pub ./SHA256SUMS.sig
-cd ample-receipts-service-0.6.0-macos-arm64
+tar -xzf ample-receipts-service-0.6.1-macos-arm64.tar.gz
+cmp -s SHA256SUMS ample-receipts-service-0.6.1-macos-arm64/SHA256SUMS
+sh ample-receipts-service-0.6.1-macos-arm64/check-release.sh \
+  ample-receipts-service-0.6.1-macos-arm64 ./release-signing-key.pub ./SHA256SUMS.sig
+cd ample-receipts-service-0.6.1-macos-arm64
 ```
 
 *(If downloaded via a browser, clear macOS Gatekeeper quarantine before running binaries with `xattr -dr com.apple.quarantine .`.)*
 
-Each `v0.6.0` macOS bundle contains:
-- `ample_receipts_service-0.6.0-cp312-cp312-macosx_<major>_0_arm64.whl` (compiled Mach-O `arm64` object-code wheel with embedded production licensing public keys, preserved `entry_points.txt`, and `codesign --verify` checks)
+Each `v0.6.1` macOS bundle contains:
+- `ample_receipts_service-0.6.1-cp312-cp312-macosx_<major>_0_arm64.whl` (compiled Mach-O `arm64` object-code wheel with embedded production licensing public keys, preserved `entry_points.txt`, and `codesign --verify` checks)
 - `requirements-service.txt` (hash-pinned dependencies)
 - `macos-kit/` (`install-kit.sh`, `uninstall-kit.sh`, `launchd/` plists, `README.md`)
 - `proxy/` (`deploy/receipts-proxy/`)
-- `model-proof/` (`ample_model_proof_hook-0.6.0-py3-none-any.whl`, `llama-cpp/` C++ TOPLOC patch, and `README.md`)
+- `model-proof/` (`ample_model_proof_hook-0.6.1-py3-none-any.whl`, `llama-cpp/` C++ TOPLOC patch, and `README.md`)
 - `LICENSE`, `check-release.sh`, `VERSIONS`, `PROVENANCE.json`, and `SHA256SUMS`
 
 `install-kit.sh` installs **both** `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl` into `<prefix>/venv`, creates `var/load-records`, `var/call-records`, `var/manifests`, and `var/vaults/reasoning`, and symlinks `ample`, `ample-ctl`, `ample-mlx-server`, `ample-llama-server`, `ample-ollama`, and `ample-splash` into `<prefix>/bin/`.
@@ -127,7 +127,7 @@ To uninstall the services and binaries while preserving your configuration, keys
 
 1. **`receipts.env`:** `AMPLE_RECEIPTS_HOST`, `AMPLE_RECEIPTS_PORT`, `AMPLE_RECEIPTS_DATABASE_URL`, `AMPLE_RECEIPTS_TENANT`, `AMPLE_RECEIPTS_ISSUER`, `AMPLE_RECEIPTS_API_KEY_FILE`, `AMPLE_RECEIPTS_LEDGER_KEY_FILE`, `AMPLE_RECEIPTS_LICENSE_FILE`, `AMPLE_HISTORY_STORE_PAYLOADS`, `AMPLE_HISTORY_BLOB_DIR`.
 2. **`console.env`:** `AMPLE_CONSOLE_HOST`, `AMPLE_CONSOLE_PORT`, `AMPLE_CONSOLE_SECURE_COOKIES`, `AMPLE_RECEIPTS_DATABASE_URL`, `AMPLE_RECEIPTS_ISSUER`, `AMPLE_RECEIPTS_LICENSE_FILE`, `AMPLE_HISTORY_STORE_PAYLOADS`, `AMPLE_HISTORY_BLOB_DIR`.
-3. **`proxy.env`:** `RECEIPTS_PROXY_LISTEN_HOST`, `RECEIPTS_PROXY_LISTEN_PORT`, `RECEIPTS_PROXY_UPSTREAM`, `RECEIPTS_PROXY_RECEIPTS_SERVICE`, `RECEIPTS_PROXY_SPOOL`, `RECEIPTS_PROXY_SALT_KEY`, `RECEIPTS_PROXY_CLIENT_KEY`, `RECEIPTS_PROXY_API_KEY_FILE`, `RECEIPTS_PROXY_LEDGER_KEYS`, `RECEIPTS_PROXY_MODEL_PROOF`, plus `v0.6.0` defaults `RECEIPTS_PROXY_AUTO_INTRODUCE_KEY=true`, `RECEIPTS_PROXY_STORE_HISTORY=true`, `RECEIPTS_PROXY_CAPTURE_REASONING=true`, `RECEIPTS_PROXY_REASONING_VAULT_DIR`, `RECEIPTS_PROXY_LOAD_RECORD_DIR`, and `RECEIPTS_PROXY_CALL_RECORDS_DIR`.
+3. **`proxy.env`:** `RECEIPTS_PROXY_LISTEN_HOST`, `RECEIPTS_PROXY_LISTEN_PORT`, `RECEIPTS_PROXY_UPSTREAM`, `RECEIPTS_PROXY_RECEIPTS_SERVICE`, `RECEIPTS_PROXY_SPOOL`, `RECEIPTS_PROXY_SALT_KEY`, `RECEIPTS_PROXY_CLIENT_KEY`, `RECEIPTS_PROXY_API_KEY_FILE`, `RECEIPTS_PROXY_LEDGER_KEYS`, `RECEIPTS_PROXY_MODEL_PROOF`, plus `v0.6.1` defaults `RECEIPTS_PROXY_AUTO_INTRODUCE_KEY=true`, `RECEIPTS_PROXY_STORE_HISTORY=true`, `RECEIPTS_PROXY_CAPTURE_REASONING=true`, `RECEIPTS_PROXY_REASONING_VAULT_DIR`, `RECEIPTS_PROXY_LOAD_RECORD_DIR`, and `RECEIPTS_PROXY_CALL_RECORDS_DIR`.
 
 Generate local keys (including `etc/keys/model-proof-host.key` and `etc/keys/model-proof-host-keys.json`), place your signed `ample-license.json` at `AMPLE_RECEIPTS_LICENSE_FILE` (`0600`), initialize PostgreSQL, open the ledger, start the services, and launch `ample setup`:
 
@@ -189,7 +189,7 @@ By default, `proxy.env` points `RECEIPTS_PROXY_UPSTREAM` to `http://127.0.0.1:80
   <Tab title="Splash (Inco AI) Metal — C5-Lite">
     Launch Splash with fused Metal kernels, `C5-Lite` recursive target + DFlash 2 draft-model attestation, `HF_HUB_OFFLINE=1`, `/v1/models` verification, and dual OpenAI/Anthropic canary support (stock Splash has no upstream TOPLOC hook yet, so `AMPLE_TOPLOC_CAPTURE=on` is refused fail-closed).
 
-    In `v0.6.0`, `ample-splash launch` **automatically stages Hugging Face Hub cache directories** (`models--...` or `snapshots/<rev>` containing symlinks into `../../blobs/`) into a clean read-only zero-copy APFS clone (`cp -cL`) under `<load_record_dir.parent>/models/<slug>-<hash8>/` so escaping symlinks and live HF cache TOCTOU mutations never fail. You also only need to pass `--model-dir` once — `ample-splash` automatically injects `--model-dir <staged_dir>` and `--offline` into `splash serve`. Because Splash rejects `logprobs: true` (`HTTP 400`), keep `RECEIPTS_PROXY_MODEL_PROOF=false` in `proxy.env` (set automatically by `ample setup`):
+    In `v0.6.1`, `ample-splash launch` **automatically stages Hugging Face Hub cache directories** (`models--...` or `snapshots/<rev>` containing symlinks into `../../blobs/`) into a clean read-only zero-copy APFS clone (`cp -cL`) under `<load_record_dir.parent>/models/<slug>-<hash8>/` so escaping symlinks and live HF cache TOCTOU mutations never fail. You also only need to pass `--model-dir` once — `ample-splash` automatically injects `--model-dir <staged_dir>` and `--offline` into `splash serve`. Because Splash rejects `logprobs: true` (`HTTP 400`), keep `RECEIPTS_PROXY_MODEL_PROOF=false` in `proxy.env` (set automatically by `ample setup`):
 
     ```bash
     PREFIX="$HOME/Library/Application Support/Ample"
