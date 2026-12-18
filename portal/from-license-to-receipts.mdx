@@ -30,7 +30,7 @@ Before starting, keep these three distinct items straight:
   <Step title="Activate your plan and download ample-license.json">
     1. If your organization does not yet have an active license, open **Tab `04 Billing & Team`**, choose a plan, and complete Stripe Checkout.
     2. Once active, open **Tab `01 Overview & License`** (or your license-ready confirmation email) and click **Download ample-license.json** in the **Signed licenses** table.
-    3. Save the file to `~/Downloads/ample-license.json` (or your deployment config directory). `ample-receipts-service 0.6.3` ships with ISRM Labs' production licensing public keys (`Key A` and `Key B`) embedded, so your license validates offline automatically without extra key-file configuration.
+    3. Save the file to `~/Downloads/ample-license.json` (or your deployment config directory). `ample-receipts-service 0.6.4` ships with ISRM Labs' production licensing public keys (`Key A` and `Key B`) embedded, so your license validates offline automatically without extra key-file configuration.
   </Step>
 
   <Step title="Create a scoped pull token">
@@ -50,7 +50,7 @@ Before starting, keep these three distinct items straight:
         curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
         ```
 
-        `install.sh` pins ISRM Labs' OpenSSH signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the latest `service-v0.6.3` bundle for your OS/architecture (`-macos-arm64.tar.gz` on Apple Silicon or `.tar.gz` on Ubuntu `x86_64`), verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, installs the kit, mounts your license (`0600`), initializes PostgreSQL + keys + ledger, starts services, and launches interactive `ample setup`.
+        `install.sh` pins ISRM Labs' OpenSSH signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the latest `service-v0.6.4` bundle for your OS/architecture (`-macos-arm64.tar.gz` on Apple Silicon or `.tar.gz` on Ubuntu `x86_64`), verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, installs the kit, mounts your license (`0600`), initializes PostgreSQL + keys + ledger, starts services, and launches interactive `ample setup`.
 
         During interactive **`ample setup`**, you pick:
         - **Inference engine:** auto-discovered local **Splash**, **Apple MLX**, **llama.cpp**, **Ollama**, **vLLM**, **SGLang**, **Unsloth**, or **Hosted APIs**.
@@ -89,7 +89,7 @@ Before starting, keep these three distinct items straight:
     Once `ample setup` prints your active proof levels and Console URL (`http://127.0.0.1:8081`):
 
     - **Wired agent harnesses (zero code changes):** Run **`pi`**, **`splash pi`**, **Claude Code**, **Codex CLI** (`/v1/responses`), **Hermes**, **Cursor**, or **Aider**. `receipts-proxy` automatically threads multi-turn runs and nested subagents (`Declared` via `X-Ample-Run-Id` or `Inferred` via conversation prefix & task matching) and extracts structured reasoning, tool calls, and tool results into searchable history.
-    - **In-process Python SDK:** Install `ample-receipts-client[httpx2]==0.6.3`, run `ample-receipts init`, and wrap `OpenAI` / `Anthropic` / `httpx` inside `with ar.setup(dir="./receipts", statement_version=2)`. See [Python Client SDK](/sdk/python-client).
+    - **In-process Python SDK:** Install `ample-receipts-client[httpx2]==0.6.4`, run `ample-receipts init`, and wrap `OpenAI` / `Anthropic` / `httpx` inside `with ar.setup(dir="./receipts", statement_version=2)`. See [Python Client SDK](/sdk/python-client).
     - **Console verification:** Open `http://127.0.0.1:8081` to view compact multi-badge rows (`[C2] [C3 · TSA] [C4 · WORM] [C5-Lite · Load]` / `[C5 · Model Proof]`), nested subagent timelines, and structured Reasoning / Tool Calls / Tool Results cards. See [Self-hosted Console & Searchable History](/deployment/console-and-history).
   </Step>
 
@@ -97,7 +97,7 @@ Before starting, keep these three distinct items straight:
     Export public handover files from the client (`ample-receipts handover`) and the ledger bundle from the service (or from **Tab `03 Audit & Export`** in Ample Console), then run the Apache-2.0 offline verifier with zero network access:
 
     ```bash
-    pip install ample-receipts-verifier==0.6.3
+    pip install ample-receipts-verifier==0.6.4
     python -I -B -m ample_replay.verify bundle ./bundle \
       --keys ./for-auditor/ledger-keys.json \
       --client-keys ./for-auditor/client-keys.json \

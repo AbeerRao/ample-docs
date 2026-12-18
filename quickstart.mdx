@@ -19,7 +19,7 @@ Start from a signed license in [`portal.isrm.ai`](https://portal.isrm.ai) with t
     curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
     ```
 
-    `install.sh` pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), queries `/v1/catalog` for the latest `service-v0.6.3` bundle (automatically selecting `-macos-arm64.tar.gz` on Apple Silicon or `.tar.gz` on Ubuntu `x86_64`), verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, ensures Python `3.12` and PostgreSQL `16`, installs the kit, mounts your license (`0600`), initializes keys and the ledger, starts services, and launches interactive `ample setup`.
+    `install.sh` pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), queries `/v1/catalog` for the latest `service-v0.6.4` bundle (automatically selecting `-macos-arm64.tar.gz` on Apple Silicon or `.tar.gz` on Ubuntu `x86_64`), verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, ensures Python `3.12` and PostgreSQL `16`, installs the kit, mounts your license (`0600`), initializes keys and the ledger, starts services, and launches interactive `ample setup`.
 
     *(For air-gapped hosts or explicit manual `curl` + `ssh-keygen -Y verify` verification, see [Pull tokens & private downloads](/portal/downloads-and-tokens).)*
   </Step>
@@ -59,11 +59,11 @@ If you prefer in-process Python capture (Apache-2.0) or want to verify an export
 
     <CodeGroup>
     ```bash pip (with OpenAI / Anthropic SDK support)
-    pip install "ample-receipts-client[httpx2]==0.6.3" ample-receipts-verifier==0.6.3
+    pip install "ample-receipts-client[httpx2]==0.6.4" ample-receipts-verifier==0.6.4
     ```
 
     ```bash uv
-    uv pip install "ample-receipts-client[httpx2]==0.6.3" ample-receipts-verifier==0.6.3
+    uv pip install "ample-receipts-client[httpx2]==0.6.4" ample-receipts-verifier==0.6.4
     ```
     </CodeGroup>
   </Step>
