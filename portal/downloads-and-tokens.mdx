@@ -53,10 +53,10 @@ curl -fsSL \
   https://downloads.ample.isrm.ai/v1/catalog | jq .
 
 # 2. Download a specific release artifact, checksum list, and signature
-# Linux (Ubuntu 24.04 x86_64):  FILE="ample-receipts-service-0.5.1.tar.gz"
-# macOS (Apple Silicon arm64):  FILE="ample-receipts-service-0.5.1-macos-arm64.tar.gz"
-REL="service-v0.5.1"
-FILE="ample-receipts-service-0.5.1.tar.gz"
+# Linux (Ubuntu 24.04 x86_64):  FILE="ample-receipts-service-0.5.2.tar.gz"
+# macOS (Apple Silicon arm64):  FILE="ample-receipts-service-0.5.2-macos-arm64.tar.gz"
+REL="service-v0.5.2"
+FILE="ample-receipts-service-0.5.2.tar.gz"
 
 curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
   "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"

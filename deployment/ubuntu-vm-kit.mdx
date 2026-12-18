@@ -12,8 +12,8 @@ For teams running on a dedicated Linux VM instead of Kubernetes, the `ample-rece
 ## 00 Download and verify the VM kit
 
 1. Sign in to [`portal.isrm.ai`](https://portal.isrm.ai), download `ample-license.json` from **Tab `01 Overview & License`**, and create a pull token in **Tab `02 Downloads & Tokens`**.
-2. Query `https://downloads.ample.isrm.ai/v1/catalog` and download the signed release tarball (`ample-receipts-service-0.5.1.tar.gz`), `SHA256SUMS`, and `SHA256SUMS.sig` using your pull token, then verify the OpenSSH `SSHSIG` signature (`ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS`) and SHA-256 digest before extracting. See [Pull tokens & private downloads](/portal/downloads-and-tokens) for the exact copy-paste script.
-3. Extract the tarball, `cd` into the extracted bundle directory (`ample-receipts-service-0.5.1/`), place `ample-license.json` at `/etc/ample-receipts/license/ample-license.json` (`chmod 0440`), and run `./receipts-kit/receipts-kit` from inside the unpacked bundle so `install` verifies the wheel and requirements against `SHA256SUMS`.
+2. Query `https://downloads.ample.isrm.ai/v1/catalog` and download the signed release tarball (`ample-receipts-service-0.5.2.tar.gz`), `SHA256SUMS`, and `SHA256SUMS.sig` using your pull token, then verify the OpenSSH `SSHSIG` signature (`ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS`) and SHA-256 digest before extracting. See [Pull tokens & private downloads](/portal/downloads-and-tokens) for the exact copy-paste script.
+3. Extract the tarball, `cd` into the extracted bundle directory (`ample-receipts-service-0.5.2/`), place `ample-license.json` at `/etc/ample-receipts/license/ample-license.json` (`chmod 0440`), and run `./receipts-kit/receipts-kit` from inside the unpacked bundle so `install` verifies the wheel and requirements against `SHA256SUMS`.
 
 ## 01 Configuration (`customer.toml`)
 

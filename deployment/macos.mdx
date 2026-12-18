@@ -13,12 +13,12 @@ Ample ships a native **macOS Apple Silicon (`arm64`)** release bundle (`ample-re
 
 - **Hardware &amp; OS:** Apple Silicon Mac (`uname -s == Darwin`, `uname -m == arm64`), macOS 13 (Ventura) or newer. Intel (`x86_64`) Macs are refused by the native installer.
 - **Python:** Python `3.12` (for example via Homebrew `brew install python@3.12`).
-- **PostgreSQL 16:** Local Homebrew `postgresql@16` (`brew install postgresql@16 && brew services start postgresql@16`) or an external PostgreSQL 16 server reachable via `AMPLE_RECEIPTS_DATABASE_URL`.
+- **PostgreSQL 16:** Local Homebrew `postgresql@16` (`brew install postgresql@16 && brew services start postgresql@16`) or an external PostgreSQL 16 server reachable via `AMPLE_RECEIPTS_DATABASE_URL`. If initializing a standalone cluster with `initdb` / `pg_ctl` on macOS, export `LC_ALL=en_US.UTF-8` when `LC_ALL` is unset.
 - **Signed license &amp; pull token:** Download `ample-license.json` from **Tab `01 Overview & License`** and create a pull token in **Tab `02 Downloads & Tokens`** of [`portal.isrm.ai`](https://portal.isrm.ai).
 
 ## 02 Download, verify, and install the native macOS kit
 
-Download `ample-receipts-service-0.5.1-macos-arm64.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens &amp; private downloads](/portal/downloads-and-tokens)), then verify OpenSSH `SSHSIG` signatures and SHA-256 digests before running `install-kit.sh`:
+Download `ample-receipts-service-0.5.2-macos-arm64.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens &amp; private downloads](/portal/downloads-and-tokens)), then verify OpenSSH `SSHSIG` signatures and SHA-256 digests before running `install-kit.sh`:
 
 ```bash
 # Fetch ISRM Labs' pinned release signing key in the parent directory (NOT inside the unpacked bundle)
@@ -29,22 +29,22 @@ ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-releas
   -s SHA256SUMS.sig < SHA256SUMS
 
 # Unpack, confirm the inner SHA256SUMS matches, and verify every bundled file (must end with "OK")
-tar -xzf ample-receipts-service-0.5.1-macos-arm64.tar.gz
-cmp -s SHA256SUMS ample-receipts-service-0.5.1-macos-arm64/SHA256SUMS
-sh ample-receipts-service-0.5.1-macos-arm64/check-release.sh \
-  ample-receipts-service-0.5.1-macos-arm64 ./release-signing-key.pub ./SHA256SUMS.sig
+tar -xzf ample-receipts-service-0.5.2-macos-arm64.tar.gz
+cmp -s SHA256SUMS ample-receipts-service-0.5.2-macos-arm64/SHA256SUMS
+sh ample-receipts-service-0.5.2-macos-arm64/check-release.sh \
+  ample-receipts-service-0.5.2-macos-arm64 ./release-signing-key.pub ./SHA256SUMS.sig
 
-cd ample-receipts-service-0.5.1-macos-arm64
+cd ample-receipts-service-0.5.2-macos-arm64
 # If downloaded via a browser, clear macOS Gatekeeper quarantine before running binaries:
 # xattr -dr com.apple.quarantine .
 ```
 
 Each macOS bundle contains:
-- `ample_receipts_service-0.5.1-cp312-cp312-macosx_<major>_0_arm64.whl` (compiled Mach-O `arm64` object-code wheel with preserved `entry_points.txt` and `codesign --verify` checks)
+- `ample_receipts_service-0.5.2-cp312-cp312-macosx_<major>_0_arm64.whl` (compiled Mach-O `arm64` object-code wheel with preserved `entry_points.txt` and `codesign --verify` checks)
 - `requirements-service.txt` (hash-pinned dependencies)
 - `macos-kit/` (`install-kit.sh`, `uninstall-kit.sh`, `launchd/` plists, `README.md`)
 - `proxy/` (`deploy/receipts-proxy/`)
-- `model-proof/` (`ample_model_proof_hook-0.5.1-py3-none-any.whl`, `llama-cpp/` C++ TOPLOC patch, and `README.md`)
+- `model-proof/` (`ample_model_proof_hook-0.5.2-py3-none-any.whl`, `llama-cpp/` C++ TOPLOC patch, and `README.md`)
 - `LICENSE`, `check-release.sh`, `VERSIONS`, `PROVENANCE.json`, and `SHA256SUMS`
 
 `install-kit.sh` installs **both** `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl` into `<prefix>/venv`, creates `var/load-records`, `var/call-records`, and `var/manifests`, and symlinks `ample`, `ample-ctl`, `ample-mlx-server`, `ample-llama-server`, `ample-ollama`, and `ample-splash` into `<prefix>/bin/`.
@@ -103,13 +103,14 @@ The installer registers three loopback-bound `launchd` services and creates `<pr
 
 1. **`receipts.env`:** `AMPLE_RECEIPTS_HOST`, `AMPLE_RECEIPTS_PORT`, `AMPLE_RECEIPTS_DATABASE_URL`, `AMPLE_RECEIPTS_TENANT`, `AMPLE_RECEIPTS_ISSUER`, `AMPLE_RECEIPTS_API_KEY_FILE`, `AMPLE_RECEIPTS_LEDGER_KEY_FILE`, `AMPLE_RECEIPTS_LICENSE_FILE`, `AMPLE_HISTORY_STORE_PAYLOADS`, `AMPLE_HISTORY_BLOB_DIR`.
 2. **`console.env`:** `AMPLE_CONSOLE_HOST`, `AMPLE_CONSOLE_PORT`, `AMPLE_CONSOLE_SECURE_COOKIES`, `AMPLE_RECEIPTS_DATABASE_URL`, `AMPLE_RECEIPTS_ISSUER`, `AMPLE_RECEIPTS_LICENSE_FILE`, `AMPLE_HISTORY_STORE_PAYLOADS`, `AMPLE_HISTORY_BLOB_DIR`.
-3. **`proxy.env`:** `RECEIPTS_PROXY_LISTEN_HOST`, `RECEIPTS_PROXY_LISTEN_PORT`, `RECEIPTS_PROXY_UPSTREAM`, `RECEIPTS_PROXY_RECEIPTS_SERVICE`, `RECEIPTS_PROXY_SPOOL`, `RECEIPTS_PROXY_SALT_KEY`, `RECEIPTS_PROXY_CLIENT_KEY`, `RECEIPTS_PROXY_API_KEY_FILE`, `RECEIPTS_PROXY_LEDGER_KEYS`, `RECEIPTS_PROXY_MODEL_PROOF`.
+3. **`proxy.env`:** `RECEIPTS_PROXY_LISTEN_HOST`, `RECEIPTS_PROXY_LISTEN_PORT`, `RECEIPTS_PROXY_UPSTREAM`, `RECEIPTS_PROXY_RECEIPTS_SERVICE`, `RECEIPTS_PROXY_SPOOL`, `RECEIPTS_PROXY_SALT_KEY`, `RECEIPTS_PROXY_CLIENT_KEY`, `RECEIPTS_PROXY_API_KEY_FILE`, `RECEIPTS_PROXY_LEDGER_KEYS`, `RECEIPTS_PROXY_MODEL_PROOF`, plus `v0.5.2` defaults `RECEIPTS_PROXY_AUTO_INTRODUCE_KEY=true`, `RECEIPTS_PROXY_STORE_HISTORY=true`, `RECEIPTS_PROXY_LOAD_RECORD_DIR`, and `RECEIPTS_PROXY_CALL_RECORDS_DIR`.
 
-Place your signed `ample-license.json` at the path configured in `AMPLE_RECEIPTS_LICENSE_FILE` (mode `0440` or `0600`), initialize PostgreSQL and open the ledger, then start the services:
+Generate local keys (including `etc/keys/model-proof-host.key` and `etc/keys/model-proof-host-keys.json` in `ample.weights-host-keys.v1` format), place your signed `ample-license.json` at the path configured in `AMPLE_RECEIPTS_LICENSE_FILE` (mode `0440` or `0600`), initialize PostgreSQL and open the ledger, then start the services:
 
 ```bash
 PREFIX="$HOME/Library/Application Support/Ample"
 
+"$PREFIX/bin/ample-ctl" init-keys
 "$PREFIX/bin/ample-ctl" db-upgrade
 "$PREFIX/bin/ample-ctl" ledger-open
 "$PREFIX/bin/ample-ctl" check
@@ -132,7 +133,7 @@ By default, `proxy.env` points `RECEIPTS_PROXY_UPSTREAM` to `http://127.0.0.1:80
     mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records" "$PREFIX/var/call-records"
 
     export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
-    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/host-weights.key"
+    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/model-proof-host.key"
     export AMPLE_LOAD_RECORD_HOST="$(hostname)"
     export AMPLE_LOAD_RECORD_SERVED_NAME="local-mlx-metal"
 
@@ -160,7 +161,7 @@ By default, `proxy.env` points `RECEIPTS_PROXY_UPSTREAM` to `http://127.0.0.1:80
     mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records"
 
     export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
-    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/host-weights.key"
+    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/model-proof-host.key"
     export AMPLE_LOAD_RECORD_HOST="$(hostname)"
     export AMPLE_LOAD_RECORD_SERVED_NAME="local-metal-model"
     export AMPLE_LLAMA_BACKEND="metal"
@@ -182,7 +183,7 @@ By default, `proxy.env` points `RECEIPTS_PROXY_UPSTREAM` to `http://127.0.0.1:80
     mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records"
 
     export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
-    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/host-weights.key"
+    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/model-proof-host.key"
     export AMPLE_LOAD_RECORD_HOST="$(hostname)"
     export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5:0.5b"
 
@@ -193,14 +194,14 @@ By default, `proxy.env` points `RECEIPTS_PROXY_UPSTREAM` to `http://127.0.0.1:80
     ```
   </Tab>
   <Tab title="Splash (Inco AI) Metal (C5-Lite)">
-    Launch Splash with fused Metal kernels, `C5-Lite` recursive target + DFlash 2 draft-model attestation, `HF_HUB_OFFLINE=1`, `/v1/models` verification, and dual OpenAI/Anthropic canary support (stock Splash has no upstream TOPLOC hook yet, so `AMPLE_TOPLOC_CAPTURE=on` is refused fail-closed):
+    Launch Splash with fused Metal kernels, `C5-Lite` recursive target + DFlash 2 draft-model attestation, `HF_HUB_OFFLINE=1`, `/v1/models` verification, and dual OpenAI/Anthropic canary support (stock Splash has no upstream TOPLOC hook yet, so `AMPLE_TOPLOC_CAPTURE=on` is refused fail-closed). Because Splash rejects `logprobs: true` (`HTTP 400`), set `RECEIPTS_PROXY_MODEL_PROOF=false` in `proxy.env` when fronting Splash with `receipts-proxy`:
 
     ```bash
     PREFIX="$HOME/Library/Application Support/Ample"
     mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records"
 
     export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
-    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/host-weights.key"
+    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/model-proof-host.key"
     export AMPLE_LOAD_RECORD_HOST="$(hostname)"
     export AMPLE_LOAD_RECORD_SERVED_NAME="local-splash-metal"
 
@@ -211,7 +212,7 @@ By default, `proxy.env` points `RECEIPTS_PROXY_UPSTREAM` to `http://127.0.0.1:80
       --speculative-decoding dflash2 \
       --write-manifest "$PREFIX/var/manifests/splash-manifest.json" \
       -- \
-      serve --host 127.0.0.1 --port 8082
+      serve --model local/splash-model --host 127.0.0.1 --port 8082 --verify-rows all
     ```
   </Tab>
 </Tabs>

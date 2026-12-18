@@ -398,7 +398,7 @@ ample-splash fingerprint \
   --model-dir /abs/path/to/splash-model \
   [--draft-model-dir /abs/path/to/dflash2-draft] \
   --sign \
-  --key-file "$PREFIX/etc/keys/host-weights.key" \
+  --key-file "$PREFIX/etc/keys/model-proof-host.key" \
   --out "$PREFIX/var/manifests/splash-manifest.json"
 ```
 
@@ -406,7 +406,7 @@ ample-splash fingerprint \
 
 ```bash
 export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
-export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/host-weights.key"
+export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/model-proof-host.key"
 export AMPLE_LOAD_RECORD_HOST="$(hostname)"
 export AMPLE_LOAD_RECORD_SERVED_NAME="splash-prod-metal"
 
@@ -414,15 +414,15 @@ ample-splash launch \
   --model-dir /abs/path/to/splash-model \
   --draft-model-dir /abs/path/to/dflash2-draft \
   --manifest "$PREFIX/var/manifests/splash-manifest.json" \
-  --host-keys "$PREFIX/etc/keys/host-keys.json" \
+  --host-keys "$PREFIX/etc/keys/model-proof-host-keys.json" \
   --api-format dual \
   --speculative-decoding dflash2 \
   --ready-file "$PREFIX/var/run/splash-ready.json" \
   -- \
-  serve --host 127.0.0.1 --port 8082
+  serve --model local/splash-model --host 127.0.0.1 --port 8082 --verify-rows all
 ```
 
-`ample-splash launch` binds `--model-dir` to the child process, enforces `HF_HUB_OFFLINE=1`, verifies `/v1/models` against the attested model, requires `--host-keys` when verifying a signed manifest, and never harvests ambient `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` environment variables. `LoadRecord` records `engine.name == "splash"`, `engine.mode["mode"] == "splash"`, `splash_version`, `api_format` (`openai` | `anthropic` | `dual`), `fused_metal_kernels`, `speculative_decoding`, `draft_model_fingerprint`, `capability_tier`, and `toploc_enabled`.
+`ample-splash launch` binds `--model-dir` to the child process (allowing `--model OWNER/REPO[:VARIANT]` as the served API model ID when a local `--model-dir` is pinned, and accepting Splash 1.8.2 flags such as `--verify-rows all`), enforces `HF_HUB_OFFLINE=1`, verifies `/v1/models` against the attested model, requires `--host-keys` (in `ample.weights-host-keys.v1` format, generated automatically on macOS by `ample-ctl init-keys` at `etc/keys/model-proof-host-keys.json`) when verifying a signed manifest, and never harvests ambient `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` environment variables. `LoadRecord` records `engine.name == "splash"`, `engine.mode["mode"] == "splash"`, `splash_version`, `api_format` (`openai` | `anthropic` | `dual`), `fused_metal_kernels`, `speculative_decoding`, `draft_model_fingerprint`, `capability_tier`, and `toploc_enabled`.
 
 ### 3. Run OpenAI or Anthropic canaries and capture receipts
 
@@ -433,17 +433,17 @@ ample-splash canary \
   --model splash-prod-metal \
   --api-format anthropic \
   --sign \
-  --key-file "$PREFIX/etc/keys/host-weights.key" \
+  --key-file "$PREFIX/etc/keys/model-proof-host.key" \
   --out "$PREFIX/var/canaries/splash-canary.json"
 ```
 
-For `C1`–`C4` receipts on **both** Splash's OpenAI `/v1/chat/completions` endpoint and Anthropic `/v1/messages` endpoint, place `receipts-proxy --upstream http://127.0.0.1:8082` in front of Splash (`/v1/messages` is recorded as signed `OPAQUE` receipts with `X-Ample-Statement-Id` and `X-Ample-Call-Id` forwarded upstream). You can also wrap Anthropic calls directly in Python via `ample-receipts-client`.
+For `C1`–`C4` receipts on **both** Splash's OpenAI `/v1/chat/completions` endpoint and Anthropic `/v1/messages` endpoint, place `receipts-proxy --upstream http://127.0.0.1:8082` in front of Splash with **`RECEIPTS_PROXY_MODEL_PROOF=false`** (omit `--model-proof`, because Splash rejects OpenAI `logprobs: true` requests with `HTTP 400`). `/v1/messages` is recorded as signed `OPAQUE` receipts with `X-Ample-Statement-Id` and `X-Ample-Call-Id` forwarded upstream, and thinking-model `reasoning_content` / `thinking` blocks are supported during deterministic canaries. You can also wrap Anthropic calls directly in Python via `ample-receipts-client`.
 
 ## 08 Notes for vLLM, SGLang, PyTorch/MPS, and Hosted APIs
 
 - **vLLM &amp; SGLang:** Install **both** `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl` into your inference engine venv (`pip install --no-deps ./ample_receipts_service-*.whl ./model-proof/ample_model_proof_hook-*.whl`). See [Self-hosted model proof](/verification/model-proof) for Helm `modelProof.enabled: true` + `modelProof.engine` (`"sglang"`, `"vllm"`, `"unsloth"`, `"llama.cpp"`, `"ollama"`, `"mlx"`, or `"splash"`) and calibrated logprobs rescoring.
 - **PyTorch / Transformers (CUDA, ROCm, CPU, Apple MPS):** Wrap outbound calls with [Python client SDK](/sdk/python-client) for `C1`–`C4` receipts; use `TorchEngine` (`ample.evidence.model_proof.engines`, including `device="mps"` on Apple Silicon) for offline reference rescoring and canary verification. *(From an Ample source checkout, operators can also run the diagnostic script `ops/macos_kernel_smoke.py` for MPS parity checks.)*
-- **Hosted APIs (OpenAI, Anthropic):** Install `ample-receipts-client[httpx2]==0.5.1` (see [Quickstart](/quickstart)) or place `receipts-proxy` in front of your OpenAI-compatible or Anthropic base URL. Because closed-weight providers do not expose weight files or verifiable hidden states, receipts reach up to `C4` (with optional `P2` tool-run proofs) and intentionally omit `C5`.
+- **Hosted APIs (OpenAI, Anthropic):** Install `ample-receipts-client[httpx2]==0.5.2` (see [Quickstart](/quickstart)) or place `receipts-proxy` in front of your OpenAI-compatible or Anthropic base URL. Because closed-weight providers do not expose weight files or verifiable hidden states, receipts reach up to `C4` (with optional `P2` tool-run proofs) and intentionally omit `C5`.
 
 ## 09 Honest architectural limits
 

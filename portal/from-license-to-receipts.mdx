@@ -118,11 +118,11 @@ Before starting, keep these three distinct items straight:
         Full `customer.toml` setup, encrypted backups, and all 23 subcommands are in [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit).
       </Tab>
       <Tab title="macOS Apple Silicon (arm64)">
-        Download the native `ample-receipts-service-0.5.1-macos-arm64.tar.gz` bundle (the Ubuntu Linux kit contains ELF `x86_64` binaries and `systemd` units and cannot run natively on macOS), verify `SHA256SUMS`, and install user `launchd` agents:
+        Download the native `ample-receipts-service-0.5.2-macos-arm64.tar.gz` bundle (the Ubuntu Linux kit contains ELF `x86_64` binaries and `systemd` units and cannot run natively on macOS), verify `SHA256SUMS`, and install user `launchd` agents:
 
         ```bash
-        tar -xzf ample-receipts-service-0.5.1-macos-arm64.tar.gz
-        cd ample-receipts-service-0.5.1-macos-arm64
+        tar -xzf ample-receipts-service-0.5.2-macos-arm64.tar.gz
+        cd ample-receipts-service-0.5.2-macos-arm64
         shasum -a 256 -c SHA256SUMS
         ./macos-kit/install-kit.sh
         ```
@@ -135,7 +135,7 @@ Before starting, keep these three distinct items straight:
   <Step title="Connect your AI application (Python SDK or Proxy Sidecar)">
     Once your service is healthy (`receipts-kit status` or Kubernetes readiness green), issue a client API key and connect your workload:
 
-    - **In-process Python SDK (recommended for Python apps & agents):** Install `ample-receipts-client[httpx2]==0.5.1`, run `ample-receipts init`, and wrap `OpenAI` / `Anthropic` / `httpx` inside `with ar.setup(dir="./receipts", statement_version=2)`. See [Python Client SDK](/sdk/python-client).
+    - **In-process Python SDK (recommended for Python apps & agents):** Install `ample-receipts-client[httpx2]==0.5.2`, run `ample-receipts init`, and wrap `OpenAI` / `Anthropic` / `httpx` inside `with ar.setup(dir="./receipts", statement_version=2)`. See [Python Client SDK](/sdk/python-client).
     - **Transparent HTTP/SSE Proxy (any language / framework):** Point `OPENAI_BASE_URL` at `receipts-proxy` so existing services emit receipts without code changes. See [Proxy Sidecar](/sdk/proxy-sidecar).
   </Step>
 
@@ -143,7 +143,7 @@ Before starting, keep these three distinct items straight:
     Export public handover files from the client (`ample-receipts handover`) and the ledger bundle from the service (`sudo receipts-kit export ./bundle`), then run the Apache-2.0 offline verifier with zero network access:
 
     ```bash
-    pip install ample-receipts-verifier==0.5.1
+    pip install ample-receipts-verifier==0.5.2
 
     python -I -B -m ample_replay.verify bundle ./bundle \
       --keys ./for-auditor/ledger-keys.json \
