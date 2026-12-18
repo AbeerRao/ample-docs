@@ -30,7 +30,7 @@ ops/release/oci-release.sh --verify-only \
 # Override placeholder image digests in values-production.yaml (or values-pilot.yaml)
 # with the verified immutable sha256 digests from oci-digests.json — placeholder digests fail fast.
 helm upgrade --install ample oci://ghcr.io/ample-ai/charts/ample-receipts \
-  --version 0.6.5 \
+  --version 0.6.6 \
   --namespace ample-receipts --create-namespace \
   -f ./deploy/charts/ample-receipts/examples/values-production.yaml \
   --set image.digest=sha256:<VERIFIED_SERVICE_DIGEST> \
@@ -83,9 +83,9 @@ helm upgrade --install ample oci://ghcr.io/ample-ai/charts/ample-receipts \
 # Dry-run validation (source-checkout release tool; requires zero registry credentials)
 ops/release/oci-release.sh --dry-run \
   --registry ghcr.io/ample-ai \
-  --version 0.6.5 \
+  --version 0.6.6 \
   --base-image python:3.12-slim@sha256:<DIGEST> \
-  --bundle-dir ./ample-receipts-service-0.6.5 \
+  --bundle-dir ./ample-receipts-service-0.6.6 \
   --out-dir ./oci-out
 ```
 

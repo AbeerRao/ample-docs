@@ -1,9 +1,9 @@
 ---
 title: "Python client SDK"
-description: "Complete guide to ample-receipts-client (0.6.5, Apache-2.0): quick setup, OpenAI/Anthropic [httpx2], AgentRun, P2 tool records, encrypted Vault, reveals, and CLI."
+description: "Complete guide to ample-receipts-client (0.6.6, Apache-2.0): quick setup, OpenAI/Anthropic [httpx2], AgentRun, P2 tool records, encrypted Vault, reveals, and CLI."
 ---
 
-`ample-receipts-client` (`0.6.5`, Apache-2.0, Python 3.12+) runs in-process inside your Python application. It wraps HTTP calls to hosted or self-hosted LLM endpoints, computes salted SHA-256 commitments locally, spools statements durably in SQLite, signs them with your Ed25519 `client.key`, submits them asynchronously to your receipts service, and verifies every returned acknowledgement against pinned ledger keys.
+`ample-receipts-client` (`0.6.6`, Apache-2.0, Python 3.12+) runs in-process inside your Python application. It wraps HTTP calls to hosted or self-hosted LLM endpoints, computes salted SHA-256 commitments locally, spools statements durably in SQLite, signs them with your Ed25519 `client.key`, submits them asynchronously to your receipts service, and verifies every returned acknowledgement against pinned ledger keys.
 
 ## 01 Install
 
@@ -11,11 +11,11 @@ Base dependencies are `httpx>=0.27,<0.29` and `cryptography>=50.0.0,<51`. Add th
 
 <CodeGroup>
 ```bash pip (OpenAI / Anthropic SDKs)
-pip install "ample-receipts-client[httpx2]==0.6.5"
+pip install "ample-receipts-client[httpx2]==0.6.6"
 ```
 
 ```bash pip (httpx only)
-pip install ample-receipts-client==0.6.5
+pip install ample-receipts-client==0.6.6
 ```
 </CodeGroup>
 
