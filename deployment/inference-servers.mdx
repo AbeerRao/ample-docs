@@ -9,10 +9,14 @@ description: "Compare vLLM, SGLang, Unsloth, Apple Silicon MLX (mlx-lm), llama.c
     <div className="ample-hero-label">05 &nbsp; Inference runtimes &amp; Model Proof parity</div>
     <div className="ample-hero-title">Choosing your inference server</div>
     <p className="ample-hero-lead">
-      Ample captures C1-C4 cryptographic call receipts for any OpenAI-compatible, Anthropic, or Ollama endpoint. For self-hosted open-weight inference, Ample provides C5 Model Proof across vLLM, SGLang, Unsloth, and Apple Silicon MLX (mlx-lm), plus C5-Lite Model Proof for llama.cpp (with optional C++ TOPLOC patch), Ollama, and Splash.
+      Ample captures C1-C4 cryptographic call receipts for any OpenAI-compatible (/v1/chat/completions and /v1/responses), Anthropic, or Ollama endpoint. For self-hosted open-weight inference, Ample provides C5 Model Proof across vLLM, SGLang, Unsloth, and Apple Silicon MLX (mlx-lm), plus C5-Lite Model Proof for llama.cpp (with optional C++ TOPLOC patch), Ollama, and Splash.
     </p>
   </div>
 </div>
+
+<Tip>
+  **Fastest setup (`v0.6.0`):** Run `curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json` (or `ample setup` on an existing install) to auto-discover running local inference servers (`:8000`, `:8082`, `:11434`, `:30000`) and local model caches (`~/.cache/huggingface/hub`, `~/.ollama/models`, `~/ample-models`), wire installed agent harnesses (`pi`, `splash pi` port-swap, Claude Code, Codex CLI, Hermes, Cursor, Aider), and configure `C2` + `C3` + `C4` + `C5`/`C5-Lite` automatically.
+</Tip>
 
 ## 01 Supported inference servers comparison matrix
 
@@ -61,7 +65,9 @@ ample-mlx-server fingerprint \
 
 ### 2. Launch hooked `mlx_lm.server` fail-closed and seal `LoadRecord`
 
-`ample-mlx-server launch` validates all `mlx_lm.server` arguments fail-closed, verifies local `.safetensors` shards (and optional `--adapter-path` LoRA files) with symlink-escape and TOCTOU checks, enforces `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`, boots a hooked HTTP server bootstrapper that pins the loaded model and binds `X-Ample-Call-Id` to `MlxCallCapture`, seals and signs `LoadRecord` (`engine.name == "mlx"`, `engine.mode["mode"] == "mlx"`, `weights_opened >= 1`), and writes `--ready-file` only after signing succeeds:
+`ample-mlx-server launch` validates all `mlx_lm.server` arguments fail-closed, verifies local `.safetensors` shards (and optional `--adapter-path` LoRA files) with symlink-escape and TOCTOU checks, enforces `HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1`, boots a hooked HTTP server bootstrapper that pins the loaded model and binds `X-Ample-Call-Id` to `MlxCallCapture`, seals and signs `LoadRecord` (`engine.name == "mlx"`, `engine.mode["mode"] == "mlx"`, `weights_opened >= 1`), and writes `--ready-file` only after signing succeeds.
+
+Set the required `AMPLE_LOAD_RECORD_*` variables plus optional `AMPLE_TOPLOC_CAPTURE` (requires the 64-hex `AMPLE_CALL_RECORD_FINGERPRINT` from Step 1) and `AMPLE_LOGPROBS_CAPTURE` (`top-k` default `5`), then launch (omit `--write-manifest` if Step 1 already wrote `mlx-manifest.json`, because `--write-manifest` uses `O_EXCL`):
 
 ```bash
 PREFIX="$HOME/Library/Application Support/Ample"
@@ -69,18 +75,11 @@ export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
 export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/host-weights.key"
 export AMPLE_LOAD_RECORD_HOST="$(hostname)"
 export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5-7b-mlx-4bit"
-
-# Optional: enable per-call TOPLOC activation proofs (MlxCallCapture)
-# Requires 64-hex AMPLE_CALL_RECORD_FINGERPRINT matching the manifest root (fail-closed)
 export AMPLE_TOPLOC_CAPTURE="on"
 export AMPLE_CALL_RECORD_FINGERPRINT="<64-hex-root-from-mlx-manifest>"
 export AMPLE_CALL_RECORD_DIR="$PREFIX/var/call-records"
-
-# Optional: enable pre-sampling logprobs capture (requires AMPLE_TOPLOC_CAPTURE=on)
 export AMPLE_LOGPROBS_CAPTURE="on"
 export AMPLE_LOGPROBS_TOP_K="5"
-
-# Omit --write-manifest if Step 1 already wrote mlx-manifest.json (--write-manifest uses O_EXCL and refuses overwrite)
 ample-mlx-server launch \
   --write-manifest "$PREFIX/var/manifests/mlx-launch-manifest.json" \
   --ready-file "$PREFIX/var/run/mlx-ready.json" \
@@ -133,11 +132,10 @@ ample-mlx-server canary \
 
 ### 1. Generate the offline weights manifest and host key
 
-```bash
-# Compute the offline safetensors fingerprint (record the 64-hex root digest)
-ample verify fingerprint /abs/path/to/model --out /var/lib/ample/manifests/weights-manifest.json
+Compute the offline safetensors fingerprint (record the 64-hex root digest) and generate a host Ed25519 signing key plus pinned public host-keys file:
 
-# Generate a host Ed25519 signing key + pinned public host-keys file (packaged CLI)
+```bash
+ample verify fingerprint /abs/path/to/model --out /var/lib/ample/manifests/weights-manifest.json
 python -m ample_receipts.keys generate --out /etc/ample/keys/host-weights.key
 python -m ample_receipts.keys public \
   --key-file /etc/ample/keys/host-weights.key \
@@ -146,22 +144,18 @@ python -m ample_receipts.keys public \
 
 ### 2. Configure required and optional environment variables
 
+Set the four required `AMPLE_LOAD_RECORD_*` variables (parity with vLLM, SGLang, and MLX). When enabling `AMPLE_TOPLOC_CAPTURE=on`, a 64 lower-case hex `AMPLE_CALL_RECORD_FINGERPRINT` is required at `register()`. Optional `AMPLE_LOGPROBS_CAPTURE=on` requires `AMPLE_TOPLOC_CAPTURE=on` (`AMPLE_LOGPROBS_TOP_K` accepts `1..100`, default `5`):
+
 ```bash
-# Required for fail-closed LoadRecord sealing (parity with vLLM, SGLang, and MLX)
 export AMPLE_LOAD_RECORD_DIR="/var/lib/ample/load-records"
 export AMPLE_LOAD_RECORD_KEY_FILE="/etc/ample/keys/host-weights.key"
 export AMPLE_LOAD_RECORD_HOST="$(hostname)"
 export AMPLE_LOAD_RECORD_SERVED_NAME="llama3-8b-lora-prod"
-
-# Optional: enable per-call TOPLOC activation proofs
-# When AMPLE_TOPLOC_CAPTURE=on, AMPLE_CALL_RECORD_FINGERPRINT (64 lower-case hex) is REQUIRED at register()
 export AMPLE_TOPLOC_CAPTURE="on"
 export AMPLE_CALL_RECORD_FINGERPRINT="<64-hex-root-from-weights-manifest>"
 export AMPLE_CALL_RECORD_DIR="/var/lib/ample/call-records"
-
-# Optional: enable per-call pre-sampling logprobs capture (requires AMPLE_TOPLOC_CAPTURE=on)
 export AMPLE_LOGPROBS_CAPTURE="on"
-export AMPLE_LOGPROBS_TOP_K="5"   # integer 1..100, default 5
+export AMPLE_LOGPROBS_TOP_K="5"
 ```
 
 Additional optional publisher tuning variables (when writing call records to disk): `AMPLE_CALL_RECORD_MAX_FILES` (default `1000`), `AMPLE_CALL_RECORD_MAX_BYTES` (`256 MiB`), `AMPLE_CALL_RECORD_MAX_CALL_BYTES` (`512 MiB`), `AMPLE_CALL_RECORD_MAX_PENDING_BYTES` (`2048 MiB`), and `AMPLE_CALL_RECORD_ONE_TOKEN_GREEDY=on|off`.
@@ -212,10 +206,9 @@ The plugin refuses startup or raises `PluginRefused` on any condition that would
 
 ### 5. Verify records offline
 
-`LoadRecord`, `CallRecord`, and `LogprobsCallRecord` carry `engine.name == "unsloth"` and bind cleanly via the packaged `ample` CLI:
+`LoadRecord`, `CallRecord`, and `LogprobsCallRecord` carry `engine.name == "unsloth"` and bind cleanly via the packaged `ample` CLI. First bind the call statement, `LoadRecord`, weights manifest, and TOPLOC/logprobs proofs:
 
 ```bash
-# Bind call statement, LoadRecord, weights manifest, and TOPLOC/logprobs proofs
 ample model-proof join build \
   --statement /var/lib/ample/statements/call-statement.json \
   --signing-key /etc/ample/keys/client.key \
@@ -224,8 +217,11 @@ ample model-proof join build \
   --weights-manifest /var/lib/ample/manifests/weights-manifest.json \
   --call-proof /var/lib/ample/call-records/ready/toploc-call-<uuid4>.json \
   --out /var/lib/ample/joins/call-join.json
+```
 
-# Verify offline (0=MATCH, 1=MISMATCH, 2=REFUSED)
+Verify offline (`0=MATCH`, `1=MISMATCH`, `2=REFUSED`):
+
+```bash
 ample model-proof join verify \
   --join /var/lib/ample/joins/call-join.json \
   --client-keys /etc/ample/keys/client-public-keys.json \
@@ -257,16 +253,14 @@ ample-llama-server fingerprint \
 
 ### 2. Launch `llama-server` fail-closed and seal `LoadRecord`
 
-Set the four required `AMPLE_LOAD_RECORD_*` variables (plus optional `AMPLE_LLAMA_SERVER_BIN`, `AMPLE_LLAMA_BACKEND`, and `AMPLE_GGUF_MANIFEST_OUT`) and pass standard `llama-server` flags after `--`:
+Set the four required `AMPLE_LOAD_RECORD_*` variables (plus optional `AMPLE_LLAMA_SERVER_BIN`, `AMPLE_LLAMA_BACKEND` as `cuda|metal|vulkan|rocm|sycl|cpu|unknown`, and `AMPLE_GGUF_MANIFEST_OUT`) and pass standard `llama-server` flags after `--` (omit `--write-manifest` if Step 1 already wrote `gguf-manifest.json`, because `--write-manifest` uses `O_EXCL`):
 
 ```bash
 export AMPLE_LOAD_RECORD_DIR="/var/lib/ample/load-records"
 export AMPLE_LOAD_RECORD_KEY_FILE="/etc/ample/keys/host-weights.key"
 export AMPLE_LOAD_RECORD_HOST="$(hostname)"
 export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5-7b-q4km"
-export AMPLE_LLAMA_BACKEND="metal"   # cuda | metal | vulkan | rocm | sycl | cpu | unknown
-
-# Omit --write-manifest if Step 1 already wrote gguf-manifest.json (--write-manifest uses O_EXCL and refuses overwrite)
+export AMPLE_LLAMA_BACKEND="metal"
 ample-llama-server launch \
   --write-manifest /var/lib/ample/manifests/gguf-launch-manifest.json \
   --ready-file /run/ample/llama-ready.json \
@@ -335,39 +329,52 @@ ample-ollama fingerprint \
 
 ### 2. Launch managed `ollama serve` or `--attach` to a running daemon
 
-```bash
-export AMPLE_LOAD_RECORD_DIR="/var/lib/ample/load-records"
-export AMPLE_LOAD_RECORD_KEY_FILE="/etc/ample/keys/host-weights.key"
-export AMPLE_LOAD_RECORD_HOST="$(hostname)"
-export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5:0.5b"
+Export the four `AMPLE_LOAD_RECORD_*` variables, then either launch a managed `ollama serve` process (pins `OLLAMA_KEEP_ALIVE=-1`; omit `--write-manifest` if Step 1 already wrote `ollama-manifest.json`) or `--attach` to an already-running daemon:
 
-# Option A: launch a managed ollama serve process (pins OLLAMA_KEEP_ALIVE=-1) and seal LoadRecord before readiness
-# (omit --write-manifest if Step 1 already wrote ollama-manifest.json; --write-manifest uses O_EXCL and refuses overwrite)
-ample-ollama launch \
-  --model qwen2.5:0.5b \
-  --models-dir /var/lib/ollama/models \
-  --host 127.0.0.1:11434 \
-  --write-manifest /var/lib/ample/manifests/ollama-launch-manifest.json \
-  --ready-file /var/lib/ample/run/ollama-ready.json
-
-# Option B: attach to an already-running Ollama daemon (seals LoadRecord, writes --ready-file, prints JSON summary, exits 0)
-ample-ollama launch \
-  --model qwen2.5:0.5b \
-  --models-dir /var/lib/ollama/models \
-  --attach http://127.0.0.1:11434 \
-  --ready-file /var/lib/ample/run/ollama-attach-ready.json
-```
+<Tabs>
+  <Tab title="Managed ollama serve">
+    ```bash
+    export AMPLE_LOAD_RECORD_DIR="/var/lib/ample/load-records"
+    export AMPLE_LOAD_RECORD_KEY_FILE="/etc/ample/keys/host-weights.key"
+    export AMPLE_LOAD_RECORD_HOST="$(hostname)"
+    export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5:0.5b"
+    ample-ollama launch \
+      --model qwen2.5:0.5b \
+      --models-dir /var/lib/ollama/models \
+      --host 127.0.0.1:11434 \
+      --write-manifest /var/lib/ample/manifests/ollama-launch-manifest.json \
+      --ready-file /var/lib/ample/run/ollama-ready.json
+    ```
+  </Tab>
+  <Tab title="Attach to running daemon">
+    ```bash
+    export AMPLE_LOAD_RECORD_DIR="/var/lib/ample/load-records"
+    export AMPLE_LOAD_RECORD_KEY_FILE="/etc/ample/keys/host-weights.key"
+    export AMPLE_LOAD_RECORD_HOST="$(hostname)"
+    export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5:0.5b"
+    ample-ollama launch \
+      --model qwen2.5:0.5b \
+      --models-dir /var/lib/ollama/models \
+      --attach http://127.0.0.1:11434 \
+      --ready-file /var/lib/ample/run/ollama-attach-ready.json
+    ```
+  </Tab>
+</Tabs>
 
 ### 3. Verify live `/api/ps` and run deterministic canaries
 
+Re-verify that the live Ollama server still has only the attested digest loaded (`--host-keys` is required):
+
 ```bash
-# Re-verify that the live Ollama server still has only the attested digest loaded (--host-keys is required)
 ample-ollama verify-running \
   --base-url http://127.0.0.1:11434 \
   --load-record /var/lib/ample/load-records/load-record-*.json \
   --host-keys /etc/ample/keys/host-keys.json
+```
 
-# Run deterministic temperature=0 + seed canary over /api/generate (or --endpoint chat for /v1/chat/completions)
+Run a deterministic `temperature=0` + `seed` canary over `/v1/chat/completions` (`--endpoint chat`) or `/api/generate`:
+
+```bash
 ample-ollama canary \
   --base-url http://127.0.0.1:11434 \
   --model qwen2.5:0.5b \
@@ -422,12 +429,13 @@ ample-splash launch \
   serve --model local/splash-model --host 127.0.0.1 --port 8082 --verify-rows all
 ```
 
-`ample-splash launch` binds `--model-dir` to the child process (allowing `--model OWNER/REPO[:VARIANT]` as the served API model ID when a local `--model-dir` is pinned, and accepting Splash 1.8.2 flags such as `--verify-rows all`), enforces `HF_HUB_OFFLINE=1`, verifies `/v1/models` against the attested model, requires `--host-keys` (in `ample.weights-host-keys.v1` format, generated automatically on macOS by `ample-ctl init-keys` at `etc/keys/model-proof-host-keys.json`) when verifying a signed manifest, and never harvests ambient `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` environment variables. `LoadRecord` records `engine.name == "splash"`, `engine.mode["mode"] == "splash"`, `splash_version`, `api_format` (`openai` | `anthropic` | `dual`), `fused_metal_kernels`, `speculative_decoding`, `draft_model_fingerprint`, `capability_tier`, and `toploc_enabled`.
+`ample-splash launch` automatically stages Hugging Face Hub cache directories (`models--...` or `snapshots/<rev>` containing symlinks into `../../blobs/`) into a clean read-only zero-copy APFS clone (`cp -cL` on macOS; hardlinks on Linux) under `<load_record_dir.parent>/models/<slug>-<hash8>/`, preventing escaping-symlink errors and live HF cache TOCTOU mutations. You only need to pass `--model-dir` once — when `--model-dir` is not repeated after `--`, `ample-splash` automatically injects `--model-dir <staged_dir>` and `--offline` into `splash serve`. It also accepts `--model OWNER/REPO[:VARIANT]` as the served API model ID and Splash 1.8.2 flags such as `--verify-rows all`, enforces `HF_HUB_OFFLINE=1`, verifies `/v1/models` against the attested model, requires `--host-keys` (in `ample.weights-host-keys.v1` format, generated automatically on macOS by `ample-ctl init-keys` at `etc/keys/model-proof-host-keys.json`) when verifying a signed manifest, and never harvests ambient `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` environment variables. `LoadRecord` records `engine.name == "splash"`, `engine.mode["mode"] == "splash"`, `splash_version`, `api_format` (`openai` | `anthropic` | `dual`), `fused_metal_kernels`, `speculative_decoding`, `draft_model_fingerprint`, `capability_tier`, and `toploc_enabled`.
 
 ### 3. Run OpenAI or Anthropic canaries and capture receipts
 
+Run a deterministic `temperature=0` canary over OpenAI (`/v1/chat/completions`) or Anthropic (`/v1/messages`):
+
 ```bash
-# Deterministic temperature=0 canary over OpenAI (/v1/chat/completions) or Anthropic (/v1/messages)
 ample-splash canary \
   --base-url http://127.0.0.1:8082 \
   --model splash-prod-metal \
@@ -437,13 +445,13 @@ ample-splash canary \
   --out "$PREFIX/var/canaries/splash-canary.json"
 ```
 
-For `C1`–`C4` receipts on **both** Splash's OpenAI `/v1/chat/completions` endpoint and Anthropic `/v1/messages` endpoint, place `receipts-proxy --upstream http://127.0.0.1:8082` in front of Splash with **`RECEIPTS_PROXY_MODEL_PROOF=false`** (omit `--model-proof`, because Splash rejects OpenAI `logprobs: true` requests with `HTTP 400`). `/v1/messages` is recorded as signed `OPAQUE` receipts with `X-Ample-Statement-Id` and `X-Ample-Call-Id` forwarded upstream, and thinking-model `reasoning_content` / `thinking` blocks are supported during deterministic canaries. You can also wrap Anthropic calls directly in Python via `ample-receipts-client`.
+For `C1`–`C4` receipts on **both** Splash's OpenAI `/v1/chat/completions` endpoint and Anthropic `/v1/messages` endpoint, place `receipts-proxy --upstream http://127.0.0.1:8082` in front of Splash with **`RECEIPTS_PROXY_MODEL_PROOF=false`** (omit `--model-proof`, because Splash rejects OpenAI `logprobs: true` requests with `HTTP 400`). When using **`splash pi`**, run `ample setup --engine splash --harness splash-pi` so Ample Proxy listens on `127.0.0.1:8000` and Splash listens on internal `127.0.0.1:8082` — `splash pi` then routes natively through Ample without overwriting `models.json`. `/v1/messages` is recorded as signed `OPAQUE` receipts with `X-Ample-Statement-Id` and `X-Ample-Call-Id` forwarded upstream, and thinking-model `reasoning_content` / `thinking` blocks are captured automatically into Console history whenever `store_history=true`.
 
 ## 08 Notes for vLLM, SGLang, PyTorch/MPS, and Hosted APIs
 
 - **vLLM &amp; SGLang:** Install **both** `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl` into your inference engine venv (`pip install --no-deps ./ample_receipts_service-*.whl ./model-proof/ample_model_proof_hook-*.whl`). See [Self-hosted model proof](/verification/model-proof) for Helm `modelProof.enabled: true` + `modelProof.engine` (`"sglang"`, `"vllm"`, `"unsloth"`, `"llama.cpp"`, `"ollama"`, `"mlx"`, or `"splash"`) and calibrated logprobs rescoring.
 - **PyTorch / Transformers (CUDA, ROCm, CPU, Apple MPS):** Wrap outbound calls with [Python client SDK](/sdk/python-client) for `C1`–`C4` receipts; use `TorchEngine` (`ample.evidence.model_proof.engines`, including `device="mps"` on Apple Silicon) for offline reference rescoring and canary verification. *(From an Ample source checkout, operators can also run the diagnostic script `ops/macos_kernel_smoke.py` for MPS parity checks.)*
-- **Hosted APIs (OpenAI, Anthropic):** Install `ample-receipts-client[httpx2]==0.5.2` (see [Quickstart](/quickstart)) or place `receipts-proxy` in front of your OpenAI-compatible or Anthropic base URL. Because closed-weight providers do not expose weight files or verifiable hidden states, receipts reach up to `C4` (with optional `P2` tool-run proofs) and intentionally omit `C5`.
+- **Hosted APIs (OpenAI, Anthropic):** Install `ample-receipts-client[httpx2]==0.6.0` (see [Quickstart](/quickstart)) or place `receipts-proxy` in front of your OpenAI-compatible or Anthropic base URL. Because closed-weight providers do not expose weight files or verifiable hidden states, receipts reach up to `C4` (with optional `P2` tool-run proofs) and intentionally omit `C5`.
 
 ## 09 Honest architectural limits
 

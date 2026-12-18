@@ -1,13 +1,57 @@
 ---
 title: "Quickstart"
-description: "Initialize Ample, record signed calls from Python, export auditor files, verify a bundle offline with an HTML report, and test tamper detection."
+description: "Install Ample in one line with interactive ample setup (C2/C3/C4/C5-Lite + automatic agent harness wiring), inspect multi-badge proofs in Ample Console, or capture calls from Python and verify offline."
 ---
 
-This walkthrough covers the full loop: installing the Apache-2.0 packages, recording signed calls from Python, handing off public files to an auditor, verifying offline, and checking a selective reveal.
+Start from a signed license in [`portal.isrm.ai`](https://portal.isrm.ai) with the **1-line installer** and interactive `ample setup` wizard, or instrument a Python application directly with the Apache-2.0 SDK and offline verifier.
 
 <Tip>
-  **Just received your signed license from [`portal.isrm.ai`](https://portal.isrm.ai)?** Start with [From signed license to first verified receipt](/portal/from-license-to-receipts) to download and deploy your self-hosted Ample service first, then return here to connect your Python app.
+  **Need your license or pull token first?** Open [`portal.isrm.ai`](https://portal.isrm.ai), download `ample-license.json` from **Tab `01 Overview & License`**, and create a pull token in **Tab `02 Downloads & Tokens`**. See [From signed license to first verified receipt](/portal/from-license-to-receipts) for the full Day-1 walkthrough.
 </Tip>
+
+## 01 1-Line Quick Install (`macOS Apple Silicon` & `Ubuntu Linux`)
+
+<Steps>
+  <Step title="Run the signed 1-line installer">
+    Paste this single command directly into interactive `zsh` or `bash` (replace `<PULL_TOKEN>` with your pull token from Tab `02`):
+
+    ```bash
+    curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
+    ```
+
+    `install.sh` pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), queries `/v1/catalog` for the latest `service-v0.6.0` bundle (automatically selecting `-macos-arm64.tar.gz` on Apple Silicon or `.tar.gz` on Ubuntu `x86_64`), verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, ensures Python `3.12` and PostgreSQL `16`, installs the kit, mounts your license (`0600`), initializes keys and the ledger, starts services, and launches interactive `ample setup`.
+
+    *(For air-gapped hosts or explicit manual `curl` + `ssh-keygen -Y verify` verification, see [Pull tokens & private downloads](/portal/downloads-and-tokens).)*
+  </Step>
+
+  <Step title="Complete interactive ample setup">
+    `ample setup` runs automatically at the end of `install.sh` (or anytime later via `ample setup`, with `--yes` / flags for scripted installs) and configures your full proof stack in one guided pass:
+
+    1. **Inference engine (`C5` / `C5-Lite` or hosted):** Auto-discovers running local servers (`:8000`, `:8082`, `:11434`, `:30000`) and local model caches (`~/.cache/huggingface/hub`, `~/.ollama/models`, `~/ample-models`) across **Splash**, **Apple MLX**, **llama.cpp**, **Ollama**, **vLLM**, **SGLang**, **Unsloth**, or **Hosted APIs** (`OpenAI`/`Anthropic`), writing `0600` `engine.env` and `proxy.env`.
+    2. **Automatic agent harness wiring:** Auto-detects installed harnesses (**`pi`**, **`splash pi`**, **Claude Code**, **Codex CLI**, **Hermes**, **Cursor**, **Aider**, **OpenCode**, **Cline/Roo**), writes a timestamped `*.ample.bak` backup before patching, and configures each harness to route through `receipts-proxy`. When **`splash pi`** is selected, `ample setup` binds **Ample Proxy to `127.0.0.1:8000`** and **Splash to internal `127.0.0.1:8082`** so `splash pi` routes natively through Ample without fighting `models.json`. Roll back anytime with `ample setup --undo-harnesses`.
+    3. **Out-of-the-box `C2` + `C3` + `C4` + `C5`/`C5-Lite`:**
+       - **`C2` Signed Ledger:** Enabled automatically; embedded production licensing public keys verify `ample-license.json` offline with zero extra env vars.
+       - **`C3` RFC 3161 TSA (ON by default):** Uses DigiCert (`http://timestamp.digicert.com`), FreeTSA (`https://freetsa.org/tsr`), or a custom TSA URL, pins the TSA certificate, and starts the background anchor worker.
+       - **`C4` WORM Anchoring (1-select choice):** Pick **AWS S3 / Cloudflare R2 Object Lock (`COMPLIANCE`)**, **Local MinIO WORM** (`127.0.0.1:9000`, 30-day `COMPLIANCE` bucket `ample-worm-anchors` with random credentials in `0600` `anchor.env`), or **Skip**.
+       - **Health check & Console admin:** Creates your local Console admin user, verifies `/readyz` with Bearer auth, runs an initial anchor pass, and prints your active proof levels (`[C2] [C3] [C4] [C5-Lite]`), Console URL (`http://127.0.0.1:8081`), and wired harnesses.
+
+    <Warning>
+      **Honest single-host `C4` MinIO caveat:** Local MinIO WORM lets you exercise full `C4` anchoring and auditor bucket exports immediately on a single workstation, but an attacker with root access to that host can still destroy or replace the local MinIO data directory. For production root-compromise isolation, select an independent off-host **AWS S3** or **Cloudflare R2** `COMPLIANCE` Object Lock bucket controlled by a separate account.
+    </Warning>
+  </Step>
+
+  <Step title="Inspect multi-badge proofs and Agent Runs in Ample Console">
+    Open `http://127.0.0.1:8081` and run a prompt from any wired harness (`pi`, `splash pi`, `Claude Code`, `Codex CLI` over `/v1/responses`, `Hermes`, `Cursor`, or `Aider`).
+
+    - **Multi-badge proof pills:** Every call in **Live Stream**, **History & Inspector**, and offline HTML reports displays every earned proof badge — `[C2]`, `[C3 · TSA]`, `[C4 · WORM]`, and `[C5-Lite · Load]` or `[C5 · Model Proof]` — computed live from both `ANCHOR_PUBLISHED` coverage and model-proof records.
+    - **Automatic Agent Run & nested subagent threading:** Multi-turn agent loops and spawned subagents (including `pi-subagents`) group automatically into threaded runs (`run-... · 5 steps · 2 subagents`) with `Declared` vs `Inferred` correlation tags.
+    - **Structured inspection:** Open the Inspector Drawer to review the 4-row Proof Level Checklist (`C2 Signed Ledger`, `C3 RFC 3161 TSA`, `C4 WORM Anchor`, `C5 / C5-Lite Model Identity`) plus structured **Reasoning**, **Tool Calls**, and **Tool Results** cards captured whenever `store_history=true`.
+  </Step>
+</Steps>
+
+## 02 Python SDK & offline verification loop
+
+If you prefer in-process Python capture (Apache-2.0) or want to verify an exported bundle offline, follow these steps:
 
 <Steps>
   <Step title="Install the client SDK and offline verifier">
@@ -15,11 +59,11 @@ This walkthrough covers the full loop: installing the Apache-2.0 packages, recor
 
     <CodeGroup>
     ```bash pip (with OpenAI / Anthropic SDK support)
-    pip install "ample-receipts-client[httpx2]==0.5.2" ample-receipts-verifier==0.5.2
+    pip install "ample-receipts-client[httpx2]==0.6.0" ample-receipts-verifier==0.6.0
     ```
 
     ```bash uv
-    uv pip install "ample-receipts-client[httpx2]==0.5.2" ample-receipts-verifier==0.5.2
+    uv pip install "ample-receipts-client[httpx2]==0.6.0" ample-receipts-verifier==0.6.0
     ```
     </CodeGroup>
   </Step>
@@ -89,7 +133,7 @@ This walkthrough covers the full loop: installing the Apache-2.0 packages, recor
           --report ./audit-report.html
         ```
       </Tab>
-      <Tab title="Unified ample CLI (source checkout)">
+      <Tab title="Unified ample CLI">
         ```bash
         ample verify bundle ./bundle \
           --keys ./for-auditor/ledger-keys.json \
@@ -125,17 +169,19 @@ This walkthrough covers the full loop: installing the Apache-2.0 packages, recor
       --out ./reveal-01
     ```
 
-    The auditor checks the reveal offline against the signed receipt:
+    Verify the unmodified bytes offline (exits `0`, prints `MATCH`):
 
     ```bash
-    # Unmodified bytes -> exit 0, prints MATCH
     python -I -B -m ample_replay.verify reveal-call \
       --receipt ./reveal-01/receipt.txt \
       --part response_body \
       --data-file ./reveal-01/response_body.bin \
       --salt-file ./reveal-01/response_body.salt
+    ```
 
-    # Edit a single word in a copy -> exit 1, prints MISMATCH: COMMITMENT_DIFFERS
+    Edit a single word in a copy and re-run to confirm tamper detection (exits `1`, prints `MISMATCH: COMMITMENT_DIFFERS`):
+
+    ```bash
     sed 's/fast/slow/' ./reveal-01/response_body.bin > /tmp/response_body_edited.bin
     python -I -B -m ample_replay.verify reveal-call \
       --receipt ./reveal-01/receipt.txt \
@@ -149,8 +195,8 @@ This walkthrough covers the full loop: installing the Apache-2.0 packages, recor
 ## Next steps
 
 - Review [Architecture overview](/architecture/overview) and [Guarantees and limits](/architecture/guarantees-and-limits).
-- Capture OpenAI-compatible agent traffic without changing app code in [Proxy sidecar](/sdk/proxy-sidecar).
+- Configure agent harnesses, `/v1/responses`, and automatic subagent threading in [Proxy sidecar](/sdk/proxy-sidecar).
+- Explore multi-badge Console proof display and nested subagent timelines in [Self-hosted Console & Searchable History](/deployment/console-and-history).
 - Audit multi-step tool calls and headless browser runs in [Agent run verification](/verification/agent-runs).
-- Compare vLLM, SGLang, Unsloth, Apple Silicon MLX (`mlx-lm`), llama.cpp (`llama-server`), Ollama, Splash, PyTorch/MPS, and Hosted APIs in [Inference servers &amp; selection guide](/deployment/inference-servers).
-- Prove which model weights served a call on self-hosted open-weight engines in [Model proof](/verification/model-proof).
-- Deploy natively on Apple Silicon Macs with Apple MLX (`mlx-lm`), Metal `llama-server`, Ollama, or Splash in [macOS Apple Silicon (arm64)](/deployment/macos).
+- Compare vLLM, SGLang, Unsloth, Apple Silicon MLX (`mlx-lm`), llama.cpp (`llama-server`), Ollama, Splash, PyTorch/MPS, and Hosted APIs in [Inference servers & selection guide](/deployment/inference-servers).
+- Deploy natively on Apple Silicon Macs in [macOS Apple Silicon (arm64)](/deployment/macos).

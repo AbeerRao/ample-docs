@@ -1,6 +1,6 @@
 ---
 title: "Self-hosted Console & Searchable History"
-description: "Permanent searchable AI call history, live real-time receipt counter, hybrid local/S3 blob store, Admin/Analyst/Auditor RBAC, and optional default-off background tamper check."
+description: "Permanent searchable AI call history, multi-badge proof display ([C2] [C3 · TSA] [C4 · WORM] [C5-Lite · Load] / [C5 · Model Proof]), automatic Agent Run + nested subagent timelines, structured reasoning/tool-call inspection, and Admin/Analyst/Auditor RBAC."
 ---
 
 The **Ample Console** is a unified, self-hosted web application (`ample_receipts.console`) that runs entirely inside your own VPC, Kubernetes cluster, or Ubuntu VM. It pairs Ample's immutable zero-plaintext ledger with an optional permanent searchable history store and a live real-time receipt stream — while sending **zero data to ISRM Labs** (`portal.isrm.ai` remains strictly commercial for licenses, pull tokens, and billing).
@@ -22,11 +22,14 @@ Searchable plaintext payloads live in additive PostgreSQL tables (`call_payloads
 
 ## 02 The four Console views
 
-The Console runs as an isolated ASGI service (`AMPLE_CONSOLE_PORT=8081` or behind nginx/Ingress at `/console`) with strict CSP (`script-src 'self'`, `style-src 'self'`, zero inline scripts/handlers), `__Host-` `HttpOnly` `SameSite=Lax` cookies, CSRF `Origin` + `X-Ample-CSRF` enforcement, and brute-force login rate limiting.
+The Console runs as an isolated ASGI service (`AMPLE_CONSOLE_PORT=8081` or behind nginx/Ingress at `/console`) with strict CSP (`script-src 'self'`, `style-src 'self'`, zero inline scripts/handlers), `__Host-` `HttpOnly` `SameSite=Lax` cookies, CSRF `Origin` + `X-Ample-CSRF` enforcement, brute-force login rate limiting, and unauthenticated `GET /healthz` (`{"ok": true, "service": "ample-console"}`) + `GET /readyz` (verifies PostgreSQL reachability) health probes.
 
-1. **`01 Live Stream` (all roles):** Real-time animated counters (`Total Verified Receipts`, `Calls / min`, `Chain Height`, `Last C3 TSA`, `Last C4 WORM`), live Server-Sent Events (`GET /console/api/stream` backed by PostgreSQL `LISTEN/NOTIFY` with **zero plaintext** on the wire) showing live `C2 -> C3 -> C4` upgrades, and a 1-click **Verify Chain Now** action.
-2. **`02 History & Search` (`Admin` and `Analyst`):** Instant full-text search across prompts, answers, reasoning, tool names/args, models, and labels, plus a threaded **Conversation & Agent-Run Drawer** (`Prompt` -> collapsible `Reasoning` -> `Tool Calls` -> `Local P2 Tool Output` -> `Final Answer` -> `Model Weight Proof`), **1-Click Verify** (`VERIFIED · C4` or red `TAMPERED`), **1-Click Export Selective Reveal**, and `Admin`-only **Redact payload** (requires a reason and leaves the immutable ledger intact).
-3. **`03 Audit & Export` (all roles including `Auditor`):** Export zero-plaintext `ample-receipt-bundle-v1` archives and standalone offline HTML audit reports for any date range, or upload and verify a selective reveal package directly in the UI.
+1. **`01 Live Stream` (all roles):** Real-time animated counters (`Total Verified Receipts`, `Calls / min`, `Chain Height`, `Last C3 TSA`, `Last C4 WORM`), live Server-Sent Events (`GET /console/api/stream` backed by PostgreSQL `LISTEN/NOTIFY` with **zero plaintext** on the wire) showing live multi-badge proof pills (`[C2]` `[C3 · TSA]` `[C4 · WORM]` `[C5-Lite · Load]` / `[C5 · Model Proof]`), and a 1-click **Verify Chain Now** action.
+2. **`02 History & Search` (`Admin` and `Analyst`):** Instant full-text search across prompts, answers, reasoning, tool names/args, models, and labels, with:
+   - **Multi-badge proof pills on every row:** Computes `proof_badges` accurately from both live `ANCHOR_PUBLISHED` coverage (`C3` TSA and `C4` WORM) and `model_proof` (`C5-Lite` or `C5`), so `C5-Lite` never hides missing or present `C3`/`C4`. Filtering by any badge (`C3`, `C4`, `C5-Lite`, `C5`) matches every call carrying that badge.
+   - **Automatic Agent Run & nested subagent timelines:** Displays `run_id`, step count, and subagent count (`run-... · 5 steps · 2 subagents`) with subtle `Declared` vs `Inferred` correlation tags, plus the full multi-step and nested child-run timeline inside the Inspector Drawer.
+   - **4-row Proof Level Checklist & structured inspection:** The Inspector Drawer shows `C2 Signed Ledger`, `C3 RFC 3161 TSA`, `C4 WORM Anchor`, and `C5 / C5-Lite Model Identity`, alongside structured **Reasoning**, **Tool Calls**, and **Tool Results** cards populated automatically whenever `store_history=true` (even when `model_proof=false`), plus **1-Click Verify**, **1-Click Export Selective Reveal**, and `Admin`-only **Redact payload** (requires a reason and leaves the immutable ledger intact).
+3. **`03 Audit & Export` (all roles including `Auditor`):** Export zero-plaintext `ample-receipt-bundle-v1` archives and standalone offline HTML audit reports (including multi-badge proof rows) for any date range, or upload and verify a selective reveal package directly in the UI.
 4. **`04 Trust & Settings`:** Live health cards for the ledger chain, RFC 3161 TSA (`C3`), WORM bucket (`C4`), built-in Model Proof status, offline license expiry countdown, 1-click `ample.usage-report.v1` monthly export, and the optional **Background Integrity Check** toggle.
 
 ## 03 Built-in roles (RBAC) and database isolation
@@ -47,14 +50,19 @@ In PostgreSQL, the dedicated read-only / auditor role has `SELECT` only on `ledg
 
 Two authentication adapters ship out of the box (available across all 4 tiers):
 
-1. **Local accounts (`authMode: "local"` / `auth_mode = "local"`):** scrypt-hashed passwords stored in `console_users` inside your tenant database. Manage accounts via the CLI:
+1. **Local accounts (`authMode: "local"` / `auth_mode = "local"`):** scrypt-hashed passwords stored in `console_users` inside your tenant database. Manage accounts via the CLI (or automatically during `ample setup`):
+
+   On Ubuntu VM (`receipts-kit`):
+
    ```bash
-   # On Ubuntu VM (receipts-kit)
    sudo receipts-kit console-user add --email security@example.com --role admin
    sudo receipts-kit console-user add --email auditor@auditfirm.example --role auditor
    sudo receipts-kit console-user list
+   ```
 
-   # In Kubernetes (exec into the console or api pod)
+   In Kubernetes (exec into the console or api pod):
+
+   ```bash
    python -m ample_receipts.console.cli user add --email analyst@example.com --role analyst
    ```
 2. **Trusted reverse-proxy headers (`authMode: "proxy_header"` / `auth_mode = "proxy_header"`):** Integrates immediately with Cloudflare Access, Authelia, or `oauth2-proxy` (bridging Okta, Entra ID, and Google Workspace). Fail-closed: requires explicit trusted proxy CIDRs (`console.trustedProxy.cidrs` / `trusted_proxy_cidrs`) before any identity header is accepted.

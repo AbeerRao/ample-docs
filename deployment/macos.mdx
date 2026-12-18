@@ -1,53 +1,75 @@
 ---
 title: "macOS Apple Silicon (arm64)"
-description: "Install and operate Ample natively on Apple Silicon macOS with the macosx_arm64 release bundle, launchd services, Homebrew PostgreSQL 16, native Apple MLX (mlx-lm) full C5 Model Proof, Metal llama-server, Ollama, and Splash."
+description: "1-line Quick Install and interactive ample setup for native Apple Silicon macOS (macosx_arm64): launchd services, C2/C3/C4/C5-Lite out of the box, automatic agent harness wiring (including splash pi port-swap), Apple MLX, llama.cpp, Ollama, and Splash."
 ---
 
-Ample ships a native **macOS Apple Silicon (`arm64`)** release bundle (`ample-receipts-service-<version>-macos-arm64.tar.gz`) containing Mach-O `arm64` compiled wheels, `launchd` service templates, `receipts-proxy`, and built-in Model Proof hooks — so you can run the full receipts ledger, self-hosted Ample Console, and native Apple Silicon Metal inference (**Apple MLX `mlx-lm`**, **`llama.cpp` `llama-server`**, **Ollama Metal**, and **Splash**) directly on macOS 13+ without a Linux VM.
+Ample ships a native **macOS Apple Silicon (`arm64`)** release bundle (`ample-receipts-service-0.6.0-macos-arm64.tar.gz`) containing Mach-O `arm64` compiled wheels, hardened `launchd` service templates, `receipts-proxy`, built-in Model Proof hooks, and interactive `ample setup` — so you can run the full `C2`/`C3`/`C4`/`C5`-`C5-Lite` receipts stack, self-hosted Ample Console, and native Apple Silicon Metal inference (**Apple MLX `mlx-lm`**, **`llama.cpp` `llama-server`**, **Ollama Metal**, and **Splash**) directly on macOS 13+ without a Linux VM.
 
 <Warning>
-  **Why the Ubuntu Linux kit cannot run natively on macOS:** The Ubuntu VM kit (`deploy/receipts-kit/`) and standard Linux tarball ship Linux ELF `x86_64` shared libraries (`.so`), `systemd` unit files, and Ubuntu `nginx` layout. Neither Linux ELF binaries nor `systemd` execute natively on Darwin `arm64`. Always use `ample-receipts-service-<version>-macos-arm64.tar.gz` for native macOS installs (or run the Linux container image inside Docker / OrbStack as shown in Section `06` below).
+  **Why the Ubuntu Linux kit cannot run natively on macOS:** The Ubuntu VM kit (`deploy/receipts-kit/`) and standard Linux tarball ship Linux ELF `x86_64` shared libraries (`.so`), `systemd` unit files, and Ubuntu `nginx` layout. Neither Linux ELF binaries nor `systemd` execute natively on Darwin `arm64`. Always use `install.sh` (which auto-selects `-macos-arm64.tar.gz` on Darwin `arm64`) or `ample-receipts-service-0.6.0-macos-arm64.tar.gz` for native macOS installs (or run the Linux container image inside Docker / OrbStack as shown in Section `07` below).
 </Warning>
 
-## 01 Prerequisites
+## 01 1-Line Quick Install & Interactive `ample setup`
+
+Paste this single comment-free command directly into interactive `zsh` or `bash` after downloading `ample-license.json` from **Tab `01`** and creating a pull token in **Tab `02`** of [`portal.isrm.ai`](https://portal.isrm.ai):
+
+```bash
+curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
+```
+
+`install.sh` performs the full verified Day-1 bootstrap automatically:
+1. Pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the latest `service-v0.6.0` `macosx_arm64` bundle, and verifies `ssh-keygen -Y verify` + `check-release.sh` fail-closed.
+2. Ensures Python `3.12` and Homebrew `postgresql@16` are available, installs the native kit under `~/Library/Application Support/Ample`, places `ample-license.json` at `0600` (verified offline against ISRM Labs' embedded production licensing public keys), creates the database, runs `init-keys`, `db-upgrade`, `ledger-open`, starts core `launchd` agents, and launches interactive `ample setup`.
+
+### What interactive `ample setup` configures on macOS
+
+- **Inference engine (`C5` / `C5-Lite` or hosted):** Auto-discovers running local servers (`:8000`, `:8082`, `:11434`, `:30000`) and local model caches (`~/.cache/huggingface/hub`, `~/.ollama/models`, `~/ample-models`) across **Splash**, **Apple MLX**, **llama.cpp**, **Ollama**, or **Hosted APIs**. Writes `0600` `engine.env` managed by `com.isrm.ample-engine`, automatically sets `RECEIPTS_PROXY_MODEL_PROOF=false` for Splash (which rejects `logprobs: true`) and `true` where supported, and enables `RECEIPTS_PROXY_CAPTURE_REASONING=true`.
+- **Automatic agent harness wiring:** Auto-detects installed harnesses (`pi`, `splash pi`, **Claude Code**, **Codex CLI** over `/v1/responses`, **Hermes**, **Cursor**, **Aider**, **OpenCode**, **Cline/Roo**), writes a timestamped `*.ample.bak` backup first (never overwriting an existing original backup), and patches configs atomically.
+  - **`splash pi` port-swap:** Because `splash pi` rewrites `~/.pi/agent/models.json` to target `:8000`, selecting `splash pi` configures **Ample Proxy on `127.0.0.1:8000`** and **Splash on internal `127.0.0.1:8082`** so `splash pi` routes natively through Ample without fighting `models.json`.
+  - **Optional deterministic run-id hook:** Can install a lightweight hook/extension for `pi` or Claude Code that stamps `X-Ample-Run-Id` and `X-Ample-Parent-Run-Id` (in addition to `receipts-proxy`'s automatic zero-config thread inference).
+  - **Clean rollback:** Revert all patched harness configs anytime via `ample setup --undo-harnesses`.
+- **Out-of-the-box `C2` + `C3` + `C4` anchoring:**
+  - **`C3` RFC 3161 TSA (ON by default):** DigiCert (`http://timestamp.digicert.com`), FreeTSA (`https://freetsa.org/tsr`), or a custom URL; pins the TSA certificate and enables continuous `com.isrm.ample-anchor`.
+  - **`C4` WORM Anchoring (1-select choice):** Choose (1) **AWS S3 / Cloudflare R2 Object Lock (`COMPLIANCE`)** (`bucket-check --probe`), (2) **Local MinIO WORM** (`127.0.0.1:9000`, 30-day `COMPLIANCE` bucket `ample-worm-anchors`, random credentials in `0600` `anchor.env`, managed by `com.isrm.ample-minio`), or (3) **Skip**.
+- **Console admin & end-to-end health check:** Creates your local Console admin user, verifies `/readyz` with Bearer authentication, checks proxy-to-engine connectivity, runs an initial anchor pass, and prints your active proof levels (`Active Proof Levels: [C2] [C3] [C4] [C5-Lite]`), Console URL (`http://127.0.0.1:8081`), and wired harnesses.
+
+<Warning>
+  **Honest single-host `C4` MinIO caveat:** Local `com.isrm.ample-minio` lets you run and audit full `C4` WORM anchoring on a single Mac immediately, but an attacker with root access to that same Mac can still destroy or replace the local MinIO volume. For production root-compromise isolation, configure an independent off-host **AWS S3** or **Cloudflare R2** `COMPLIANCE` Object Lock bucket controlled by a separate account.
+</Warning>
+
+## 02 Prerequisites (manual installs)
 
 - **Hardware &amp; OS:** Apple Silicon Mac (`uname -s == Darwin`, `uname -m == arm64`), macOS 13 (Ventura) or newer. Intel (`x86_64`) Macs are refused by the native installer.
 - **Python:** Python `3.12` (for example via Homebrew `brew install python@3.12`).
 - **PostgreSQL 16:** Local Homebrew `postgresql@16` (`brew install postgresql@16 && brew services start postgresql@16`) or an external PostgreSQL 16 server reachable via `AMPLE_RECEIPTS_DATABASE_URL`. If initializing a standalone cluster with `initdb` / `pg_ctl` on macOS, export `LC_ALL=en_US.UTF-8` when `LC_ALL` is unset.
 - **Signed license &amp; pull token:** Download `ample-license.json` from **Tab `01 Overview & License`** and create a pull token in **Tab `02 Downloads & Tokens`** of [`portal.isrm.ai`](https://portal.isrm.ai).
 
-## 02 Download, verify, and install the native macOS kit
+## 03 Air-gapped / manual download, verification, and kit installation
 
-Download `ample-receipts-service-0.5.2-macos-arm64.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens &amp; private downloads](/portal/downloads-and-tokens)), then verify OpenSSH `SSHSIG` signatures and SHA-256 digests before running `install-kit.sh`:
+If you prefer manual verification instead of `install.sh`, download `ample-receipts-service-0.6.0-macos-arm64.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens &amp; private downloads](/portal/downloads-and-tokens)), then fetch ISRM Labs' pinned release signing key in the parent directory, verify OpenSSH `SSHSIG` signatures, unpack, confirm inner checksums, and enter the verified directory:
 
 ```bash
-# Fetch ISRM Labs' pinned release signing key in the parent directory (NOT inside the unpacked bundle)
 curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
-
-# Verify OpenSSH SSHSIG signature over SHA256SUMS before unpacking
 ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release \
   -s SHA256SUMS.sig < SHA256SUMS
-
-# Unpack, confirm the inner SHA256SUMS matches, and verify every bundled file (must end with "OK")
-tar -xzf ample-receipts-service-0.5.2-macos-arm64.tar.gz
-cmp -s SHA256SUMS ample-receipts-service-0.5.2-macos-arm64/SHA256SUMS
-sh ample-receipts-service-0.5.2-macos-arm64/check-release.sh \
-  ample-receipts-service-0.5.2-macos-arm64 ./release-signing-key.pub ./SHA256SUMS.sig
-
-cd ample-receipts-service-0.5.2-macos-arm64
-# If downloaded via a browser, clear macOS Gatekeeper quarantine before running binaries:
-# xattr -dr com.apple.quarantine .
+tar -xzf ample-receipts-service-0.6.0-macos-arm64.tar.gz
+cmp -s SHA256SUMS ample-receipts-service-0.6.0-macos-arm64/SHA256SUMS
+sh ample-receipts-service-0.6.0-macos-arm64/check-release.sh \
+  ample-receipts-service-0.6.0-macos-arm64 ./release-signing-key.pub ./SHA256SUMS.sig
+cd ample-receipts-service-0.6.0-macos-arm64
 ```
 
-Each macOS bundle contains:
-- `ample_receipts_service-0.5.2-cp312-cp312-macosx_<major>_0_arm64.whl` (compiled Mach-O `arm64` object-code wheel with preserved `entry_points.txt` and `codesign --verify` checks)
+*(If downloaded via a browser, clear macOS Gatekeeper quarantine before running binaries with `xattr -dr com.apple.quarantine .`.)*
+
+Each `v0.6.0` macOS bundle contains:
+- `ample_receipts_service-0.6.0-cp312-cp312-macosx_<major>_0_arm64.whl` (compiled Mach-O `arm64` object-code wheel with embedded production licensing public keys, preserved `entry_points.txt`, and `codesign --verify` checks)
 - `requirements-service.txt` (hash-pinned dependencies)
 - `macos-kit/` (`install-kit.sh`, `uninstall-kit.sh`, `launchd/` plists, `README.md`)
 - `proxy/` (`deploy/receipts-proxy/`)
-- `model-proof/` (`ample_model_proof_hook-0.5.2-py3-none-any.whl`, `llama-cpp/` C++ TOPLOC patch, and `README.md`)
+- `model-proof/` (`ample_model_proof_hook-0.6.0-py3-none-any.whl`, `llama-cpp/` C++ TOPLOC patch, and `README.md`)
 - `LICENSE`, `check-release.sh`, `VERSIONS`, `PROVENANCE.json`, and `SHA256SUMS`
 
-`install-kit.sh` installs **both** `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl` into `<prefix>/venv`, creates `var/load-records`, `var/call-records`, and `var/manifests`, and symlinks `ample`, `ample-ctl`, `ample-mlx-server`, `ample-llama-server`, `ample-ollama`, and `ample-splash` into `<prefix>/bin/`.
+`install-kit.sh` installs **both** `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl` into `<prefix>/venv`, creates `var/load-records`, `var/call-records`, `var/manifests`, and `var/vaults/reasoning`, and symlinks `ample`, `ample-ctl`, `ample-mlx-server`, `ample-llama-server`, `ample-ollama`, and `ample-splash` into `<prefix>/bin/`.
 
 Choose user-scoped **LaunchAgents** (default, no `sudo` required) or system-wide **LaunchDaemons** (runs under a dedicated non-root service user, never UID `0`):
 
@@ -82,129 +104,100 @@ Choose user-scoped **LaunchAgents** (default, no `sudo` required) or system-wide
 | `--start` | Load and start the `launchd` services immediately after install |
 | `--dry-run` | Print planned actions without modifying the filesystem |
 
-To uninstall the services and binaries while preserving your configuration, keys, and PostgreSQL/blob data:
+To uninstall the services and binaries while preserving your configuration, keys, and PostgreSQL/blob data (add `--purge-data` only when you explicitly intend to delete `<prefix>` data and config):
 
 ```bash
 ./macos-kit/uninstall-kit.sh
-# Add --purge-data only when you explicitly intend to delete <prefix> data and config
 ```
 
-## 03 `launchd` services and `ample-ctl`
+## 04 `launchd` services and `ample-ctl`
 
-The installer registers three loopback-bound `launchd` services and creates `<prefix>/bin/ample-ctl` (`version`, `db-upgrade`, `ledger-open`, `check`, `start`, `stop`, `status`). All three plists enforce `Umask=63` (`0077`) and keep **zero secrets** in plist XML; `<prefix>/bin/ample-launch.sh` refuses to start if its `.env` file is not mode `0600` or `0400`.
+`install-kit.sh` registers core loopback-bound `launchd` services plus optional managed agents for anchoring, local MinIO WORM, and your local inference engine. All plists enforce `Umask=63` (`0077`), keep **zero secrets** in plist XML, and run through `<prefix>/bin/ample-launch.sh` (which refuses to start if its `.env` file is not mode `0600` or `0400`). Service reloads use `launchctl kickstart -k` when already loaded (preventing macOS Error 5) and wait for `/readyz` with Bearer authentication.
 
-| `launchd` label | Plist file | Default bind | Environment file (`0600`) |
-|---|---|---|---|
-| `com.isrm.ample-receipts` | `com.isrm.ample-receipts.plist` | `127.0.0.1:8480` | `<prefix>/etc/receipts.env` |
-| `com.isrm.ample-console` | `com.isrm.ample-console.plist` | `127.0.0.1:8081` | `<prefix>/etc/console.env` |
-| `com.isrm.ample-proxy` | `com.isrm.ample-proxy.plist` | `127.0.0.1:8080` | `<prefix>/etc/proxy.env` |
+| `launchd` label | Plist file | Default bind | Environment / config (`0600`) | Status |
+|---|---|---|---|---|
+| `com.isrm.ample-receipts` | `com.isrm.ample-receipts.plist` | `127.0.0.1:8480` | `<prefix>/etc/receipts.env` | Always enabled |
+| `com.isrm.ample-console` | `com.isrm.ample-console.plist` | `127.0.0.1:8081` | `<prefix>/etc/console.env` | Always enabled (exposes `/healthz` + `/readyz`) |
+| `com.isrm.ample-proxy` | `com.isrm.ample-proxy.plist` | `127.0.0.1:8080` (or `:8000` for `splash pi`) | `<prefix>/etc/proxy.env` | Always enabled |
+| `com.isrm.ample-anchor` | `com.isrm.ample-anchor.plist` | Background worker | `<prefix>/etc/anchor.json` + `anchor.env` | Enabled when `anchor.json` exists (`ample-ctl anchor`) |
+| `com.isrm.ample-minio` | `com.isrm.ample-minio.plist` | `127.0.0.1:9000` | `<prefix>/etc/anchor.env` | Optional local WORM MinIO |
+| `com.isrm.ample-engine` | `com.isrm.ample-engine.plist` | `127.0.0.1:8082` | `<prefix>/etc/engine.env` | Optional managed local engine (`ample-ctl engine`) |
 
 ### Environment files (`<prefix>/etc/*.env`)
 
 1. **`receipts.env`:** `AMPLE_RECEIPTS_HOST`, `AMPLE_RECEIPTS_PORT`, `AMPLE_RECEIPTS_DATABASE_URL`, `AMPLE_RECEIPTS_TENANT`, `AMPLE_RECEIPTS_ISSUER`, `AMPLE_RECEIPTS_API_KEY_FILE`, `AMPLE_RECEIPTS_LEDGER_KEY_FILE`, `AMPLE_RECEIPTS_LICENSE_FILE`, `AMPLE_HISTORY_STORE_PAYLOADS`, `AMPLE_HISTORY_BLOB_DIR`.
 2. **`console.env`:** `AMPLE_CONSOLE_HOST`, `AMPLE_CONSOLE_PORT`, `AMPLE_CONSOLE_SECURE_COOKIES`, `AMPLE_RECEIPTS_DATABASE_URL`, `AMPLE_RECEIPTS_ISSUER`, `AMPLE_RECEIPTS_LICENSE_FILE`, `AMPLE_HISTORY_STORE_PAYLOADS`, `AMPLE_HISTORY_BLOB_DIR`.
-3. **`proxy.env`:** `RECEIPTS_PROXY_LISTEN_HOST`, `RECEIPTS_PROXY_LISTEN_PORT`, `RECEIPTS_PROXY_UPSTREAM`, `RECEIPTS_PROXY_RECEIPTS_SERVICE`, `RECEIPTS_PROXY_SPOOL`, `RECEIPTS_PROXY_SALT_KEY`, `RECEIPTS_PROXY_CLIENT_KEY`, `RECEIPTS_PROXY_API_KEY_FILE`, `RECEIPTS_PROXY_LEDGER_KEYS`, `RECEIPTS_PROXY_MODEL_PROOF`, plus `v0.5.2` defaults `RECEIPTS_PROXY_AUTO_INTRODUCE_KEY=true`, `RECEIPTS_PROXY_STORE_HISTORY=true`, `RECEIPTS_PROXY_LOAD_RECORD_DIR`, and `RECEIPTS_PROXY_CALL_RECORDS_DIR`.
+3. **`proxy.env`:** `RECEIPTS_PROXY_LISTEN_HOST`, `RECEIPTS_PROXY_LISTEN_PORT`, `RECEIPTS_PROXY_UPSTREAM`, `RECEIPTS_PROXY_RECEIPTS_SERVICE`, `RECEIPTS_PROXY_SPOOL`, `RECEIPTS_PROXY_SALT_KEY`, `RECEIPTS_PROXY_CLIENT_KEY`, `RECEIPTS_PROXY_API_KEY_FILE`, `RECEIPTS_PROXY_LEDGER_KEYS`, `RECEIPTS_PROXY_MODEL_PROOF`, plus `v0.6.0` defaults `RECEIPTS_PROXY_AUTO_INTRODUCE_KEY=true`, `RECEIPTS_PROXY_STORE_HISTORY=true`, `RECEIPTS_PROXY_CAPTURE_REASONING=true`, `RECEIPTS_PROXY_REASONING_VAULT_DIR`, `RECEIPTS_PROXY_LOAD_RECORD_DIR`, and `RECEIPTS_PROXY_CALL_RECORDS_DIR`.
 
-Generate local keys (including `etc/keys/model-proof-host.key` and `etc/keys/model-proof-host-keys.json` in `ample.weights-host-keys.v1` format), place your signed `ample-license.json` at the path configured in `AMPLE_RECEIPTS_LICENSE_FILE` (mode `0440` or `0600`), initialize PostgreSQL and open the ledger, then start the services:
+Generate local keys (including `etc/keys/model-proof-host.key` and `etc/keys/model-proof-host-keys.json`), place your signed `ample-license.json` at `AMPLE_RECEIPTS_LICENSE_FILE` (`0600`), initialize PostgreSQL, open the ledger, start the services, and launch `ample setup`:
 
 ```bash
 PREFIX="$HOME/Library/Application Support/Ample"
-
 "$PREFIX/bin/ample-ctl" init-keys
 "$PREFIX/bin/ample-ctl" db-upgrade
 "$PREFIX/bin/ample-ctl" ledger-open
 "$PREFIX/bin/ample-ctl" check
 "$PREFIX/bin/ample-ctl" start
 "$PREFIX/bin/ample-ctl" status
+"$PREFIX/bin/ample" setup
 ```
 
-Once running, the self-hosted **Ample Console** is available locally at `http://127.0.0.1:8081`.
+Manage the anchor worker and local inference engine directly via `ample-ctl`:
 
-## 04 Wiring native Apple Silicon Metal inference engines
+```bash
+"$PREFIX/bin/ample-ctl" anchor status
+"$PREFIX/bin/ample-ctl" anchor run-once
+"$PREFIX/bin/ample-ctl" engine status
+```
+
+Once running, the self-hosted **Ample Console** is available locally at `http://127.0.0.1:8081` (health probes at `GET /healthz` and `GET /readyz`).
+
+## 05 Wiring native Apple Silicon Metal inference engines
 
 By default, `proxy.env` points `RECEIPTS_PROXY_UPSTREAM` to `http://127.0.0.1:8082`. Always store manifests, load records, and call records under user-writable macOS paths (`"$HOME/Library/Application Support/Ample/var/..."`) rather than Linux root-only `/var/lib/ample/...`. Choose the Apple Silicon Metal runtime that matches your Model Proof requirements:
 
 <Tabs>
   <Tab title="Apple MLX (mlx-lm) — C5">
-    **Recommended for `C5` Model Proof on Apple Silicon with zero C++ fork.** `ample-mlx-server` supports native Metal kernels across `fp16`, `bf16`, `4-bit`, and `8-bit` (dense and MoE), hashes `.safetensors` weights and optional LoRA `--adapter-path` under `HF_HUB_OFFLINE=1`, and boots a hooked HTTP server wrapper that binds `X-Ample-Call-Id` to `MlxCallCapture` per-call TOPLOC proofs (independent offline TOPLOC re-run verification currently covers unquantized HF `.safetensors` weights):
+    **Recommended for `C5` Model Proof on Apple Silicon with zero C++ fork.** `ample-mlx-server` supports native Metal kernels across `fp16`, `bf16`, `4-bit`, and `8-bit` (dense and MoE), hashes `.safetensors` weights and optional LoRA `--adapter-path` under `HF_HUB_OFFLINE=1`, and boots a hooked HTTP server wrapper that binds `X-Ample-Call-Id` to `MlxCallCapture` per-call TOPLOC proofs (independent offline TOPLOC re-run verification currently covers unquantized HF `.safetensors` weights).
+
+    First compute the manifest root once:
 
     ```bash
     PREFIX="$HOME/Library/Application Support/Ample"
     mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records" "$PREFIX/var/call-records"
+    "$PREFIX/bin/ample-mlx-server" fingerprint \
+      --model /abs/path/to/mlx-model \
+      --out "$PREFIX/var/manifests/mlx-manifest.json"
+    ```
 
+    Then set the `AMPLE_LOAD_RECORD_*` and optional `AMPLE_TOPLOC_CAPTURE` variables (replacing `<64-hex-root-from-mlx-manifest>` with the manifest root) and launch hooked `mlx_lm.server` fail-closed (omit `--write-manifest` since `mlx-manifest.json` already exists):
+
+    ```bash
     export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
     export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/model-proof-host.key"
     export AMPLE_LOAD_RECORD_HOST="$(hostname)"
     export AMPLE_LOAD_RECORD_SERVED_NAME="local-mlx-metal"
-
-    # Compute manifest root once, then enable per-call TOPLOC (+ optional logprobs)
-    "$PREFIX/bin/ample-mlx-server" fingerprint \
-      --model /abs/path/to/mlx-model \
-      --out "$PREFIX/var/manifests/mlx-manifest.json"
-
     export AMPLE_TOPLOC_CAPTURE="on"
     export AMPLE_CALL_RECORD_FINGERPRINT="<64-hex-root-from-mlx-manifest>"
     export AMPLE_CALL_RECORD_DIR="$PREFIX/var/call-records"
-
-    # Launch hooked mlx_lm.server fail-closed (omit --write-manifest since mlx-manifest.json already exists; --write-manifest uses O_EXCL)
     "$PREFIX/bin/ample-mlx-server" launch -- \
       --model /abs/path/to/mlx-model \
       --host 127.0.0.1 \
       --port 8082
     ```
   </Tab>
-  <Tab title="llama.cpp Metal (GGUF)">
-    Launch `llama-server` through `ample-llama-server` for `C5-Lite` GGUF attestation (hashes the pinned `.gguf` files, refuses remote download and post-seal mutation flags including `--lora`/`--slot-save-path`/`--override-kv`/`--override-tensor`, and signs `LoadRecord` before readiness; add the patched C++ TOPLOC hook for per-call TOPLOC):
+  <Tab title="Splash (Inco AI) Metal — C5-Lite">
+    Launch Splash with fused Metal kernels, `C5-Lite` recursive target + DFlash 2 draft-model attestation, `HF_HUB_OFFLINE=1`, `/v1/models` verification, and dual OpenAI/Anthropic canary support (stock Splash has no upstream TOPLOC hook yet, so `AMPLE_TOPLOC_CAPTURE=on` is refused fail-closed).
+
+    In `v0.6.0`, `ample-splash launch` **automatically stages Hugging Face Hub cache directories** (`models--...` or `snapshots/<rev>` containing symlinks into `../../blobs/`) into a clean read-only zero-copy APFS clone (`cp -cL`) under `<load_record_dir.parent>/models/<slug>-<hash8>/` so escaping symlinks and live HF cache TOCTOU mutations never fail. You also only need to pass `--model-dir` once — `ample-splash` automatically injects `--model-dir <staged_dir>` and `--offline` into `splash serve`. Because Splash rejects `logprobs: true` (`HTTP 400`), keep `RECEIPTS_PROXY_MODEL_PROOF=false` in `proxy.env` (set automatically by `ample setup`):
 
     ```bash
     PREFIX="$HOME/Library/Application Support/Ample"
     mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records"
-
-    export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
-    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/model-proof-host.key"
-    export AMPLE_LOAD_RECORD_HOST="$(hostname)"
-    export AMPLE_LOAD_RECORD_SERVED_NAME="local-metal-model"
-    export AMPLE_LLAMA_BACKEND="metal"
-
-    "$PREFIX/bin/ample-llama-server" launch \
-      --write-manifest "$PREFIX/var/manifests/gguf-manifest.json" \
-      -- \
-      --model /abs/path/to/model.gguf \
-      --host 127.0.0.1 \
-      --port 8082 \
-      -ngl 99
-    ```
-  </Tab>
-  <Tab title="Ollama Metal (C5-Lite)">
-    Attest Ollama's on-disk OCI/GGUF blobs, pin `OLLAMA_KEEP_ALIVE=-1`, cross-check live `/api/ps`, seal a `C5-Lite` `LoadRecord`, and run deterministic canaries (`RECEIPTS_PROXY_UPSTREAM=http://127.0.0.1:11434`):
-
-    ```bash
-    PREFIX="$HOME/Library/Application Support/Ample"
-    mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records"
-
-    export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
-    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/model-proof-host.key"
-    export AMPLE_LOAD_RECORD_HOST="$(hostname)"
-    export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5:0.5b"
-
-    "$PREFIX/bin/ample-ollama" launch \
-      --model qwen2.5:0.5b \
-      --attach http://127.0.0.1:11434 \
-      --write-manifest "$PREFIX/var/manifests/ollama-manifest.json"
-    ```
-  </Tab>
-  <Tab title="Splash (Inco AI) Metal (C5-Lite)">
-    Launch Splash with fused Metal kernels, `C5-Lite` recursive target + DFlash 2 draft-model attestation, `HF_HUB_OFFLINE=1`, `/v1/models` verification, and dual OpenAI/Anthropic canary support (stock Splash has no upstream TOPLOC hook yet, so `AMPLE_TOPLOC_CAPTURE=on` is refused fail-closed). Because Splash rejects `logprobs: true` (`HTTP 400`), set `RECEIPTS_PROXY_MODEL_PROOF=false` in `proxy.env` when fronting Splash with `receipts-proxy`:
-
-    ```bash
-    PREFIX="$HOME/Library/Application Support/Ample"
-    mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records"
-
     export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
     export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/model-proof-host.key"
     export AMPLE_LOAD_RECORD_HOST="$(hostname)"
     export AMPLE_LOAD_RECORD_SERVED_NAME="local-splash-metal"
-
     "$PREFIX/bin/ample-splash" launch \
       --model-dir /abs/path/to/splash-model \
       --draft-model-dir /abs/path/to/dflash2-draft \
@@ -215,23 +208,63 @@ By default, `proxy.env` points `RECEIPTS_PROXY_UPSTREAM` to `http://127.0.0.1:80
       serve --model local/splash-model --host 127.0.0.1 --port 8082 --verify-rows all
     ```
   </Tab>
+  <Tab title="llama.cpp Metal (GGUF)">
+    Launch `llama-server` through `ample-llama-server` for `C5-Lite` GGUF attestation (hashes the pinned `.gguf` files, refuses remote download and post-seal mutation flags including `--lora`/`--slot-save-path`/`--override-kv`/`--override-tensor`, and signs `LoadRecord` before readiness; add the patched C++ TOPLOC hook for per-call TOPLOC):
+
+    ```bash
+    PREFIX="$HOME/Library/Application Support/Ample"
+    mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records"
+    export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
+    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/model-proof-host.key"
+    export AMPLE_LOAD_RECORD_HOST="$(hostname)"
+    export AMPLE_LOAD_RECORD_SERVED_NAME="local-metal-model"
+    export AMPLE_LLAMA_BACKEND="metal"
+    "$PREFIX/bin/ample-llama-server" launch \
+      --write-manifest "$PREFIX/var/manifests/gguf-manifest.json" \
+      -- \
+      --model /abs/path/to/model.gguf \
+      --host 127.0.0.1 \
+      --port 8082 \
+      -ngl 99
+    ```
+  </Tab>
+  <Tab title="Ollama Metal — C5-Lite">
+    Attest Ollama's on-disk OCI/GGUF blobs, pin `OLLAMA_KEEP_ALIVE=-1`, cross-check live `/api/ps`, seal a `C5-Lite` `LoadRecord`, and run deterministic canaries (`RECEIPTS_PROXY_UPSTREAM=http://127.0.0.1:11434`):
+
+    ```bash
+    PREFIX="$HOME/Library/Application Support/Ample"
+    mkdir -p "$PREFIX/var/manifests" "$PREFIX/var/load-records"
+    export AMPLE_LOAD_RECORD_DIR="$PREFIX/var/load-records"
+    export AMPLE_LOAD_RECORD_KEY_FILE="$PREFIX/etc/keys/model-proof-host.key"
+    export AMPLE_LOAD_RECORD_HOST="$(hostname)"
+    export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5:0.5b"
+    "$PREFIX/bin/ample-ollama" launch \
+      --model qwen2.5:0.5b \
+      --attach http://127.0.0.1:11434 \
+      --write-manifest "$PREFIX/var/manifests/ollama-manifest.json"
+    ```
+  </Tab>
 </Tabs>
 
-Point any OpenAI-compatible client at `OPENAI_BASE_URL=http://127.0.0.1:8080/v1` to record signed receipts through `com.isrm.ample-proxy`. `receipts-proxy` also supports `/v1/messages` (Anthropic / Splash) as well as `/api/chat` and `/api/generate` (Ollama) as signed `OPAQUE` receipts, forwarding both `X-Ample-Statement-Id` and `X-Ample-Call-Id` upstream.
+Point any OpenAI-compatible client at `OPENAI_BASE_URL=http://127.0.0.1:8080/v1` (or `http://127.0.0.1:8000/v1` when using `splash pi` port-swap) to record signed receipts through `com.isrm.ample-proxy`. `receipts-proxy` captures `/v1/chat/completions`, `/v1/responses` (OpenAI Responses API for Codex CLI, OpenAI Agents SDK, and `pi`), `/v1/messages` (Anthropic / Splash), and `/api/chat` + `/api/generate` (Ollama), automatically extracts structured reasoning and tool calls into Console history, and threads multi-turn Agent Runs and nested subagents.
 
 <Warning>
   **Honest architectural limits on macOS hosts:** `SignedLoadRecord` is host self-attestation (`ATTESTED_BY_HOST`), not hardware GPU/TEE attestation — anyone with root access to `host-weights.key` can sign arbitrary records, and subprocess launchers verify disk hashes rather than inspecting child `mmap()` syscalls. Always bind external inference servers (`mlx_lm.server`, `llama-server`, `ollama serve`, `splash`) to `127.0.0.1`, keep weight directories read-only, and front mutating control endpoints with an allowlist reverse proxy. Ollama and stock Splash are **`C5-Lite`** only (no per-call TOPLOC activation proofs).
 </Warning>
 
-## 05 Source-checkout / operator diagnostic tool (`ops/macos_kernel_smoke.py`)
+## 06 Source-checkout / operator diagnostic tool (`ops/macos_kernel_smoke.py`)
 
 For operators and maintainers working from an **Ample source checkout** (not shipped in customer service wheels), `ops/macos_kernel_smoke.py` provides a diagnostic smoke runner across all five Apple Silicon backends: **`mlx-lm`**, **`pytorch-mps`** (`TorchEngine(device="mps")` + `mps_parity_crosscheck`), **`llama.cpp`**, **`splash`**, and **`ollama`**.
 
-```bash
-# Source-checkout / operator diagnostic tool: safe CPU-only preflight + TOPLOC self-test
-python -m ops.macos_kernel_smoke --dry-run
+Run a safe CPU-only preflight and TOPLOC self-test:
 
-# Live Apple Silicon Metal verification on an authorized workstation (source checkout)
+```bash
+python -m ops.macos_kernel_smoke --dry-run
+```
+
+Run live Apple Silicon Metal verification on an authorized workstation:
+
+```bash
 python -m ops.macos_kernel_smoke --live \
   --model-dir /abs/path/to/mlx-model \
   --gguf-path /abs/path/to/model.gguf \
@@ -239,7 +272,7 @@ python -m ops.macos_kernel_smoke --live \
   --splash-url http://127.0.0.1:8090
 ```
 
-## 06 Hybrid option: Docker / OrbStack Linux containers + native Metal
+## 07 Hybrid option: Docker / OrbStack Linux containers + native Metal
 
 If your team standardizes on container-managed PostgreSQL and `ample-receipts-service` (via Docker Desktop or OrbStack on macOS) while keeping inference native on Apple Silicon Metal (because Linux containers on macOS cannot access Apple Metal GPUs directly):
 
@@ -255,4 +288,4 @@ If your team standardizes on container-managed PostgreSQL and `ample-receipts-se
 
 - Compare all 7 self-hosted inference servers and Model Proof capabilities in [Inference servers &amp; selection guide](/deployment/inference-servers).
 - Review manifests, `SignedLoadRecord`, TOPLOC proofs, calibrated logprobs, and `call_join` in [Self-hosted model proof](/verification/model-proof).
-- Configure roles, searchable history, and verification tools in [Self-hosted Console &amp; Searchable History](/deployment/console-and-history).
+- Configure roles, multi-badge proof display, nested subagent timelines, and verification tools in [Self-hosted Console &amp; Searchable History](/deployment/console-and-history).

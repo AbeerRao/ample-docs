@@ -1,6 +1,6 @@
 ---
 title: "Proxy sidecar"
-description: "Complete reference for receipts-proxy: OpenAI-compatible, Anthropic /v1/messages, and Ollama /api/chat + /api/generate capture, SSE drain, Model Proof correlation, CLI flags, env vars, TLS/mTLS, reasoning reveal/verify, and metrics."
+description: "Complete reference for receipts-proxy: OpenAI /v1/chat/completions & /v1/responses, Anthropic /v1/messages, Ollama /api/chat + /api/generate, automatic Agent Run + nested subagent threading, structured reasoning/tool extraction, SSE drain, Model Proof correlation, CLI flags, and metrics."
 ---
 
 `receipts-proxy` (`deploy/receipts-proxy/proxy.py`) runs as a transparent HTTP/SSE proxy between any OpenAI-compatible, Anthropic, or Ollama client and an upstream inference engine (**vLLM**, **SGLang**, **Unsloth**, **Apple Silicon MLX (`mlx_lm.server`)**, **llama.cpp (`llama-server`)**, **Ollama**, **Splash (Inco AI)**, or a hosted API). It requires zero code changes in your agent: point `OPENAI_BASE_URL` at `http://127.0.0.1:8080/v1` (or point Anthropic/Ollama SDKs at `http://127.0.0.1:8080`).
@@ -12,6 +12,7 @@ It emits `ample-call-statement-v1` (v1) statements with `capture_basis="REPORTED
 | Method | Path | Behavior |
 |---|---|---|
 | `POST` | `/v1/chat/completions` | Proxied to upstream, captured (structured OpenAI JSON/SSE), signed, spooled, and submitted. Forwards both `X-Ample-Statement-Id: <statement_id>` and `X-Ample-Call-Id: <statement_id>` upstream for engine TOPLOC call correlation, and echoes `X-Ample-Statement-Id` on downstream responses (including `502`/`504`). Preserves incoming `X-Request-Id` verbatim (injects `statement_id` only when omitted). |
+| `POST` | `/v1/responses` | Proxied to OpenAI Responses API upstreams (both streaming SSE and JSON) so **Codex CLI**, OpenAI Agents SDK, and `pi` (`openai-responses`) emit signed receipts, structured reasoning/tool history, and automatic Agent Run threads out of the box. |
 | `POST` | `/v1/messages` | Proxied to Anthropic-compatible upstreams (including **Splash** `/v1/messages` and Anthropic API) and recorded as signed `OPAQUE` receipts (`wire_kind="OPAQUE"`). Forwards `X-Ample-Statement-Id` and `X-Ample-Call-Id` upstream and echoes `X-Ample-Statement-Id` downstream. |
 | `POST` | `/api/chat`, `/api/generate` | Proxied to native **Ollama** endpoints and recorded as signed `OPAQUE` receipts (`wire_kind="OPAQUE"`). Forwards `X-Ample-Statement-Id` and `X-Ample-Call-Id` upstream and echoes `X-Ample-Statement-Id` downstream. |
 | `GET` | `/v1/models` | Read-only pass-through (no receipt; non-GET returns `405`). |
@@ -19,8 +20,13 @@ It emits `ample-call-statement-v1` (v1) statements with `capture_basis="REPORTED
 | `GET` | `/readyz` | Readiness + spool counters: `{"status": "ready"\|"degraded", "spool_pending", "spool_acked", "spool_refused", "spool_ack_failed", "seal_errors"}` (`degraded` if `ack_failed > 0`, `refused > 0`, or `seal_errors > 0`). |
 | `GET` | `/metrics` | Prometheus text `0.0.4` (`Cache-Control: no-store`, 9 low-cardinality metrics). See [Observability](/deployment/observability). |
 
-## 02 Streaming SSE drain and SQLite pruning
+## 02 Automatic Agent Run & nested subagent threading, SSE drain, and structured extraction
 
+- **Zero-config Agent Run & nested subagent threading (`threading.py`):** `receipts-proxy` groups multi-turn harness conversations (`pi`, `splash pi`, **Claude Code**, **Codex CLI**, **Hermes**, **Cursor**, **Aider**, **OpenCode**, **Cline/Roo**) into structured runs automatically:
+  1. **Layer 1 (`declared`):** Accepts explicit inbound headers `X-Ample-Run-Id`, `X-Ample-Parent-Run-Id`, `X-Ample-Step-Index`, `x-claude-code-session-id` (or OpenAI `prompt_cache_key` / `metadata.session_id`), including optional deterministic run-id hooks installed by `ample setup` for `pi` and Claude Code.
+  2. **Layer 2 (`inferred_prefix`):** Hashes canonical `messages[0:k]` prefixes and emitted `tool_call.id`s in a bounded SQLite-backed thread index (`proxy-spool.db`) so consecutive turns automatically link to one `run-<12hex>` with sequential `step_index` and `tool_call_id`.
+  3. **Layer 3 (`inferred_subagent`):** Matches spawned worker threads (such as `pi-subagents` task strings) against parent runs with unreturned `subagent`/`task`/`agent` tool calls to link `parent_run_id` and `parent_tool_call_id` into nested subagent timelines in Ample Console.
+- **Automatic structured reasoning & tool extraction:** Whenever `store_history=true` (even when `model_proof=false`), `receipts-proxy` extracts `delta.reasoning_content` / `<think>` blocks, assistant `tool_calls` (from both JSON and SSE delta assembly), and request `role="tool"` / Anthropic `tool_result` entries and submits them in `POST /v1/history/payloads` so Console's Reasoning, Tool Calls, and Tool Results cards are populated automatically.
 - **Post-terminal SSE drain:** When a client SDK closes its TCP connection immediately upon seeing `finish_reason` or `[DONE]`, the proxy drains upstream for up to **`2.0s`** or **`256 KiB`** (`DEFAULT_SSE_DRAIN_TIMEOUT_SECONDS`, `DEFAULT_SSE_DRAIN_MAX_BYTES`) so trailing `usage`, `timings.cache_n`, and `cached_tokens` chunks are captured cleanly. Mid-stream disconnects before a terminal signal cancel upstream immediately and remain `OUTCOME_UNKNOWN`.
 - **7-engine OpenAI-compatible capture parity:** Extracts cached token counts with strict precedence (`usage.prompt_tokens_details.cached_tokens > usage.prompt_cache_hit_tokens > timings.cache_n > usage.cache_read_input_tokens`) without fabricating `0` or letting floating-point `timings` fields enter JCS-committed `usage`, normalizes `mlx_lm.server` flat `token_logprobs`/`tokens`/`top_logprobs` dicts and id-only logprobs entries, guards empty `logprobs.content: []` and `llama-server` `"logprobs": {"content": null}` so no empty logprobs proof is fabricated, tracks `system_fingerprint`, enforces deterministic `token_id` tie-breaking in quantized logprobs vaults, and captures `reasoning_content`, `reasoning`, and chunk-split `<think>...</think>` blocks across vLLM, SGLang, Unsloth, Apple MLX, llama.cpp, Ollama, and Splash.
 - **SQLite `logprobs_proofs` pruning (important distinction):** `--logprobs-proof-retention-hours` (default `24.0`, `0` disables) prunes only the `logprobs_proofs` **SQLite BLOB column** on already-`ACKED` rows inside `spool.db` (paired with `PRAGMA wal_checkpoint(TRUNCATE)` every `300s`). It does **not** delete files in `--logprobs-vault-dir` or `--reasoning-vault-dir` — rotate or archive those directories separately on your PVC.
@@ -64,18 +70,20 @@ It emits `ample-call-statement-v1` (v1) statements with `capture_basis="REPORTED
 
 ## 04 Selective reasoning reveal and offline verification
 
-When `--capture-reasoning`, `--reasoning-vault-dir`, and `--reasoning-proofs-dir` are enabled, export and verify a single call's reasoning offline without exposing any other call:
+When `--capture-reasoning`, `--reasoning-vault-dir`, and `--reasoning-proofs-dir` are enabled, export a single call's reasoning reveal and matching signed call receipt from spool (exits `0` on success, `2` on error):
 
 ```bash
-# 1. Export single-call reveal + matching signed call receipt from spool (exit 0 ok, 2 error)
 python deploy/receipts-proxy/proxy.py reasoning-reveal \
   --vault-dir /var/lib/ample-receipts-proxy/reas-vault \
   --spool /var/lib/ample-receipts-proxy/spool.db \
   --statement-id <STATEMENT_UUID> \
   --out /tmp/call-reveal.json \
   --receipt-out /tmp/call-receipt.json
+```
 
-# 2. Verify offline against pinned client keys + signed call receipt (0=MATCH, 1=MISMATCH, 2=REFUSED)
+Verify offline against pinned client keys and the signed call receipt (`0=MATCH`, `1=MISMATCH`, `2=REFUSED`):
+
+```bash
 python deploy/receipts-proxy/proxy.py reasoning-verify \
   --reveal /tmp/call-reveal.json \
   --receipt /tmp/call-receipt.json \

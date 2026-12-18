@@ -1,13 +1,25 @@
 ---
 title: "Pull tokens & private release downloads"
-description: "How to create scoped pull tokens in portal.isrm.ai, query downloads.ample.isrm.ai/v1/catalog, verify signed release kits, and manage token lifecycles."
+description: "1-line verified quick install, scoped pull tokens in portal.isrm.ai, manual downloads.ample.isrm.ai/v1/catalog verification, and token lifecycle management."
 ---
 
 Commercial Ample distributions (`ample-receipts-service`, self-hosted Console, built-in Model Proof startup hook, deployment kits, and proxy sidecar) are served from **`https://downloads.ample.isrm.ai`** using short-lived, revocable pull tokens created in **Tab `02 Downloads & Tokens`** of [`portal.isrm.ai`](https://portal.isrm.ai).
 
 *(Apache-2.0 packages — `ample-receipts-client` and `ample-receipts-verifier` — remain publicly available on PyPI and [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) without a pull token.)*
 
-## 01 Prefix scopes by license tier
+## 01 1-Line Quick Install (recommended)
+
+Both **Tab `01 Overview & License`** and **Tab `02 Downloads & Tokens`** in [`portal.isrm.ai`](https://portal.isrm.ai) lead with a comment-free, interactive-zsh-safe 1-line Quick Install command for macOS Apple Silicon and Ubuntu Linux:
+
+```bash
+curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
+```
+
+`install.sh` pins ISRM Labs' OpenSSH release signing public key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), queries `/v1/catalog` for the latest `service-v0.6.0` bundle matching your host OS/architecture, verifies `SHA256SUMS.sig` with `ssh-keygen -Y verify` and `check-release.sh` fail-closed before executing any installer, mounts `--license` (`0600`), initializes PostgreSQL and local services, and launches interactive `ample setup`.
+
+For air-gapped environments or explicit step-by-step verification, open the collapsible **Air-gapped / manual verification** accordion in the portal or use the manual commands in Sections `04` and `05` below.
+
+## 02 Prefix scopes by license tier
 
 Every pull token inherits the artifact prefixes allowed by your active signed license:
 
@@ -19,12 +31,12 @@ Every pull token inherits the artifact prefixes allowed by your active signed li
 | `Partner` | `service-`, `plugin-` | All `service-` and legacy `plugin-` artifacts (up to `25` tenants, `5` HA replicas) |
 
 <Note>
-  Model Proof is now **bundled directly inside the `service-` release tarball** (under `model-proof/ample_model_proof_hook-*.whl`) across all four tiers — no separate plugin download is needed. The `plugin-` prefix remains allowed across all tiers during transition for existing `plugin-v0.3.1` pull scripts.
+  Model Proof is **bundled directly inside the `service-` release tarball** (under `model-proof/ample_model_proof_hook-*.whl`) across all four tiers — no separate plugin download is needed. The `plugin-` prefix remains allowed across all tiers during transition for existing `plugin-v0.3.1` pull scripts.
 </Note>
 
 Requests for an artifact outside your token's allowed prefixes return `403 Forbidden`.
 
-## 02 Creating a pull token
+## 03 Creating a pull token
 
 1. Sign in to [`portal.isrm.ai`](https://portal.isrm.ai) as an `Owner` or `Admin` and open **Tab `02 Downloads & Tokens`**.
 2. Fill in:
@@ -37,48 +49,59 @@ Requests for an artifact outside your token's allowed prefixes return `403 Forbi
   Pull token secrets are displayed **exactly once**. The portal stores only a one-way cryptographic hash. If a token is lost, revoke it and create a replacement.
 </Warning>
 
-## 03 Querying the catalog and downloading artifacts
+## 04 Manual catalog query and artifact download
 
 `downloads.ample.isrm.ai` exposes two authenticated endpoints (all require `Authorization: Bearer <token>`):
 
 - `GET /v1/catalog` — returns JSON listing available releases and file keys you are authorized to access.
 - `GET /v1/artifacts/<key>` — streams the release tarball, `SHA256SUMS`, or `SHA256SUMS.sig` (supports HTTP `Range` and `If-Range` / ETag integrity checks).
 
+Export your pull token and inspect the catalog:
+
 ```bash
 export AMPLE_PULL_TOKEN="ample_dl_v1_REPLACE_WITH_TOKEN"
-
-# 1. Inspect available releases in /v1/catalog
 curl -fsSL \
   -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
   https://downloads.ample.isrm.ai/v1/catalog | jq .
-
-# 2. Download a specific release artifact, checksum list, and signature
-# Linux (Ubuntu 24.04 x86_64):  FILE="ample-receipts-service-0.5.2.tar.gz"
-# macOS (Apple Silicon arm64):  FILE="ample-receipts-service-0.5.2-macos-arm64.tar.gz"
-REL="service-v0.5.2"
-FILE="ample-receipts-service-0.5.2.tar.gz"
-
-curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
-  "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
-curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
-  "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS" -o SHA256SUMS
-curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
-  "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS.sig" -o SHA256SUMS.sig
 ```
 
-## 04 Verifying release signatures before installing
+Download the `v0.6.0` tarball, `SHA256SUMS`, and `SHA256SUMS.sig` for your host platform:
 
-Always verify the detached OpenSSH `SSHSIG` signature over `SHA256SUMS` and check the SHA-256 hash of every downloaded file before unpacking or running any installer:
+<Tabs>
+  <Tab title="macOS Apple Silicon (arm64)">
+    ```bash
+    REL="service-v0.6.0"
+    FILE="ample-receipts-service-0.6.0-macos-arm64.tar.gz"
+    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+      "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
+    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+      "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS" -o SHA256SUMS
+    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+      "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS.sig" -o SHA256SUMS.sig
+    ```
+  </Tab>
+  <Tab title="Ubuntu 24.04 Linux (x86_64)">
+    ```bash
+    REL="service-v0.6.0"
+    FILE="ample-receipts-service-0.6.0.tar.gz"
+    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+      "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
+    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+      "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS" -o SHA256SUMS
+    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
+      "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS.sig" -o SHA256SUMS.sig
+    ```
+  </Tab>
+</Tabs>
+
+## 05 Verifying release signatures before installing
+
+Always fetch ISRM Labs' pinned release signing key (`allowed_signers` format), verify the detached OpenSSH `SSHSIG` signature over `SHA256SUMS` (principal and namespace `ample-release`), unpack, confirm the inner `SHA256SUMS` matches, and run `check-release.sh` (must end with `OK`):
 
 ```bash
-# Fetch ISRM Labs' pinned release signing key (OpenSSH allowed_signers format)
 curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
-
-# Verify OpenSSH SSHSIG signature (principal & namespace: ample-release)
 ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release \
   -s SHA256SUMS.sig < SHA256SUMS
-
-# Unpack, confirm the inner SHA256SUMS matches, and verify every bundled file (must end with "OK")
 BUNDLE_DIR="${FILE%.tar.gz}"
 tar -xzf "${FILE}"
 cmp -s SHA256SUMS "${BUNDLE_DIR}/SHA256SUMS"
@@ -87,7 +110,7 @@ sh "${BUNDLE_DIR}/check-release.sh" "${BUNDLE_DIR}" ./release-signing-key.pub ./
 
 See [Public release verification](/releases/public-verification) for the pinned release signing public key fingerprint and out-of-band verification steps.
 
-## 05 Rotation, revocation, and download audit logs
+## 06 Rotation, revocation, and download audit logs
 
 - **Revoke a single token:** Click **Revoke** next to any active token in **Tab `02 Downloads & Tokens`**. Revocation takes effect immediately on the next request to `downloads.ample.isrm.ai`.
 - **Emergency revoke all:** Click **Revoke all tokens** at the top of Tab `02` (requires a fresh `< 15 minute` session).

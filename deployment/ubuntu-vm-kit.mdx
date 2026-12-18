@@ -1,19 +1,35 @@
 ---
 title: "Ubuntu 24.04 VM kit (receipts-kit)"
-description: "Deploy and operate Ample on a single Ubuntu 24.04 x86_64 VM using deploy/receipts-kit/: customer.toml, all 23 subcommands, CMS backups, monitoring, and upgrades."
+description: "Deploy and operate Ample on Ubuntu 24.04 x86_64 via 1-line install.sh + ample setup or manual deploy/receipts-kit/: customer.toml, all 23 subcommands, CMS backups, monitoring, and upgrades."
 ---
 
 For teams running on a dedicated Linux VM instead of Kubernetes, the `ample-receipts-service` bundle ships `deploy/receipts-kit/` targeting **Ubuntu 24.04 x86_64** with systemd, Python 3.12, PostgreSQL 16, and nginx.
 
 <Note>
-  **Running on macOS Apple Silicon (`arm64`)?** The Ubuntu VM kit ships Linux ELF `x86_64` binaries and `systemd` unit files and cannot run natively on macOS. Use the native macOS bundle (`ample-receipts-service-<version>-macos-arm64.tar.gz`) documented in [macOS Apple Silicon (arm64)](/deployment/macos).
+  **Running on macOS Apple Silicon (`arm64`)?** The Ubuntu VM kit ships Linux ELF `x86_64` binaries and `systemd` unit files and cannot run natively on macOS. Use the native macOS bundle (`ample-receipts-service-0.6.0-macos-arm64.tar.gz`) documented in [macOS Apple Silicon (arm64)](/deployment/macos).
 </Note>
 
-## 00 Download and verify the VM kit
+## 00 1-Line Quick Install & Interactive `ample setup`
 
-1. Sign in to [`portal.isrm.ai`](https://portal.isrm.ai), download `ample-license.json` from **Tab `01 Overview & License`**, and create a pull token in **Tab `02 Downloads & Tokens`**.
-2. Query `https://downloads.ample.isrm.ai/v1/catalog` and download the signed release tarball (`ample-receipts-service-0.5.2.tar.gz`), `SHA256SUMS`, and `SHA256SUMS.sig` using your pull token, then verify the OpenSSH `SSHSIG` signature (`ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS`) and SHA-256 digest before extracting. See [Pull tokens & private downloads](/portal/downloads-and-tokens) for the exact copy-paste script.
-3. Extract the tarball, `cd` into the extracted bundle directory (`ample-receipts-service-0.5.2/`), place `ample-license.json` at `/etc/ample-receipts/license/ample-license.json` (`chmod 0440`), and run `./receipts-kit/receipts-kit` from inside the unpacked bundle so `install` verifies the wheel and requirements against `SHA256SUMS`.
+Sign in to [`portal.isrm.ai`](https://portal.isrm.ai), download `ample-license.json` from **Tab `01 Overview & License`**, and create a pull token in **Tab `02 Downloads & Tokens`**. On your Ubuntu 24.04 `x86_64` host, run this single comment-free command:
+
+```bash
+curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
+```
+
+`install.sh` pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the latest `service-v0.6.0` Linux tarball, verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, ensures Python `3.12` and PostgreSQL `16`, installs the kit, mounts your license (`0600`), initializes PostgreSQL + ledger, and launches interactive `ample setup`.
+
+Interactive `ample setup` configures:
+- **Inference engine (`C5` / `C5-Lite` or hosted):** Auto-discovers running local inference servers (`vLLM`, `SGLang`, `Unsloth`, `llama.cpp`, `Ollama`, or hosted APIs).
+- **Automatic agent harness wiring:** Auto-detects installed CLI/editor harnesses (`pi`, `Claude Code`, `Codex CLI` over `/v1/responses`, `Hermes`, `Cursor`, `Aider`, `OpenCode`, `Cline/Roo`), writes `*.ample.bak` backups before patching, and supports full rollback via `ample setup --undo-harnesses`.
+- **Out-of-the-box `C2` + `C3` + `C4` proofs:** Embedded production licensing public keys verify `ample-license.json` offline (`C2`), RFC 3161 TSA (`DigiCert` default or `FreeTSA`) enables `C3` by default, and a 1-select `C4` WORM step configures either an off-host **AWS S3 / Cloudflare R2 Object Lock (`COMPLIANCE`)** bucket or a local **MinIO WORM** (`127.0.0.1:9000`, 30-day `COMPLIANCE` bucket `ample-worm-anchors` — suitable for single-host testing; off-host S3/R2 is required for root-compromise isolation).
+
+### Air-gapped / manual download and verification
+
+If you prefer explicit step-by-step verification and `customer.toml` control instead of `install.sh`:
+
+1. Query `https://downloads.ample.isrm.ai/v1/catalog` and download the signed release tarball (`ample-receipts-service-0.6.0.tar.gz`), `SHA256SUMS`, and `SHA256SUMS.sig` using your pull token, then verify the OpenSSH `SSHSIG` signature (`ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS`) and SHA-256 digest before extracting. See [Pull tokens & private downloads](/portal/downloads-and-tokens) for the exact copy-paste script.
+2. Extract the tarball, `cd` into the extracted bundle directory (`ample-receipts-service-0.6.0/`), place `ample-license.json` at `/etc/ample-receipts/license/ample-license.json` (`chmod 0440`), and run `./receipts-kit/receipts-kit` from inside the unpacked bundle so `install` verifies the wheel and requirements against `SHA256SUMS`.
 
 ## 01 Configuration (`customer.toml`)
 
@@ -28,28 +44,32 @@ Start from `./receipts-kit/customer.toml.example` inside the unpacked bundle and
 - `[monitor]`: enabled by default (14 local health checks writing private `0640` `status.json`, plus optional dead-man's-switch ping URLs in `monitor-ping.env`).
 - `[model_proof]`: built-in Model Proof toggle (`enabled = false`, `engine = "sglang"` | `"vllm"` | `"unsloth"` | `"llama.cpp"` | `"ollama"`, optional `weights_dir`) included across all 4 tiers — no separate plugin download required (`sudo receipts-kit model-proof-env` prints the install command for both `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl`; see [Inference servers &amp; selection guide](/deployment/inference-servers)).
 - `[history]`: permanent searchable history & hybrid blob store (`store_payloads = true` in `customer.toml.example` for fresh installs, `blob_backend = "local_fs"` | `"s3"`, `blob_dir`). **Safe upgrade default:** pre-existing `customer.toml` files that omit `[history]` remain strictly commitments-only (`store_payloads = false`) until you opt in.
-- `[console]`: isolated self-hosted **Ample Console** systemd unit (`ample-console@<tenant>.service`) and nginx `/console/` + SSE `/console/api/stream` routes (`enabled = true`, `listen_port = 8081`, `auth_mode = "local"` | `"proxy_header"`, `background_integrity_check = false` strictly OFF by default). See [Self-hosted Console & Searchable History](/deployment/console-and-history).
+- `[console]`: isolated self-hosted **Ample Console** systemd unit (`ample-console@<tenant>.service`) with `/healthz` + `/readyz` probes and nginx `/console/` + SSE `/console/api/stream` routes (`enabled = true`, `listen_port = 8081`, `auth_mode = "local"` | `"proxy_header"`, `background_integrity_check = false` strictly OFF by default). See [Self-hosted Console & Searchable History](/deployment/console-and-history).
 
 ## 02 Provisioning and daily operations
 
+From inside the extracted bundle directory, copy `customer.toml.example` to `customer.toml` and fill in your `CHANGE` values (including `[backup]`), then validate and install (this links `/usr/local/sbin/receipts-kit` for all subsequent commands):
+
 ```bash
-# 1. From inside the extracted bundle directory: validate customer.toml and install
-#    (install links /usr/local/sbin/receipts-kit for all subsequent commands)
-cp ./receipts-kit/customer.toml.example ./customer.toml  # edit CHANGE values (incl. [backup])
+cp ./receipts-kit/customer.toml.example ./customer.toml
 ./receipts-kit/receipts-kit check-config ./customer.toml
 sudo ./receipts-kit/receipts-kit install ./customer.toml ./ample_receipts_service-*.whl ./requirements-service.txt
+```
 
-# 2. Pin the TSA signing certificate, provision PostgreSQL + ledger + first API key
+Pin the TSA signing certificate, provision PostgreSQL, open the ledger, and issue the first client API key:
+
+```bash
 sudo receipts-kit tsa-pin /etc/ample-receipts/tsa/tsa-signing.pem
 sudo receipts-kit provision prod-api /root/prod-api.token
+```
 
-# 3. Verify host health, trigger an anchor checkpoint, or issue an additional client API key
+Verify host health, trigger an anchor checkpoint, issue an additional client API key, or export a verifiable bundle for offline audit:
+
+```bash
 sudo receipts-kit status
 sudo receipts-kit health
 sudo receipts-kit anchor-once
 sudo receipts-kit api-key prod-app /root/prod-app.token
-
-# 4. Export a verifiable bundle for offline audit
 sudo receipts-kit export /root/export-bundle
 ```
 
