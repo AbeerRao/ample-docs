@@ -6,7 +6,7 @@ description: "Deploy and operate Ample on Ubuntu 24.04 x86_64 via 1-line install
 For teams running on a dedicated Linux VM instead of Kubernetes, the `ample-receipts-service` bundle ships `deploy/receipts-kit/` targeting **Ubuntu 24.04 x86_64** with systemd, Python 3.12, PostgreSQL 16, and nginx.
 
 <Note>
-  **Running on macOS Apple Silicon (`arm64`)?** The Ubuntu VM kit ships Linux ELF `x86_64` binaries and `systemd` unit files and cannot run natively on macOS. Use the native macOS bundle (`ample-receipts-service-0.6.7-macos-arm64.tar.gz`) documented in [macOS Apple Silicon (arm64)](/deployment/macos).
+  **Running on macOS Apple Silicon (`arm64`)?** The Ubuntu VM kit ships Linux ELF `x86_64` binaries and `systemd` unit files and cannot run natively on macOS. Use the native macOS bundle (`ample-receipts-service-0.7.0-macos-arm64.tar.gz`) documented in [macOS Apple Silicon (arm64)](/deployment/macos).
 </Note>
 
 ## 00 1-Line Quick Install & Interactive `ample setup`
@@ -17,7 +17,7 @@ Sign in to [`portal.isrm.ai`](https://portal.isrm.ai), download `ample-license.j
 curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
 ```
 
-`install.sh` pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the latest `service-v0.6.7` Linux tarball, verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, ensures Python `3.12` and PostgreSQL `16`, installs the kit, mounts your license (`0600`), initializes PostgreSQL + ledger, and launches interactive `ample setup`.
+`install.sh` pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the latest `service-v0.7.0` Linux tarball, verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, ensures Python `3.12` and PostgreSQL `16`, installs the kit, mounts your license (`0600`), initializes PostgreSQL + ledger, and launches interactive `ample setup`.
 
 Interactive `ample setup` configures:
 - **Inference engine (`C5` / `C5-Lite` or hosted):** Auto-discovers running local inference servers (`vLLM`, `SGLang`, `Unsloth`, `llama.cpp`, `Ollama`, or hosted APIs).
@@ -28,8 +28,8 @@ Interactive `ample setup` configures:
 
 If you prefer explicit step-by-step verification and `customer.toml` control instead of `install.sh`:
 
-1. Query `https://downloads.ample.isrm.ai/v1/catalog` and download the signed release tarball (`ample-receipts-service-0.6.7.tar.gz`), `SHA256SUMS`, and `SHA256SUMS.sig` using your pull token, then verify the OpenSSH `SSHSIG` signature (`ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS`) and SHA-256 digest before extracting. See [Pull tokens & private downloads](/portal/downloads-and-tokens) for the exact copy-paste script.
-2. Extract the tarball, `cd` into the extracted bundle directory (`ample-receipts-service-0.6.7/`), place `ample-license.json` at `/etc/ample-receipts/license/ample-license.json` (`chmod 0440`), and run `./receipts-kit/receipts-kit` from inside the unpacked bundle so `install` verifies the wheel and requirements against `SHA256SUMS`.
+1. Query `https://downloads.ample.isrm.ai/v1/catalog` and download the signed release tarball (`ample-receipts-service-0.7.0.tar.gz`), `SHA256SUMS`, and `SHA256SUMS.sig` using your pull token, then verify the OpenSSH `SSHSIG` signature (`ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS`) and SHA-256 digest before extracting. See [Pull tokens & private downloads](/portal/downloads-and-tokens) for the exact copy-paste script.
+2. Extract the tarball, `cd` into the extracted bundle directory (`ample-receipts-service-0.7.0/`), place `ample-license.json` at `/etc/ample-receipts/license/ample-license.json` (`chmod 0440`), and run `./receipts-kit/receipts-kit` from inside the unpacked bundle so `install` verifies the wheel and requirements against `SHA256SUMS`.
 
 ## 01 Configuration (`customer.toml`)
 

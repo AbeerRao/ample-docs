@@ -19,15 +19,15 @@ Always compare the fingerprint above against your written agreement with ISRM La
 ```bash
 curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
 curl -fsSLO https://releases.ample.isrm.ai/check-release.sh
-curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.6.7/ample-receipts-verifier-0.6.7.tar.gz
-curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.6.7/SHA256SUMS.sig
+curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.7.0/ample-receipts-verifier-0.7.0.tar.gz
+curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.7.0/SHA256SUMS.sig
 
 # 1. Confirm key fingerprint matches SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U
 awk '{print $3, $4, $5}' release-signing-key.pub | ssh-keygen -l -f -
 
 # 2. Unpack and verify SSH signature + every file digest (must end with "OK")
-tar -xzf ample-receipts-verifier-0.6.7.tar.gz
-sh check-release.sh ample-receipts-verifier-0.6.7 release-signing-key.pub SHA256SUMS.sig
+tar -xzf ample-receipts-verifier-0.7.0.tar.gz
+sh check-release.sh ample-receipts-verifier-0.7.0 release-signing-key.pub SHA256SUMS.sig
 ```
 
 ## 03 Verify a PyPI wheel against signed `SHA256SUMS`
@@ -35,9 +35,9 @@ sh check-release.sh ample-receipts-verifier-0.6.7 release-signing-key.pub SHA256
 The `ample-receipts-verifier` wheel published on PyPI is byte-identical to the signed verifier release archive. To verify a PyPI download against ISRM Labs' signed `SHA256SUMS` before installing (`docs/customer/install.md`):
 
 ```bash
-pip download --no-deps --only-binary :all: ample-receipts-verifier==0.6.7
-grep "ample_receipts_verifier-0.6.7-py3-none-any.whl" ./ample-receipts-verifier-0.6.7/SHA256SUMS | shasum -a 256 -c -
-pip install --no-index --no-deps ./ample_receipts_verifier-0.6.7-py3-none-any.whl
+pip download --no-deps --only-binary :all: ample-receipts-verifier==0.7.0
+grep "ample_receipts_verifier-0.7.0-py3-none-any.whl" ./ample-receipts-verifier-0.7.0/SHA256SUMS | shasum -a 256 -c -
+pip install --no-index --no-deps ./ample_receipts_verifier-0.7.0-py3-none-any.whl
 ```
 
 ## 04 Verify signed OCI container images and Helm charts
