@@ -15,7 +15,7 @@ description: "Compare vLLM, SGLang, Unsloth, Apple Silicon MLX (mlx-lm), llama.c
 </div>
 
 <Tip>
-  **Fastest setup (`v0.6.1`):** Run `curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json` (or `ample setup` on an existing install) to auto-discover running local inference servers (`:8000`, `:8082`, `:11434`, `:30000`) and local model caches (`~/.cache/huggingface/hub`, `~/.ollama/models`, `~/ample-models`), wire installed agent harnesses (`pi`, `splash pi` port-swap, Claude Code, Codex CLI, Hermes, Cursor, Aider), and configure `C2` + `C3` + `C4` + `C5`/`C5-Lite` automatically.
+  **Fastest setup (`v0.6.2`):** Run `curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json` (or `ample setup` on an existing install) to auto-discover running local inference servers (`:8000`, `:8082`, `:11434`, `:30000`) and local model caches (`~/.cache/huggingface/hub`, `~/.ollama/models`, `~/ample-models`), wire installed agent harnesses (`pi`, `splash pi` port-swap, Claude Code, Codex CLI, Hermes, Cursor, Aider), and configure `C2` + `C3` + `C4` + `C5`/`C5-Lite` automatically.
 </Tip>
 
 ## 01 Supported inference servers comparison matrix
@@ -451,7 +451,7 @@ For `C1`–`C4` receipts on **both** Splash's OpenAI `/v1/chat/completions` endp
 
 - **vLLM &amp; SGLang:** Install **both** `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl` into your inference engine venv (`pip install --no-deps ./ample_receipts_service-*.whl ./model-proof/ample_model_proof_hook-*.whl`). See [Self-hosted model proof](/verification/model-proof) for Helm `modelProof.enabled: true` + `modelProof.engine` (`"sglang"`, `"vllm"`, `"unsloth"`, `"llama.cpp"`, `"ollama"`, `"mlx"`, or `"splash"`) and calibrated logprobs rescoring.
 - **PyTorch / Transformers (CUDA, ROCm, CPU, Apple MPS):** Wrap outbound calls with [Python client SDK](/sdk/python-client) for `C1`–`C4` receipts; use `TorchEngine` (`ample.evidence.model_proof.engines`, including `device="mps"` on Apple Silicon) for offline reference rescoring and canary verification. *(From an Ample source checkout, operators can also run the diagnostic script `ops/macos_kernel_smoke.py` for MPS parity checks.)*
-- **Hosted APIs (OpenAI, Anthropic):** Install `ample-receipts-client[httpx2]==0.6.1` (see [Quickstart](/quickstart)) or place `receipts-proxy` in front of your OpenAI-compatible or Anthropic base URL. Because closed-weight providers do not expose weight files or verifiable hidden states, receipts reach up to `C4` (with optional `P2` tool-run proofs) and intentionally omit `C5`.
+- **Hosted APIs (OpenAI, Anthropic):** Install `ample-receipts-client[httpx2]==0.6.2` (see [Quickstart](/quickstart)) or place `receipts-proxy` in front of your OpenAI-compatible or Anthropic base URL. Because closed-weight providers do not expose weight files or verifiable hidden states, receipts reach up to `C4` (with optional `P2` tool-run proofs) and intentionally omit `C5`.
 
 ## 09 Honest architectural limits
 
