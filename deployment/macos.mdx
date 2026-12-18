@@ -39,14 +39,14 @@ curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TO
 
 ## 02 Prerequisites (manual installs)
 
-- **Hardware &amp; OS:** Apple Silicon Mac (`uname -s == Darwin`, `uname -m == arm64`), macOS 13 (Ventura) or newer. Intel (`x86_64`) Macs are refused by the native installer.
+- **Hardware & OS:** Apple Silicon Mac (`uname -s == Darwin`, `uname -m == arm64`), macOS 13 (Ventura) or newer. Intel (`x86_64`) Macs are refused by the native installer.
 - **Python:** Python `3.12` (for example via Homebrew `brew install python@3.12`).
 - **PostgreSQL 16:** Local Homebrew `postgresql@16` (`brew install postgresql@16 && brew services start postgresql@16`) or an external PostgreSQL 16 server reachable via `AMPLE_RECEIPTS_DATABASE_URL`. If initializing a standalone cluster with `initdb` / `pg_ctl` on macOS, export `LC_ALL=en_US.UTF-8` when `LC_ALL` is unset.
-- **Signed license &amp; pull token:** Download `ample-license.json` from **Tab `01 Overview & License`** and create a pull token in **Tab `02 Downloads & Tokens`** of [`portal.isrm.ai`](https://portal.isrm.ai).
+- **Signed license & pull token:** Download `ample-license.json` from **Tab `01 Overview & License`** and create a pull token in **Tab `02 Downloads & Tokens`** of [`portal.isrm.ai`](https://portal.isrm.ai).
 
 ## 03 Air-gapped / manual download, verification, and kit installation
 
-If you prefer manual verification instead of `install.sh`, download `ample-receipts-service-0.7.1-macos-arm64.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens &amp; private downloads](/portal/downloads-and-tokens)), then fetch ISRM Labs' pinned release signing key in the parent directory, verify OpenSSH `SSHSIG` signatures, unpack, confirm inner checksums, and enter the verified directory:
+If you prefer manual verification instead of `install.sh`, download `ample-receipts-service-0.7.1-macos-arm64.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens & private downloads](/portal/downloads-and-tokens)), then fetch ISRM Labs' pinned release signing key in the parent directory, verify OpenSSH `SSHSIG` signatures, unpack, confirm inner checksums, and enter the verified directory:
 
 ```bash
 curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
@@ -286,6 +286,6 @@ If your team standardizes on container-managed PostgreSQL and `ample-receipts-se
 
 ## Next steps
 
-- Compare all 7 self-hosted inference servers and Model Proof capabilities in [Inference servers &amp; selection guide](/deployment/inference-servers).
+- Compare all 7 self-hosted inference servers and Model Proof capabilities in [Inference servers & selection guide](/deployment/inference-servers).
 - Review manifests, `SignedLoadRecord`, TOPLOC proofs, calibrated logprobs, and `call_join` in [Self-hosted model proof](/verification/model-proof).
-- Configure roles, multi-badge proof display, nested subagent timelines, and verification tools in [Self-hosted Console &amp; Searchable History](/deployment/console-and-history).
+- Configure roles, multi-badge proof display, nested subagent timelines, and verification tools in [Self-hosted Console & Searchable History](/deployment/console-and-history).

@@ -1,0 +1,88 @@
+---
+title: "Updating, operating & uninstalling"
+description: "Day-2 CLI commands for checking status, inspecting logs, running diagnostics, upgrading in place with ample update, and safely uninstalling Ample."
+---
+
+Once installed via `install.sh`, the `ample` CLI is linked onto your `PATH` (`/opt/homebrew/bin/ample` or `/usr/local/bin/ample` on macOS; `/usr/local/bin/ample` or `~/.local/bin/ample` on Linux).
+
+## 01 Daily operational commands
+
+| Command | What it does |
+|---|---|
+| `ample status` | Displays your active Proof Ladder (`[C2 Signed] → [C3 TSA] → [C4 WORM] → [C5-Lite]`), license validity & remaining days, chain status, and live service table (`running` / `starting` / `stopped`). Pass `--json` for scripts. |
+| `ample open` | Opens your self-hosted Ample Console (`http://127.0.0.1:8081/console`) in your default browser. |
+| `ample doctor` | Runs a 9-point health diagnostic covering keys, license, PostgreSQL, ledger readiness, proxy upstream reachability, TSA/WORM anchoring, and wired harnesses. |
+| `ample logs [service] [-f] [-n 80]` | Shows or follows (`-f`) logs for `receipts`, `console`, `proxy`, `anchor`, `minio`, or `engine`. |
+| `ample start \| stop \| restart` | Starts, stops, or restarts Ample services. `ample restart --keep-engine` restarts Ample services without unloading a warm local LLM. |
+| `ample setup` | Re-runs the 5-step interactive setup wizard anytime to switch engines, wire new harnesses, or move `C4` anchoring from local MinIO to off-host AWS S3 / Cloudflare R2. |
+| `ample setup --undo-harnesses` | Restores every backed-up (`*.ample.bak`) agent harness configuration file cleanly. |
+
+## 02 Upgrading in place (`ample update`)
+
+To pull the latest signed `service-v*` release across all components:
+
+```bash
+ample update
+```
+
+What `ample update` does automatically:
+1. Reuses your saved pull token (`<prefix>/etc/keys/pull.token`, `0600`) — no need to re-paste tokens.
+2. Fetches the latest signed release matching your platform, verifies ISRM Labs' pinned OpenSSH signing key and `SHA256SUMS.sig` fail-closed, and exits immediately if you are already on the latest version.
+3. Upgrades the Python wheels, proxy sidecar, and CLI wrappers in place.
+4. Runs database migrations (`db-upgrade`) cleanly.
+5. Restarts Ample services with `--keep-engine` so any warm local LLM keeps running without losing KV cache.
+6. **Never touches** your keys, `ample-license.json`, PostgreSQL receipts, or harness wiring.
+
+Useful flags:
+- `ample update --force` — reinstall the current version even if already up to date.
+- `ample update --with-setup` — launch `ample setup` right after upgrading.
+- `ample update --version service-v0.7.1` — pin a specific release tag.
+
+<Tip>
+  After an upgrade, hard-refresh any open Ample Console browser tab (`Cmd+Shift+R` on macOS, `Ctrl+Shift+R` on Linux) to load updated UI assets.
+</Tip>
+
+## 03 Updating a renewed license file
+
+When your subscription or annual license chunk renews, Ample Portal emails your `Owner` and `Billing` contacts with a link to download your new `ample-license.json`. Replace the mounted file and restart:
+
+<Tabs>
+  <Tab title="macOS Apple Silicon">
+    ```bash
+    install -m 600 ~/Downloads/ample-license.json "$HOME/Library/Application Support/Ample/etc/license.json"
+    ample restart --keep-engine
+    ample status
+    ```
+  </Tab>
+  <Tab title="Ubuntu Linux">
+    ```bash
+    sudo install -m 600 ~/Downloads/ample-license.json /opt/ample/etc/license.json
+    ample restart --keep-engine
+    ample status
+    ```
+  </Tab>
+</Tabs>
+
+## 04 Safe uninstallation (`ample uninstall` & `uninstall.sh`)
+
+Both `ample uninstall` and the remote `uninstall.sh` script **preserve your keys, license, receipts, and PostgreSQL database by default**, and never uninstall Python, PostgreSQL, Homebrew, Splash, `pi`, or your local LLM weights.
+
+```bash
+# Recommended: remove Ample services, harness wiring, and runtime (keeps keys, license & receipts)
+ample uninstall
+```
+
+Or run the remote uninstaller directly:
+
+```bash
+curl -fsSL https://releases.ample.isrm.ai/uninstall.sh | sh
+```
+
+### Explicit cleanup options
+
+| Flag | Effect |
+|---|---|
+| *(default)* | Stops & removes Ample launchd/systemd services, restores `*.ample.bak` harness configs, removes `ample` / `ample-ctl` PATH symlinks, and removes runtime binaries while **keeping** `<prefix>/{etc,var,logs}` and PostgreSQL untouched. |
+| `--purge-data` | Also deletes `<prefix>/etc`, `<prefix>/var`, and `<prefix>/logs` (including signing keys and mounted license). |
+| `--drop-db` | Also drops the local `ample_receipts` PostgreSQL database (PostgreSQL itself stays installed). |
+| `--dry-run` | Prints exactly what would be removed without modifying anything. |

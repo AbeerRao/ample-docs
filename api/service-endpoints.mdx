@@ -1,54 +1,131 @@
 ---
 title: "Service HTTP API"
-description: "Exact HTTP endpoints, MUST-93 Bearer authentication precedence, request/response schemas, refusal reasons, and environment variables for ample-receipts-service 0.7.1."
+description: "Complete HTTP endpoint reference, pre-routing Bearer authentication precedence, request/response examples, refusal reasons, and environment variables for ample-receipts-service 0.7.1."
 ---
 
-`ample-receipts-service` (`0.7.1`) disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with fenced RFC 8785 JSON Canonicalization Scheme (JCS) (`application/json`).
+`ample-receipts-service` (`0.7.1`) disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with canonical RFC 8785 JSON (`application/json`).
 
-## 01 MUST-93 authentication and status-code precedence
+## 01 Pre-routing authentication and status-code precedence
 
-Authentication runs **before** routing on **every** endpoint — including `/readyz` and `/metrics`. Send a single `Authorization: Bearer <token>` header (`>= 32` characters, verified against SHA-256 digests in `AMPLE_RECEIPTS_API_KEY_FILE` via `hmac.compare_digest`, re-read on every request for immediate revocation).
+Authentication runs **before** routing on **every** endpoint — including `/readyz` and `/metrics`. Send a single `Authorization: Bearer <token>` header (`>= 32` characters, verified against SHA-256 digests in `AMPLE_RECEIPTS_API_KEY_FILE` via constant-time comparison, re-read on every request for immediate revocation).
 
-Strict answer precedence:
+Strict response precedence:
 1. **`401 {"error":"UNAUTHENTICATED"}`** — missing/invalid Bearer token or tenant mismatch.
 2. **Authenticated operational routes** (`/metrics`, `/readyz`).
-3. **`404 {"error":"NOT_FOUND"}`** — any method/path outside the five specification endpoints (or `/metrics` when disabled).
+3. **`404 {"error":"NOT_FOUND"}`** — any method/path outside the six API endpoints below (or `/metrics` / `/v1/history/payloads` when disabled).
 4. **`503 {"error":"LEDGER_NOT_READY"}`** — checked before reading request body.
 5. **`413 {"error":"REQUEST_TOO_LARGE"}`** — body exceeds endpoint cap (`2 MiB` for `/v1/statements`, `4 KiB` for key requests).
-6. **`422 {"error":"MALFORMED_REQUEST"}`** — invalid request JSON envelope.
+6. **`422 {"error":"MALFORMED_REQUEST"}`** (or `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}` on `/v1/history/payloads`) — invalid JSON envelope or payload digest mismatch.
 7. **`500 {"error":"INTERNAL_ERROR"}`** — unexpected internal failure.
 
 <Warning>
-  `ample-receipts-service` has **no `/healthz` endpoint** (returns `401` unauthenticated, `404` authenticated). Only `receipts-proxy` exposes unauthenticated `/healthz` and `/readyz`. For Kubernetes API pod probes, use `exec` (`python -I -m ample_receipts.service check --live-database`) for readiness and `tcpSocket` for liveness.
+  `ample-receipts-service` has **no `/healthz` endpoint** (returns `401` unauthenticated, `404` authenticated). Only `receipts-proxy` and `ample-console` expose unauthenticated `/healthz`. For Kubernetes API pod probes, use `exec` (`python -I -m ample_receipts.service check --live-database`) for readiness and `tcpSocket` for liveness.
 </Warning>
 
-## 02 Five specification endpoints (`/v1/*`)
+## 02 Six service API endpoints (`/v1/*`)
 
-| Method | Path | Body cap | Response & semantics |
+| Method | Path | Body cap | Purpose & response |
 |---|---|---|---|
-| `POST` | `/v1/statements` | `2,097,152` B (`2 MiB`) | Closed batch `{"statements": [{"client_signature": "<128-hex>", "statement": "<canonical-b64url>"}, ...]}` (`1..100` items; max `8,192` B per statement). Returns `200 {"results": [...]}` with per-item `outcome` in `ACKED \| REFUSED \| NOT_PROCESSED` (**stops on first refusal**). |
+| `POST` | `/v1/statements` | `2,097,152` B (`2 MiB`) | Submits `1..100` signed call statements (`max 8,192 B` each). Returns `200 {"results": [...]}` with per-item `outcome` in `ACKED \| REFUSED \| NOT_PROCESSED` (**stops on first refusal**). |
 | `POST` | `/v1/client-keys/introductions` | `4,096` B | Introduces a new Ed25519 client public key with possession proof. Returns `200 {"ack": ..., "outcome": "ACKED"}` or `200 {"outcome": "REFUSED", "reason": "..."}`. |
 | `POST` | `/v1/client-keys/rotations` | `4,096` B | Rotates from a current client key to a successor key. Same `ACKED` / `REFUSED` response shape. |
 | `GET` | `/v1/receipts/{receipt_id}` | — | Fetches one canonical receipt by lowercase UUID4 (`200 {"ack": ...}` or `404 {"error":"NOT_FOUND"}`). |
-| `GET` | `/v1/keys` | — | Returns `200 {"client_keys": [{"algorithm":"ed25519","current":bool,"key_id":"...","public_key":"..."}], "ledger_keys": {...}, "trust_anchor": false}`. |
+| `GET` | `/v1/keys` | — | Returns active client keys and ledger public keys (`200 {"client_keys": [...], "ledger_keys": {...}, "trust_anchor": false}`). |
+| `POST` | `/v1/history/payloads` | Configured history cap | Optional customer-local searchable history ingestion (active when `AMPLE_HISTORY_STORE_PAYLOADS=1`). Verifies submitted plaintext against the receipt's salted commitment before storing (`200 {"stored": true}` or `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}`). Never modifies the immutable ledger. |
+
+### Example requests and responses
+
+#### `POST /v1/statements`
+
+```json Request
+{
+  "statements": [
+    {
+      "client_signature": "9f8e7d6c5b4a...128-lower-hex-ed25519-signature",
+      "statement": "eyJzY2hlbWFfdmVyc2lvbiI6Miwic3RhdGVtZW50X2lkIjoiLi4uIn0"
+    }
+  ]
+}
+```
+
+```json Response (200 OK)
+{
+  "results": [
+    {
+      "outcome": "ACKED",
+      "ack": {
+        "schema": "ample-call-receipt-v1",
+        "receipt_id": "7d1a4c20-8e31-4f90-a4c2-11a2b3c4d5e6",
+        "seq": 42,
+        "chain_hash": "8a4e91f0...64-hex",
+        "key_id": "ed25519:ec20949b7ba34177cf6be23ef448b7ef",
+        "signature": "4b2c1d...128-hex"
+      }
+    }
+  ]
+}
+```
+
+#### `GET /v1/keys`
+
+```bash
+curl -fsS \
+  -H "Authorization: Bearer $AMPLE_API_TOKEN" \
+  http://127.0.0.1:8480/v1/keys
+```
+
+```json Response (200 OK)
+{
+  "client_keys": [
+    {
+      "algorithm": "ed25519",
+      "current": true,
+      "key_id": "ed25519:7c19e2a4b8f103d25e6a41b9c8d0e3f1",
+      "public_key": "a1b2c3...64-hex"
+    }
+  ],
+  "ledger_keys": {
+    "schema": "ample.public-keys.v1",
+    "keys": [
+      {
+        "algorithm": "ed25519",
+        "key_id": "ed25519:ec20949b7ba34177cf6be23ef448b7ef",
+        "public_key": "d4e5f6...64-hex"
+      }
+    ]
+  },
+  "trust_anchor": false
+}
+```
+
+#### `POST /v1/history/payloads` (optional history store)
+
+```json Request
+{
+  "statement_id": "1d248d85-e33e-4bbd-a7f4-e4a123456789",
+  "model": "Qwen4-35B-A3B",
+  "request_body": "{\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}",
+  "response_body": "{\"choices\":[{\"message\":{\"content\":\"Hi there.\"}}]}",
+  "salts": {
+    "request_body": "0123456789abcdef...64-hex",
+    "response_body": "fedcba9876543210...64-hex"
+  }
+}
+```
+
+If the supplied bytes and salts do not reproduce the committed digests already sealed in the immutable ledger, the service refuses storage with `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}`.
 
 ### Refusal reason tokens
 
 - **`POST /v1/statements`:** `STATEMENT_TOO_LARGE`, `MALFORMED_STATEMENT`, `TENANT_MISMATCH`, `CLIENT_KEY_NOT_INTRODUCED`, `CLIENT_KEY_ROTATED_OUT`, `BAD_CLIENT_SIGNATURE`, `STATEMENT_ID_REUSED`.
 - **`POST /v1/client-keys/{introductions,rotations}`:** `MALFORMED_CLIENT_KEY_NOTICE`, `TENANT_MISMATCH`, `CLIENT_KEY_ID_MISMATCH`, `WEAK_CLIENT_KEY`, `BAD_POSSESSION_PROOF`, `CLIENT_KEY_REINTRODUCED`, `CLIENT_ROTATION_FROM_UNKNOWN_KEY`, `BAD_ROTATION_AUTHORISATION`.
 
-```bash
-curl -fsS \
-  -H "Authorization: Bearer $AMPLE_API_TOKEN" \
-  https://ample.example.com/receipts/t/my-tenant/v1/keys
-```
-
 ## 03 Authenticated operational endpoints
 
 | Method | Path | Auth | Response |
 |---|---|---|---|
-| `GET` | `/readyz` | **Bearer token (`MUST-93`)** | `200` if `ledger.is_ready()` else `503`. Body: `{"ready": bool, "status": "ready"\|"not_ready"}` plus `"license": {"clock_rollback_detected": bool, "days_remaining": int, "state": str, "valid": bool}` when offline license monitoring is configured or required. |
-| `GET` | `/metrics` | **Bearer token (`MUST-93`)** | `200` (`text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`) with all 12 service + license metrics when `AMPLE_RECEIPTS_METRICS_ENABLED` is truthy (`true` default); `404` when disabled. |
+| `GET` | `/readyz` | **Bearer token** | `200` if ledger is ready else `503`. Body: `{"ready": true, "status": "ready", "license": {"clock_rollback_detected": false, "days_remaining": 44, "state": "VALID", "valid": true}}`. |
+| `GET` | `/metrics` | **Bearer token** | `200` (`text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`) with all 12 service + license Prometheus metrics when `AMPLE_RECEIPTS_METRICS_ENABLED` is truthy (`true` default); `404` when disabled. |
 
 ## 04 Service environment variables (`ample_receipts.service.process`)
 
@@ -61,6 +138,7 @@ curl -fsS \
 | `AMPLE_RECEIPTS_ISSUER` | Yes | Ledger issuer identifier |
 | `AMPLE_RECEIPTS_DATABASE_ROLE` | No | Bare lower-case PostgreSQL role name (`SET ROLE` on connect) |
 | `AMPLE_RECEIPTS_METRICS_ENABLED` | No | `true` (`1/true/yes/on`, `0/false/no/off`) |
-| `AMPLE_RECEIPTS_LICENSE_FILE` | No | Absolute path to `ample.license.v1` JSON |
-| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Absolute path to `ample.license-public-keys.v1` JSON |
-| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | No | `false`; if `true`, both license files are required and startup fails closed on invalid/expired license |
+| `AMPLE_RECEIPTS_LICENSE_FILE` | No | Absolute path to `ample-license.json` (`ample.license.v1`) |
+| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Optional override; `0.7.1` embeds ISRM Labs' production Key A & Key B public keys automatically |
+| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | No | `false`; if `true`, startup fails closed on missing, invalid, or expired license |
+| `AMPLE_HISTORY_STORE_PAYLOADS` | No | `0` (strictly commitments-only) or `1` (enables `POST /v1/history/payloads` for customer-local Console search) |

@@ -1,9 +1,9 @@
 ---
 title: "Python client SDK"
-description: "Complete guide to ample-receipts-client (0.7.1, Apache-2.0): quick setup, OpenAI/Anthropic [httpx2], AgentRun, P2 tool records, encrypted Vault, reveals, and CLI."
+description: "Complete guide to ample-receipts-client (0.5.1, Apache-2.0): quick setup, OpenAI/Anthropic [httpx2], AgentRun, P2 tool records, encrypted Vault, reveals, and CLI."
 ---
 
-`ample-receipts-client` (`0.7.1`, Apache-2.0, Python 3.12+) runs in-process inside your Python application. It wraps HTTP calls to hosted or self-hosted LLM endpoints, computes salted SHA-256 commitments locally, spools statements durably in SQLite, signs them with your Ed25519 `client.key`, submits them asynchronously to your receipts service, and verifies every returned acknowledgement against pinned ledger keys.
+`ample-receipts-client` (`0.5.1`, Apache-2.0, Python 3.12+) runs in-process inside your Python application. It wraps HTTP calls to hosted or self-hosted LLM endpoints, computes salted SHA-256 commitments locally, spools statements durably in SQLite, signs them with your Ed25519 `client.key`, submits them asynchronously to your receipts service, and verifies every returned acknowledgement against pinned ledger keys.
 
 ## 01 Install
 
@@ -11,11 +11,11 @@ Base dependencies are `httpx>=0.27,<0.29` and `cryptography>=50.0.0,<51`. Add th
 
 <CodeGroup>
 ```bash pip (OpenAI / Anthropic SDKs)
-pip install "ample-receipts-client[httpx2]==0.7.1"
+pip install "ample-receipts-client[httpx2]==0.5.1"
 ```
 
 ```bash pip (httpx only)
-pip install ample-receipts-client==0.7.1
+pip install ample-receipts-client==0.5.1
 ```
 </CodeGroup>
 
@@ -75,8 +75,8 @@ import ample_receipts_client as ar
 from ample_receipts_client import capture_tool
 
 @capture_tool
-def lookup_balance(account_id: str) -> dict[str, object]:
-    return {"account_id": account_id, "balance_eur": 4200}
+def lookup_ticket(ticket_id: str) -> dict[str, object]:
+    return {"ticket_id": ticket_id, "status": "approved", "priority": "normal"}
 
 with ar.setup(dir="./receipts", statement_version=2) as receipts:
     run = receipts.agent_run()  # optional run_id=...
@@ -89,12 +89,12 @@ with ar.setup(dir="./receipts", statement_version=2) as receipts:
 
         # Execute local tool and record a P2 tool-run record (ample-tool-run-1)
         with run.tool("call_abc123", step=1):
-            result = lookup_balance("acct-01")
+            result = lookup_ticket("case-1042")
             tools.record(
                 step=1,
                 tool_call_id="call_abc123",
                 content=result,
-                invocation=lookup_balance.last_invocation(),
+                invocation=lookup_ticket.last_invocation(),
             )
 
         with run.step(2):

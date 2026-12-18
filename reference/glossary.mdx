@@ -1,0 +1,45 @@
+---
+title: "Glossary"
+description: "Plain-English definitions of Ample proof levels (C1–C5, C5-Lite, G1–G5, P2), cryptographic primitives, and operational terms."
+---
+
+Quick reference for every acronym and technical term used across Ample documentation, CLI output, and Console badges.
+
+## Proof levels (`C1`–`C5` & `NONE`)
+
+| Term | Meaning |
+|---|---|
+| **`NONE`** | Receipt failed verification or lacks a trusted out-of-band client public key (`--client-keys`). |
+| **`C1`** | **Client-signed call.** Verifies the client signed the salted commitment at capture time, without a trusted external ledger key (`--trust-bundle-keys` caps receipts at `C1`). |
+| **`C2`** | **Ledger-sealed call.** Sealed in an append-only, Ed25519-signed PostgreSQL hash chain verified against your pinned ledger public key. |
+| **`C3`** | **Externally timestamped (`RFC 3161 TSA`).** Covered by a cryptographic timestamp token from a pinned external Time-Stamp Authority (e.g., DigiCert), preventing silent backdating. |
+| **`C4`** | **WORM-anchored.** Covered by a checkpoint written to an immutable Object Lock (`COMPLIANCE` mode) bucket that cannot be overwritten or shortened before retention expires. |
+| **`C5-Lite`** | **Self-hosted weight load proof (without per-call activation hooks).** Proves via a host-signed `SignedLoadRecord` which exact on-disk model weights (`.gguf`, OCI blobs, or Splash weights + DFlash 2 draft weights) were hashed and loaded at startup, paired with deterministic canary digests. Used on **Ollama**, **Splash**, and stock **llama.cpp**. |
+| **`C5`** | **Full self-hosted model proof.** Combines `SignedLoadRecord` weight attestation with per-call **TOPLOC** hidden-state activation proofs and optional calibrated `logprobs` rescoring. Supported on **vLLM**, **SGLang**, **Unsloth**, **Apple Silicon MLX**, and patched **llama.cpp**. |
+
+## Client & agent guarantees (`G1`–`G5`, `P2`)
+
+| Term | Meaning |
+|---|---|
+| **`G1`** | Local SQLite durable spooling of signed statements before network submission. |
+| **`G2`** | Monotonic per-instance sequence numbering (`instance_seq`) so dropped calls are detectable offline. |
+| **`G3`** | Optional durable-before-delivery `hold` in the Python SDK (waits up to `hold_deadline_ms` for service acknowledgement before returning, failing open on timeout). |
+| **`G4`** | Client-side verification of returned ledger acknowledgements against pinned ledger public keys, stored in `held-acks.jsonl`. |
+| **`G5`** | Opt-in local AES-256-GCM encrypted `Vault` in the Python SDK for keeping raw request/response bytes strictly inside the client boundary for later Selective Reveal. |
+| **`P2`** | Tool-run evidence (`ample-tool-run-1` + `v2` call statements) linking an LLM's `tool_calls` to the actual local tool executions and outputs (`tool_results`) inside a multi-step **Agent Run**. |
+
+## Architecture & cryptographic terms
+
+| Term | Meaning |
+|---|---|
+| **Agent Run** | A grouped sequence of LLM calls, tool invocations, and nested subagent calls (e.g., `run-82aff583829a · 5 steps · 2 subagents`) tracked either via explicit `X-Ample-Run-Id` headers (`Declared`) or automatic proxy conversation threading (`Inferred`). |
+| **BYO Engine** | **Bring Your Own Engine** (default in `ample setup`): you keep starting and managing your inference server (`Splash`, `Ollama`, `MLX`, `vLLM`, etc.) normally, while Ample captures receipts transparently through `receipts-proxy`. |
+| **Genesis Pin** | An immutable `ample-genesis-pin-v1` file recording the earliest TSA-stamped checkpoint of a ledger so future audits detect same-key ledger wipes or restarts. |
+| **OPAQUE** | A wire kind used when `receipts-proxy` or the SDK forwards an arbitrary HTTP endpoint (such as Anthropic `/v1/messages` or Ollama `/api/chat`) without provider-specific field parsing — still sealing full salted `request_body` and `response_body` commitments. |
+| **Pull Token** | Short-lived, revocable Bearer token (`ample_dl_v1_...`) created in Ample Portal to download signed commercial releases from `downloads.ample.isrm.ai`. Stored hash-only and shown once. |
+| **RFC 3161 TSA** | An independent Time-Stamp Authority issuing cryptographically signed timestamp tokens (`*.tsr`) over SHA-256 hashes of ledger heads (`C3`). |
+| **Selective Reveal** | Exporting the raw bytes and salt for a single part (for example one `response_body`) of one call so an auditor can verify `MATCH` offline without seeing any other call in the ledger. |
+| **Signed License** | Offline Ed25519-signed `ample-license.json` (`ample.license.v1`) downloaded from `portal.isrm.ai` and verified locally by `ample-receipts-service` with zero phone-home calls. |
+| **SignedLoadRecord** | Host-signed `ample-model-load-record-v1` JSON attesting the exact model weight files hashed and opened by a self-hosted inference server at startup. |
+| **TOPLOC** | Locality-sensitive cryptographic commitment over pre-`lm_head` hidden-state activations generated during inference, allowing per-call verification against reference weights (`C5`). |
+| **WORM (`COMPLIANCE`)** | Write-Once-Read-Many S3 Object Lock in `COMPLIANCE` mode — neither users nor root account admins can delete or shorten object retention before the lock date expires (`C4`). |

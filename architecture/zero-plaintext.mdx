@@ -1,13 +1,31 @@
 ---
-title: "Zero-plaintext commitments and vaults"
-description: "Exact call statement parts (v1 and v2), all 7 part states, salted SHA-256 commitments, RFC 9162 Merkle roots, and local vaults."
+title: "Data boundary, zero-plaintext ledger & vaults"
+description: "Clear separation between Ample's zero-plaintext immutable ledger, optional customer-local searchable history store, local encrypted vaults, and call statement parts."
 ---
 
-The Ample receipts service never receives prompt text, model responses, tool arguments, tool outputs, or chain-of-thought reasoning.
+## 01 What leaves your environment (nothing)
 
-## Call statement parts (`v1` and `v2`)
+Ample runs entirely inside your own host, VPC, or Kubernetes cluster:
 
-A call statement splits each HTTP exchange into fixed, ordered parts:
+- **Nothing is sent to ISRM Labs.** `ample-receipts-service`, `receipts-proxy`, and Ample Console never phone home, never send telemetry, and never transmit prompts or responses to `portal.isrm.ai` or any external server.
+- **Ample Portal (`portal.isrm.ai`)** is used solely by your admins to download signed offline license files (`ample-license.json`), mint download pull tokens, manage billing/team roles, and optionally upload zero-plaintext monthly count summaries (`ample.usage-report.v1`).
+
+## 02 Ledger vs. optional local history store
+
+Ample cleanly separates **cryptographic evidence** from **optional searchable history** inside your own PostgreSQL database:
+
+| Store | Where it lives | What it stores | Default on fresh local install |
+|---|---|---|---|
+| **Immutable Receipt Ledger** (`ledger_events`, `receipts`, `ledger_signatures`) | Your PostgreSQL 16 database & exported auditor bundles | **Zero plaintext.** Salted SHA-256 commitments, RFC 9162 Merkle roots, Ed25519 signatures, timestamps, and anchor notices only. Never receives prompts, answers, tool outputs, or reasoning text. | Always ON (`C2`–`C4`) |
+| **Optional History Store** (`history_payloads` + optional blob store) | Your own PostgreSQL 16 database (never exported in auditor bundles unless you explicitly choose Selective Reveal) | Full-text prompt, answer, reasoning, and tool payloads so authorized `Admin`/`Analyst` users can search, inspect, and redact calls in Ample Console. Every stored payload is cryptographically checked against its ledger commitment (`422 PAYLOAD_COMMITMENT_MISMATCH` on mismatch). | ON for fresh local/Console installs (`store_payloads = true` in `customer.toml.example` and proxy `--store-history`); OFF when omitted in existing upgrades or when you want a strictly commitments-only deployment. |
+
+<Note>
+  **Want a strictly zero-plaintext database with zero stored prompts?** Set `AMPLE_HISTORY_STORE_PAYLOADS=0` (or `store_payloads = false` in `customer.toml`, `history.storePayloads: false` in Helm, and omit `--store-history` on `receipts-proxy`). The immutable ledger, `C2`–`C5` proofs, and offline bundle verification continue working identically with zero prompt or response text stored anywhere in PostgreSQL.
+</Note>
+
+## 03 Call statement parts (`v1` and `v2`)
+
+A call statement splits each HTTP exchange into fixed, ordered parts before hashing:
 
 | Position | Part name | Form | Commitment rule | Schema version |
 |---|---|---|---|---|
@@ -25,7 +43,7 @@ A call statement splits each HTTP exchange into fixed, ordered parts:
 
 All committed part digests are folded in part order into an **RFC 9162 Merkle Tree Hash (`rfc9162-sha256`)** stored as the statement's `root`.
 
-## The 7 closed part states (`PartStateName`)
+## 04 The 7 closed part states (`PartStateName`)
 
 Every part in a statement carries one of exactly seven states:
 
@@ -37,15 +55,15 @@ Every part in a statement carries one of exactly seven states:
 - `NOT_APPLICABLE` — wire kind does not define this part (for example `OPAQUE` calls).
 - `NOT_PARSED` — body was recorded in `WIRE` form or could not be parsed into structured fields.
 
-## Header allowlists and credential masking
+## 05 Header allowlists and credential masking
 
 - Only closed allowlists of safe headers (`REQUEST_HEADERS`, `RESPONSE_HEADERS`, `REQUEST_ID_HEADERS`) enter `request_head`, `response_head`, and `upstream_request_id`. Authorization/API key headers are excluded by design.
 - Query-string parameters matching `credential_query_names` are replaced with `MASKED` before commitment; URL userinfo (`user:pass@host`) is stripped.
 - **Note on v2 `tool_results`:** While the `tool_results` part is salted on the ledger (invisible to the operator), each individual entry inside a *revealed* `tool_results` payload holds an unsalted SHA-256 fingerprint of the tool output so `agent-run` can match it against P2 tool-run records without revealing the full prompt.
 
-## Local vaults (SDK vs. Proxy)
+## 06 Local vaults (SDK vs. Proxy)
 
-Ample keeps plaintext strictly inside the customer's boundary using two distinct vault mechanisms depending on how you capture calls:
+When keeping plaintext on the client host rather than in PostgreSQL history, Ample provides two local vault mechanisms:
 
 1. **Client SDK opt-in encrypted vault (`G5`, `ample_receipts_client.vault`):**
    - Off by default (`open_vault(VaultConfig())` returns `None`).

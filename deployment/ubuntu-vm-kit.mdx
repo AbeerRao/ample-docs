@@ -1,6 +1,6 @@
 ---
 title: "Ubuntu 24.04 VM kit (receipts-kit)"
-description: "Deploy and operate Ample on Ubuntu 24.04 x86_64 via 1-line install.sh + ample setup or manual deploy/receipts-kit/: customer.toml, all 23 subcommands, CMS backups, monitoring, and upgrades."
+description: "Deploy and operate Ample on Ubuntu 24.04 x86_64 via 1-line install.sh + ample setup or manual deploy/receipts-kit/: customer.toml, all 25 subcommands, CMS backups, monitoring, and upgrades."
 ---
 
 For teams running on a dedicated Linux VM instead of Kubernetes, the `ample-receipts-service` bundle ships `deploy/receipts-kit/` targeting **Ubuntu 24.04 x86_64** with systemd, Python 3.12, PostgreSQL 16, and nginx.
@@ -42,7 +42,7 @@ Start from `./receipts-kit/customer.toml.example` inside the unpacked bundle and
 - `[postgresql]`: `local` Unix socket or `tcp` (enforces `sslmode=verify-full`).
 - `[backup]`: required explicit choice — OpenSSL 3 CMS AES-256-GCM encrypted `.tar.cms` backups (automatically including `blobs/` when present) + optional off-site S3 Object Lock upload.
 - `[monitor]`: enabled by default (14 local health checks writing private `0640` `status.json`, plus optional dead-man's-switch ping URLs in `monitor-ping.env`).
-- `[model_proof]`: built-in Model Proof toggle (`enabled = false`, `engine = "sglang"` | `"vllm"` | `"unsloth"` | `"llama.cpp"` | `"ollama"`, optional `weights_dir`) included across all 4 tiers — no separate plugin download required (`sudo receipts-kit model-proof-env` prints the install command for both `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl`; see [Inference servers &amp; selection guide](/deployment/inference-servers)).
+- `[model_proof]`: built-in Model Proof toggle (`enabled = false`, `engine = "sglang"` | `"vllm"` | `"unsloth"` | `"llama.cpp"` | `"ollama"`, optional `weights_dir`) included across all 4 tiers — no separate plugin download required (`sudo receipts-kit model-proof-env` prints the install command for both `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl`; see [Inference servers & selection guide](/deployment/inference-servers)).
 - `[history]`: permanent searchable history & hybrid blob store (`store_payloads = true` in `customer.toml.example` for fresh installs, `blob_backend = "local_fs"` | `"s3"`, `blob_dir`). **Safe upgrade default:** pre-existing `customer.toml` files that omit `[history]` remain strictly commitments-only (`store_payloads = false`) until you opt in.
 - `[console]`: isolated self-hosted **Ample Console** systemd unit (`ample-console@<tenant>.service`) with `/healthz` + `/readyz` probes and nginx `/console/` + SSE `/console/api/stream` routes (`enabled = true`, `listen_port = 8081`, `auth_mode = "local"` | `"proxy_header"`, `background_integrity_check = false` strictly OFF by default). See [Self-hosted Console & Searchable History](/deployment/console-and-history).
 

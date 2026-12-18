@@ -43,7 +43,7 @@ It emits `ample-call-statement-v1` (v1) statements with `capture_basis="REPORTED
 | `--client-key` | `RECEIPTS_PROXY_CLIENT_KEY` | Required (`0600` `ample.call-client-signing-key.v1`) |
 | `--receipts-service` | `RECEIPTS_PROXY_RECEIPTS_SERVICE` | Optional (local spool-only mode if omitted) |
 | `--api-key-file` | `RECEIPTS_PROXY_API_KEY_FILE` | Required with `--receipts-service` (`0600`) |
-| `--ledger-keys` | `RECEIPTS_PROXY_LEDGER_KEYS` | Required with `--receipts-service` (MUST-107 pinned keys) |
+| `--ledger-keys` | `RECEIPTS_PROXY_LEDGER_KEYS` | Required with `--receipts-service` (pinned ledger public keys) |
 | `--auto-introduce-key` | `RECEIPTS_PROXY_AUTO_INTRODUCE_KEY` | `False` (retries in background if service starts later) |
 | `--model-proof` | `RECEIPTS_PROXY_MODEL_PROOF` | `False` (single ON/OFF toggle; automatically enables `--inject-logprobs` and `--capture-reasoning` and joins host `LoadRecord` / TOPLOC sidecars when configured) |
 | `--store-history` / `--no-store-history` | `RECEIPTS_PROXY_STORE_HISTORY` | `True` when `--receipts-service` is set (submits commitment-verified payloads to `POST /v1/history/payloads` after statement ACK; fails open on `404`/`403` from commitments-only servers) |

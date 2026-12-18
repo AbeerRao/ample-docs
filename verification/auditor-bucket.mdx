@@ -7,7 +7,7 @@ Level `C4` proves that a checkpoint covering a call receipt existed in write-onc
 
 ## 01 Mandatory requirements for `C4`
 
-For a bucket to qualify for `C4` verification (`docs/customer/auditor-bucket.md`):
+For a bucket to qualify for `C4` verification:
 
 1. **Versioning:** S3 bucket versioning must be `Enabled`.
 2. **Object Lock in `COMPLIANCE` mode:** Default retention must be **`COMPLIANCE`** with retention days `>=` the declared `retention_days` (`GOVERNANCE` mode does **not** count and fails `BUCKET_NOT_WRITE_ONCE`).

@@ -27,16 +27,10 @@ Before starting, keep these three distinct items straight:
 ## 02 Step-by-step Day-1 runbook
 
 <Steps>
-  <Step title="Activate your plan and download ample-license.json">
+  <Step title="Download ample-license.json and create your install command">
     1. If your organization does not yet have an active license, open **Tab `04 Billing & Team`**, choose a plan, and complete Stripe Checkout.
-    2. Once active, open **Tab `01 Overview & License`** (or your license-ready confirmation email) and click **Download ample-license.json** in the **Signed licenses** table.
-    3. Save the file to `~/Downloads/ample-license.json` (or your deployment config directory). `ample-receipts-service 0.7.1` ships with ISRM Labs' production licensing public keys (`Key A` and `Key B`) embedded, so your license validates offline automatically without extra key-file configuration.
-  </Step>
-
-  <Step title="Create a scoped pull token">
-    1. Open **Tab `02 Downloads & Tokens`**.
-    2. Give the token a descriptive label (for example `mac-studio-dev` or `prod-deploy-eu-north`), optionally scope it to a single system, choose a validity period (default `90` days), and click **Create pull token**.
-    3. Copy the `ample_dl_v1_...` token immediately from the one-time dialog and store it in your secrets manager. It is stored only as a cryptographic hash and cannot be displayed again.
+    2. On **Tab `01 Overview & License`**, click **Download** next to your active license. It saves directly as `~/Downloads/ample-license.json` (`ample-receipts-service 0.7.1` embeds ISRM Labs' production `Key A` and `Key B` public keys, so it verifies offline automatically).
+    3. Click **Create install command** in the **Install Ample** card. The portal mints a 90-day pull token (`ample_dl_v1_...`), displays its exact expiry date, and gives you a complete ready-to-paste install command with your token already filled in. Copy it immediately (secrets are hash-only and shown once).
   </Step>
 
   <Step title="Install and configure Ample in one command">
@@ -89,7 +83,7 @@ Before starting, keep these three distinct items straight:
     Once `ample setup` prints your active proof levels and Console URL (`http://127.0.0.1:8081`):
 
     - **Wired agent harnesses (zero code changes):** Run **`pi`**, **`splash pi`**, **Claude Code**, **Codex CLI** (`/v1/responses`), **Hermes**, **Cursor**, or **Aider**. `receipts-proxy` automatically threads multi-turn runs and nested subagents (`Declared` via `X-Ample-Run-Id` or `Inferred` via conversation prefix & task matching) and extracts structured reasoning, tool calls, and tool results into searchable history.
-    - **In-process Python SDK:** Install `ample-receipts-client[httpx2]==0.7.1`, run `ample-receipts init`, and wrap `OpenAI` / `Anthropic` / `httpx` inside `with ar.setup(dir="./receipts", statement_version=2)`. See [Python Client SDK](/sdk/python-client).
+    - **In-process Python SDK:** Install `ample-receipts-client[httpx2]==0.5.1`, run `ample-receipts init`, and wrap `OpenAI` / `Anthropic` / `httpx` inside `with ar.setup(dir="./receipts", statement_version=2)`. See [Python Client SDK](/sdk/python-client).
     - **Console verification:** Open `http://127.0.0.1:8081` to view compact multi-badge rows (`[C2] [C3 · TSA] [C4 · WORM] [C5-Lite · Load]` / `[C5 · Model Proof]`), nested subagent timelines, and structured Reasoning / Tool Calls / Tool Results cards. See [Self-hosted Console & Searchable History](/deployment/console-and-history).
   </Step>
 
@@ -97,7 +91,7 @@ Before starting, keep these three distinct items straight:
     Export public handover files from the client (`ample-receipts handover`) and the ledger bundle from the service (or from **Tab `03 Audit & Export`** in Ample Console), then run the Apache-2.0 offline verifier with zero network access:
 
     ```bash
-    pip install ample-receipts-verifier==0.7.1
+    pip install ample-receipts-verifier==0.5.1
     python -I -B -m ample_replay.verify bundle ./bundle \
       --keys ./for-auditor/ledger-keys.json \
       --client-keys ./for-auditor/client-keys.json \
@@ -112,7 +106,8 @@ Before starting, keep these three distinct items straight:
 
 ## 03 Ongoing operations after Day 1
 
-- **Renewals:** When your Stripe subscription renews, Ample Portal automatically mints a fresh signed `ample-license.json` and emails it with your PDF invoice. Replace the mounted file before the 30-day grace window ends.
+- **Renewals:** When your Stripe subscription or annual license chunk renews, Ample Portal automatically mints a fresh signed `ample-license.json` and emails your organization's `Owner` and `Billing` contacts with a direct link to download it. Replace the mounted file before the grace window ends.
+- **Updates & operations:** Run `ample update` to upgrade in place while keeping your keys, license, receipts, and warm inference engine untouched. See [Updating, operating & uninstalling](/deployment/update-and-uninstall).
 - **Re-running or reverting setup:** Re-run `ample setup` anytime to change engines, add harnesses, or switch from local MinIO WORM to an off-host AWS S3/R2 Object Lock bucket. Run `ample setup --undo-harnesses` to restore all backed-up harness configuration files.
 - **Usage reporting (optional / air-gapped):** Generate a zero-plaintext monthly summary with `ample usage-report generate`, register your 64-hex Ed25519 public key in **Tab `03 Usage Reports`**, and drag-and-drop the JSON file. See [Air-gapped monthly usage reporting](/deployment/usage-reporting).
 - **Team access:** Invite colleagues in **Tab `04 Billing & Team`** with least-privilege roles (`Viewer`, `Billing`, `Admin`, `Owner`). See [Billing, team roles & FAQ](/portal/billing-team-and-roles).

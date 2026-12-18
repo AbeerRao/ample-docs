@@ -1,9 +1,9 @@
 ---
 title: "Offline verifier and HTML report"
-description: "Complete CLI reference for ample-receipts-verifier (0.7.1, Apache-2.0): all 9 subcommands, 3-step audit runner, offline HTML --report, and exit codes."
+description: "Complete CLI reference for ample-receipts-verifier (0.5.1, Apache-2.0): subcommands, 3-step audit runner, offline HTML --report, and exit codes."
 ---
 
-`ample-receipts-verifier` (`0.7.1`, Apache-2.0) has **zero runtime dependencies** for core verification (`dependencies = []`) and makes zero network requests. Optional extra `ample-receipts-verifier[export]` adds `psycopg[binary]>=3.1` solely for PostgreSQL bundle export.
+`ample-receipts-verifier` (`0.5.1`, Apache-2.0) has **zero runtime dependencies** for core verification (`dependencies = []`) and makes zero network requests. Optional extra `ample-receipts-verifier[export]` adds `psycopg[binary]>=3.1` solely for PostgreSQL bundle export.
 
 Run in isolated Python mode (`python -I -B -m ample_replay.verify ...`) or via `ample verify ...` in a source checkout.
 
@@ -37,7 +37,6 @@ Options:
 - `--check-anchors` — enable checkpoint verification; pair with `--tsa-cert FILE ...` (repeatable, `C3`), `--anchor-dir DIR` (WORM directory), and `--genesis-pin FILE`.
 - `--bucket-listing DIR` — auditor-fetched write-once bucket listing (`C4`).
 - `--host-keys FILE` — pinned inference host public keys (for weights statements inside bundles).
-- `--replay` — full arbiter decision replay (requires full Ample distribution; exits `2` in the lean PyPI verifier wheel).
 - `--report FILE` — writes a self-contained offline HTML5 audit report (`O_NOFOLLOW`, refuses symlinks/directories with exit `2`).
 
 **Offline HTML `--report` properties:**
@@ -100,11 +99,6 @@ python -I -B -m ample_replay.verify export \
 ```
 
 Database URLs are read strictly from `AMPLE_RECEIPTS_DATABASE_URL` or libpq env vars (never argv) and exported inside a single `REPEATABLE READ READ ONLY` transaction over `public.ledger_events`, `public.receipts`, and `public.ledger_signatures`.
-
-### `reveal` and `reveal-trace` — Routing and v4 trace receipts
-
-- `reveal --receipt FILE --field NAME --text-file FILE --salt-file FILE` (routing receipts, spec §3.5; salt file must be 64 lower-case hex chars + optional `\n`).
-- `reveal-trace --receipt FILE --part NAME --data-file FILE --salt-file FILE --proof-file FILE` (v4 trace receipts).
 
 ## 03 All-in-one 3-step auditor helper (`ample_replay.verify.audit`)
 

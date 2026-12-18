@@ -51,8 +51,8 @@
         "href": "https://releases.ample.isrm.ai"
       },
       {
-        "label": "PyPI",
-        "href": "https://pypi.org/project/ample-receipts-verifier/"
+        "label": "Support",
+        "href": "mailto:support@isrm.ai"
       }
     ],
     "primary": {
@@ -64,7 +64,7 @@
   "navigation": {
     "tabs": [
       {
-        "tab": "Overview",
+        "tab": "Get Started",
         "groups": [
           {
             "group": "00 Start here",
@@ -74,20 +74,17 @@
             ]
           },
           {
-            "group": "01 Architecture and guarantees",
+            "group": "01 Concepts, compliance & security",
             "pages": [
+              "architecture/compliance-mapping",
               "architecture/overview",
               "architecture/guarantees-and-limits",
-              "architecture/zero-plaintext"
+              "architecture/zero-plaintext",
+              "architecture/receipt-anatomy"
             ]
-          }
-        ]
-      },
-      {
-        "tab": "Customer Portal",
-        "groups": [
+          },
           {
-            "group": "01 Portal & Day-1 setup",
+            "group": "02 Customer Portal",
             "pages": [
               "portal/getting-started",
               "portal/from-license-to-receipts",
@@ -98,48 +95,45 @@
         ]
       },
       {
-        "tab": "Capture and verify",
+        "tab": "Capture & Verify",
         "groups": [
           {
-            "group": "02 Capture",
+            "group": "03 Capture calls & agents",
             "pages": [
+              "sdk/proxy-sidecar",
               "sdk/python-client",
-              "sdk/proxy-sidecar"
+              "deployment/inference-servers"
             ]
           },
           {
-            "group": "03 Offline verification",
+            "group": "04 Offline verification & model proof",
             "pages": [
               "verification/offline-verifier",
               "verification/agent-runs",
               "verification/auditor-bucket",
+              "verification/model-proof",
               "verification/findings-reference"
-            ]
-          },
-          {
-            "group": "04 Model proof",
-            "pages": [
-              "verification/model-proof"
             ]
           }
         ]
       },
       {
-        "tab": "Self-hosting",
+        "tab": "Deploy & Operate",
         "groups": [
           {
-            "group": "05 Deployment",
+            "group": "05 Self-hosted deployment",
             "pages": [
-              "deployment/inference-servers",
-              "deployment/kubernetes-helm",
-              "deployment/kubernetes-raw-kit",
+              "deployment/macos",
               "deployment/ubuntu-vm-kit",
-              "deployment/macos"
+              "deployment/kubernetes-helm",
+              "deployment/kubernetes-raw-kit"
             ]
           },
           {
-            "group": "06 Operations and licensing",
+            "group": "06 Day-2 operations & licensing",
             "pages": [
+              "deployment/update-and-uninstall",
+              "deployment/troubleshooting",
               "deployment/console-and-history",
               "deployment/observability",
               "deployment/offline-licensing",
@@ -150,17 +144,18 @@
         ]
       },
       {
-        "tab": "API, CLI and support",
+        "tab": "Reference",
         "groups": [
           {
-            "group": "07 Reference",
+            "group": "07 API, CLI & glossary",
             "pages": [
+              "api/cli-reference",
               "api/service-endpoints",
-              "api/cli-reference"
+              "reference/glossary"
             ]
           },
           {
-            "group": "08 Releases and support",
+            "group": "08 Releases & support",
             "pages": [
               "releases/public-verification",
               "releases/support-policy"
@@ -172,7 +167,7 @@
   },
   "footer": {
     "socials": {
-      "website": "https://ample.isrm.ai"
+      "website": "https://isrm.ai"
     }
   }
 }

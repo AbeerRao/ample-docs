@@ -32,7 +32,7 @@ flowchart TB
   end
 
   subgraph Operator["Receipts operator boundary (zero plaintext + ledger.key)"]
-    API["ample-receipts-service (MUST-93 Bearer auth)"]
+    API["ample-receipts-service (Bearer auth)"]
     DB[("PostgreSQL 16 ledger_events / receipts / ledger_signatures")]
     Worker["Anchor worker"]
     API --> DB
@@ -68,7 +68,7 @@ Ample avoids parser-differential bugs by fixing two deterministic encodings:
 
 ## Self-hosted model-proof extension
 
-Call receipts alone (`C1`–`C4`) intentionally make **no weights claim** (`proves.md` §13 item 5). For self-hosted open-weight inference (**vLLM**, **SGLang**, **Unsloth**, **Apple Silicon MLX (`mlx-lm`)**, **llama.cpp (`llama-server`)**, **Ollama** [`C5-Lite`], and **Splash** [`C5-Lite` + target-verified TOPLOC]), Ample adds a detached `C5` model-proof layer supporting `.safetensors`, `.gguf`, OCI/Ollama blobs, and Splash weight directories:
+Call receipts alone (`C1`–`C4`) intentionally make **no weights claim** (see [Guarantees and limits](/architecture/guarantees-and-limits)). For self-hosted open-weight inference (**vLLM**, **SGLang**, **Unsloth**, **Apple Silicon MLX (`mlx-lm`)**, **llama.cpp (`llama-server`)**, **Ollama** [`C5-Lite`], and **Splash** [`C5-Lite`]), Ample adds a detached `C5` model-proof layer supporting `.safetensors`, `.gguf`, OCI/Ollama blobs, and Splash weight directories:
 
 ```mermaid
 flowchart LR

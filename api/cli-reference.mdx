@@ -11,10 +11,17 @@ Packaged in `ample-receipts-service` (`0.7.1`) and `model-proof/ample_model_proo
 
 | Command | Delegates to | Purpose |
 |---|---|---|
-| `ample setup [flags]` | `ample/setup_wizard.py` | Interactive zero-friction setup wizard (arrow-key TTY selector + numbered non-TTY fallback + full scriptable flags): auto-discovers local engines and model caches, wires installed agent harnesses (`pi`, `splash pi` port-swap, Claude Code, Codex CLI, Hermes, Cursor, Aider, OpenCode, Cline/Roo) with `*.ample.bak` backups (`--undo-harnesses` reverts), configures `C2` + `C3` TSA (DigiCert/FreeTSA) + `C4` WORM (AWS S3/R2 or local MinIO WORM) + `C5`/`C5-Lite`, creates Console admin, and runs end-to-end health checks. |
+| `ample status [--json]` | `ample/ops_cli.py` | Displays active Proof Ladder (`C2 → C3 → C4 → C5/C5-Lite`), license status, chain readiness, and every running Ample service (`running` / `starting` / `stopped`). |
+| `ample doctor` | `ample/ops_cli.py` | Runs 9-point diagnostics covering keys, license, PostgreSQL, ledger readiness, proxy upstream, TSA/WORM anchoring, and wired harnesses. |
+| `ample open` | `ample/ops_cli.py` | Opens the self-hosted Ample Console (`http://127.0.0.1:8081/console`) in your default browser. |
+| `ample logs [service] [-f] [-n N]` | `ample/ops_cli.py` | Streams or tails logs for `receipts`, `console`, `proxy`, `anchor`, `minio`, or `engine`. |
+| `ample start \| stop \| restart` | `ample/ops_cli.py` | Starts, stops, or restarts Ample services (`--keep-engine` preserves a running inference server during restarts). |
+| `ample update [--force] [--with-setup]` | `ample/ops_cli.py` | Downloads and verifies the latest signed `service-v*` release using your saved pull token, runs DB migrations, and restarts services while preserving keys, license, receipts, and warm engines. |
+| `ample uninstall [--purge-data] [--drop-db]` | `ample/ops_cli.py` | Stops Ample services, restores `*.ample.bak` harness configs, and removes Ample runtime files while **preserving** keys, license, and receipts by default (pass `--purge-data` to delete `<prefix>` completely). |
+| `ample setup [flags]` | `ample/setup_wizard.py` | Interactive 5-step setup wizard (BYO-engine-first or managed engine, automatic harness wiring with `*.ample.bak` backups, `C3` TSA, `C4` WORM S3/R2 or local MinIO, Console admin, and health check). |
 | `ample version [--json]` | `ample/cli.py` | Prints `service`, `verifier`, and `client` component versions. |
-| `ample verify <subcmd> ...` | `ample_replay.verify` | Runs `bundle`, `reveal-call`, `agent-run`, `genesis-pin`, `fingerprint`, `weights`, `export`, `reveal`, or `reveal-trace`. |
-| `ample reveal ...` | `ample_replay.verify reveal-call` | Convenience alias for verifying a selectively revealed **call receipt** part (not routing-receipt `reveal`). |
+| `ample verify <subcmd> ...` | `ample_replay.verify` | Runs `bundle`, `reveal-call`, `agent-run`, `genesis-pin`, `fingerprint`, `weights`, or `export`. |
+| `ample reveal ...` | `ample_replay.verify reveal-call` | Convenience alias for verifying a selectively revealed call receipt part. |
 | `ample model-proof logprobs ...` | `ample.evidence.model_proof.logprobs_call` | `convert-proxy-export`, `calibrate`, and `verify` per-token logprobs. |
 | `ample model-proof join ...` | `ample.evidence.model_proof.call_join` | `build` and `verify` detached 6-artifact `ample-call-join-v1` proofs. |
 | `ample-mlx-server <fingerprint\|launch\|canary>` | `ample.evidence.model_proof.mlx_plugin` | Fail-closed Apple Silicon MLX (`mlx-lm`) launcher (`LoadRecord`, `mode: "mlx"`, `HF_HUB_OFFLINE=1`), LoRA `--adapter-path` hashing, hooked HTTP `MlxCallCapture` TOPLOC, and `MlxEngine` canaries. |
@@ -31,6 +38,7 @@ Packaged in `ample-receipts-service` (`0.7.1`) and `model-proof/ample_model_proo
 |---|---|
 | `--prefix <dir>` | Override Ample installation root (macOS default `~/Library/Application Support/Ample`) |
 | `--engine <name>` | Select inference engine (`splash`, `mlx`, `llama.cpp`, `ollama`, `vllm`, `sglang`, `unsloth`, `hosted`) |
+| `--engine-mode <byo\|managed>` | `byo` (default — keep running your own engine normally) or `managed` (Ample supervises the inference engine with model-proof wrappers) |
 | `--model-dir <path>` | Local model directory (HF Hub caches auto-staged for Splash) |
 | `--draft-model-dir <path>` | Optional DFlash 2 draft model directory for Splash |
 | `--harness <name>` | Repeatable agent harness target (`pi`, `splash-pi`, `claude-code`, `codex`, `hermes`, `cursor`, `aider`, `opencode`, `cline`) |
@@ -54,7 +62,7 @@ Packaged in `ample-receipts-service` (`0.7.1`) and `model-proof/ample_model_proo
 | `python -m ample_receipts_client.submit PAIRS ...` | After-the-fact batch submission of v1 statements from JSONL request/response pairs. |
 | `python -m ample_receipts_client.demo <init\|run\|handover> ...` | Self-contained mock demo runner for testing a receipts service end to end. |
 
-## 03 Receipts service &amp; platform CLIs
+## 03 Receipts service & platform CLIs
 
 | Command | Purpose |
 |---|---|
@@ -63,7 +71,7 @@ Packaged in `ample-receipts-service` (`0.7.1`) and `model-proof/ample_model_proo
 | `python -m ample_receipts.anchor_service tsa-pin ...` | Fetches and pins an RFC 3161 TSA signing certificate (`C3`). |
 | `python -m ample_receipts.anchor_service bucket-check --config FILE [--probe] [--listing-out DIR]` | Verifies `C4` S3/R2/MinIO `COMPLIANCE` Object Lock bucket and exports auditor `--bucket-listing`. |
 | `python -m ample_receipts.support bundle --live-database --out FILE [--journal-days 7]` | Produces a zero-secret `0600` JSON diagnostic bundle for support (default `7` days, range `1..90`). |
-| `sudo receipts-kit <subcmd>` | All 23 Ubuntu 24.04 VM kit operational commands. See [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit). |
+| `sudo receipts-kit <subcmd>` | All 25 Ubuntu 24.04 VM kit operational commands. See [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit). |
 | `<prefix>/bin/ample-ctl <subcmd>` | Native macOS Apple Silicon (`arm64`) control wrapper (`version`, `init-keys`, `db-upgrade`, `ledger-open`, `check`, `start`, `stop`, `status`, `anchor {start\|stop\|status\|run-once}`, `engine {start\|stop\|status}`). See [macOS Apple Silicon (arm64)](/deployment/macos). |
 
 ## 04 Source-checkout / operator diagnostic tools

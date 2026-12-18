@@ -9,7 +9,7 @@ Commercial Ample distributions (`ample-receipts-service`, self-hosted Console, b
 
 ## 01 1-Line Quick Install (recommended)
 
-Both **Tab `01 Overview & License`** and **Tab `02 Downloads & Tokens`** in [`portal.isrm.ai`](https://portal.isrm.ai) lead with a comment-free, interactive-zsh-safe 1-line Quick Install command for macOS Apple Silicon and Ubuntu Linux:
+On **Tab `01 Overview & License`** in [`portal.isrm.ai`](https://portal.isrm.ai), click **Create install command** to mint a pull token and copy a complete command with your real token already filled in:
 
 ```bash
 curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
@@ -70,7 +70,7 @@ Download the `v0.7.1` tarball, `SHA256SUMS`, and `SHA256SUMS.sig` for your host 
 <Tabs>
   <Tab title="macOS Apple Silicon (arm64)">
     ```bash
-    REL="service-v0.7.1"
+    REL="service-v0.7.1-macos-arm64"
     FILE="ample-receipts-service-0.7.1-macos-arm64.tar.gz"
     curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
       "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"

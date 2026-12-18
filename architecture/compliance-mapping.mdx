@@ -1,0 +1,40 @@
+---
+title: "Compliance & Proof Ladder mapping"
+description: "How Ample's C1–C5 cryptographic evidence levels map to EU AI Act, DORA, SOC 2, and ISO 27001 audit requirements — and where cryptographic proof stops."
+---
+
+Regulated AI teams need more than mutable application logs: they need evidence that survives internal disputes, root-access audits, and third-party regulatory inspections without leaking confidential prompts outside their infrastructure.
+
+## 01 Plain-English Proof Ladder
+
+Every call recorded by Ample earns one or more independently verifiable proof badges:
+
+| Level | Badge | What it proves | What it requires |
+|---|---|---|---|
+| **`C1`** | Signed Client Call | Your client signed the commitment to this exact request/response at capture time. | Client Ed25519 key (`client.key`) |
+| **`C2`** | Signed Ledger | The call is sealed in an append-only, Ed25519-signed hash chain (`seq`, `prev_hash`, `chain_hash`). Deleting or editing any past row breaks the chain. | `ample-receipts-service` + PostgreSQL 16 (on by default) |
+| **`C3`** | RFC 3161 TSA | An independent external Time-Stamp Authority (e.g., DigiCert) notarized the ledger head at a verifiable UTC time, preventing silent backdating. | Background anchor worker + pinned TSA cert (on by default in `ample setup`) |
+| **`C4`** | WORM Anchor | The ledger head was written to an immutable Object Lock (`COMPLIANCE` mode) bucket that even an administrator cannot overwrite before retention expires. | Off-host AWS S3 / Cloudflare R2 Object Lock bucket (or local MinIO WORM for single-host testing) |
+| **`C5-Lite`** | Model Identity (Load) | On self-hosted open-weight engines (`Splash`, `Ollama`, `llama.cpp`), a host-signed `SignedLoadRecord` hashes the exact on-disk model weights loaded at startup plus deterministic canary digests. | Local open-weight engine + `ample-splash` / `ample-ollama` / `ample-llama-server` |
+| **`C5`** | Model Identity (TOPLOC) | Adds per-call hidden-state activation proofs (`TOPLOC`) and optional calibrated per-token `logprobs` rescoring on supported engines (`vLLM`, `SGLang`, `Unsloth`, `Apple MLX`, patched `llama.cpp`). | Full-C5 engine hook + `AMPLE_TOPLOC_CAPTURE=on` |
+
+## 02 Regulatory & audit framework mapping
+
+| Framework / Control | Requirement | How Ample helps | Recommended Proof Level |
+|---|---|---|---|
+| **EU AI Act — Art. 12 (Record-keeping)** | Automatic event logging over the lifetime of high-risk AI systems to ensure traceability of outputs and operational anomalies. | Captures every LLM call, tool invocation (`v2` + `P2`), and multi-step `AgentRun` automatically via proxy or SDK, with zero-plaintext ledger commitments. | **`C2` + `C3` + `P2`** |
+| **EU AI Act — Art. 19 (Automatically generated logs)** | Deployers must retain automatically generated logs under their control for at least 6 months (or longer under sector law). | Immutable PostgreSQL ledger + optional customer-local history store + off-host `COMPLIANCE` WORM bucket retention (`>= 180` days). | **`C4` (off-host S3/R2)** |
+| **DORA (EU 2022/2554) — ICT incident & audit trails** | Financial entities must maintain tamper-evident ICT logs and support independent forensic review across third-party and in-house AI systems. | Hash-chained `C2` ledger, independent `C3` RFC 3161 timestamps, `C4` WORM checkpoints, and 100% offline verification via Apache-2.0 `ample-receipts-verifier`. | **`C3` + `C4`** |
+| **SOC 2 (CC7.2 / CC7.3) & ISO 27001 (A.8.15)** | Protect audit logs from unauthorized alteration or deletion while preserving confidentiality of customer data. | Salted SHA-256 commitments keep prompt/answer plaintext out of the immutable ledger; **Selective Reveal** lets you prove one disputed call without exposing unrelated traffic. | **`C2` + `C3` + Selective Reveal** |
+| **Model Risk Management (SR 11-7 / internal governance)** | Demonstrate which approved model weights produced a regulated decision. | `C5-Lite` / `C5` startup weight fingerprints (`SignedLoadRecord`), runtime weight-swap refusal, and optional TOPLOC / calibrated `logprobs` proofs on self-hosted open-weight models. | **`C5-Lite` or `C5`** |
+
+## 03 Honest boundaries (what Ample does NOT claim)
+
+Ample is engineered to be **tamper-evident, not tamper-proof**:
+
+1. **Not legal certification:** Ample supplies cryptographic evidence primitives; compliance with EU AI Act, DORA, SOC 2, or ISO 27001 also depends on your organizational policies, retention periods, access controls, and human oversight.
+2. **Hosted closed-weight APIs stop at `C4`:** OpenAI and Anthropic do not expose model weights or hidden-state activations, so hosted calls record `reported_model` only and intentionally omit `C5`.
+3. **Single-host MinIO is for testing only:** Local MinIO WORM demonstrates the `C4` workflow on one workstation, but root compromise on that same host can still destroy local disks. Production `C4` requires an off-host AWS S3 or Cloudflare R2 Object Lock (`COMPLIANCE`) bucket owned by an isolated account.
+4. **Host-attested `C5` is not hardware TEE:** `SignedLoadRecord` and `TOPLOC` call records are signed by the inference host's key (`ATTESTED_BY_HOST`); pair them with read-only weight mounts, loopback binding, and off-host reference rescoring when defending against compromised inference hosts.
+
+See [Guarantees and limits](/architecture/guarantees-and-limits) and [Data boundary & zero-plaintext ledger](/architecture/zero-plaintext) for the full technical specification.

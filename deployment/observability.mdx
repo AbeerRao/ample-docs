@@ -11,7 +11,7 @@ Every metric enforces a closed, low-cardinality label allowlist in code. Prompts
 
 ## 02 `ample-receipts-service` metrics (12 total)
 
-`GET /metrics` enforces **MUST-93 Bearer authentication** (`HTTP 401` unauthenticated; `HTTP 404` when disabled). Controlled by `AMPLE_RECEIPTS_METRICS_ENABLED` (service default `true`; Helm chart `metrics.enabled` defaults to `false` and explicitly sets `"0"` unless enabled).
+`GET /metrics` enforces **pre-routing Bearer authentication** (`HTTP 401` unauthenticated; `HTTP 404` when disabled). Controlled by `AMPLE_RECEIPTS_METRICS_ENABLED` (service default `true`; Helm chart `metrics.enabled` defaults to `false` and explicitly sets `"0"` unless enabled).
 
 | Metric | Type | Labels (closed allowlist) |
 |---|---|---|

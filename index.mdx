@@ -9,65 +9,62 @@ description: "Tamper-evident cryptographic receipts for LLM calls, multi-step ag
     <div className="ample-hero-label">00 &nbsp; ISRM Labs AB &middot; Cryptographic AI evidence</div>
     <div className="ample-hero-title">Tamper-evident receipts for every model call</div>
     <p className="ample-hero-lead">
-      Record signed, hash-chained, independently verifiable evidence of LLM requests, responses, tool runs, and self-hosted weights without sending prompt, answer, or reasoning plaintext to the ledger.
+      Ample creates signed, hash-chained, independently verifiable audit trails for every LLM request, agent tool call, and self-hosted model weight — entirely inside your own infrastructure.
     </p>
   </div>
 </div>
+
+## What is Ample?
+
+When an enterprise AI system answers a customer, writes code, or triggers an autonomous agent tool, standard application logs are easy to alter and impossible for an external auditor to verify independently.
+
+**Ample** solves this without sending your data to a third party:
+1. **Runs 100% inside your boundary** — your prompts, model outputs, and keys stay on your own hosts or cluster; the Ample Customer Portal handles licensing only and never receives telemetry or call data.
+2. **Proves what happened, when, and on which model** — every call receives a signed cryptographic receipt (`C2`), external RFC 3161 timestamp (`C3`), write-once WORM checkpoint (`C4`), and optional self-hosted model weight proof (`C5` / `C5-Lite`).
+3. **Verifies completely offline** — hand an exported bundle and public keys to an internal auditor or regulator; they verify integrity with zero network access using the open-source Apache-2.0 verifier.
+
+## Start here
+
+<CardGroup cols={2}>
+  <Card title="1. Quickstart (2 minutes)" icon="terminal" href="/quickstart">
+    Download your license, click Create install command in portal.isrm.ai, run the 1-line installer, and inspect your first live receipt.
+  </Card>
+  <Card title="2. How Ample works & compliance" icon="shield-check" href="/architecture/compliance-mapping">
+    Plain-English Proof Ladder (C1–C5), EU AI Act & DORA mapping, data boundary, and honest cryptographic limits.
+  </Card>
+  <Card title="3. Capture from agents, engines & Python" icon="cpu" href="/deployment/inference-servers">
+    Wire pi, Claude Code, Codex, Hermes, Splash, MLX, Ollama, llama.cpp, vLLM, SGLang, or the Apache-2.0 Python SDK.
+  </Card>
+  <Card title="4. Verify offline & inspect receipts" icon="check-circle" href="/verification/offline-verifier">
+    Verify bundles offline with zero network calls, run selective reveals, inspect receipt JSON anatomy, and render HTML audit reports.
+  </Card>
+</CardGroup>
 
 ## End-to-end architecture
 
 ```mermaid
 flowchart LR
-  App["App / Agent (Python SDK or OpenAI client)"] -->|"In-process Tee (v1/v2 + P2) or localhost proxy"| Spool["Local SQLite Spool + client.key + salt.key"]
-  Spool -->|"Salted SHA-256 commitments only (zero plaintext)"| Svc["ample-receipts-service (C2 chained ledger)"]
-  Svc --> PG[("PostgreSQL 16 append-only ledger")]
+  App["App / Agent / Harness"] -->|"Local proxy or Python SDK"| Spool["Local Spool + client.key + salt.key"]
+  Spool -->|"Salted SHA-256 commitments (zero plaintext)"| Svc["ample-receipts-service (C2 chained ledger)"]
+  Svc --> PG[("PostgreSQL 16 (your host)")]
   PG --> Anchor["Anchor worker"]
-  Anchor -->|"RFC 3161 TSA (C3)"| TSA["Pinned TSA (e.g. DigiCert)"]
-  Anchor -->|"Write-once Object Lock COMPLIANCE (C4)"| WORM["Auditor / Independent Bucket"]
+  Anchor -->|"RFC 3161 TSA (C3)"| TSA["External TSA (e.g. DigiCert)"]
+  Anchor -->|"Object Lock COMPLIANCE (C4)"| WORM["Write-Once Auditor Bucket"]
   PG -->|"Read-only export"| Bundle["ample-receipt-bundle-v1"]
-  Bundle --> Verifier["ample-receipts-verifier (100% offline, Apache-2.0)"]
-  Verifier --> Report["Verdict (C1-C4 / NONE) + offline HTML report"]
+  Bundle --> Verifier["ample-receipts-verifier (offline, Apache-2.0)"]
+  Verifier --> Report["Verdict (C1-C4 / NONE) + HTML report"]
 ```
 
-## What Ample provides
+## Components and versions
 
-<CardGroup cols={2}>
-  <Card title="01 Customer Portal & Day-1 setup" icon="compass" href="/portal/getting-started">
-    Sign in to portal.isrm.ai, download your signed license, create a pull token, deploy Ample, and verify your first receipt.
-  </Card>
-  <Card title="02 Quickstart" icon="terminal" href="/quickstart">
-    Initialize a client folder, record calls in Python, export auditor handover files, verify offline, and generate a standalone HTML report.
-  </Card>
-  <Card title="03 Architecture and C1-C4 limits" icon="shield-check" href="/architecture/guarantees-and-limits">
-    Exact definitions of C1 through C4, NONE, G1 through G5, and every stated limit of a call receipt.
-  </Card>
-  <Card title="04 Python SDK and proxy sidecar" icon="layers" href="/sdk/python-client">
-    Instrument Python apps directly (including `openai`/`anthropic` `[httpx2]`, `AgentRun`, and P2 tool records) or capture traffic transparently via `receipts-proxy`.
-  </Card>
-  <Card title="05 Offline verification and agent runs" icon="check-circle" href="/verification/offline-verifier">
-    Verify bundles (`C1`-`C4`), selective reveals, `agent-run` tool chains, independent S3/MinIO Object Lock buckets, and offline HTML reports.
-  </Card>
-  <Card title="06 Self-hosted deployment, macOS & model proof" icon="server" href="/deployment/kubernetes-helm">
-    Deploy rootless on Kubernetes, Ubuntu 24.04 (`receipts-kit`), or native macOS Apple Silicon (`arm64`), enable built-in Model Proof (vLLM, SGLang, Unsloth, Apple MLX, llama.cpp, Ollama, Splash), and configure offline licensing.
-  </Card>
-  <Card title="07 Self-hosted Console & Searchable History" icon="search" href="/deployment/console-and-history">
-    Run the isolated self-hosted Ample Console with live `C2 -> C3 -> C4` receipt counters, forever full-text history, hybrid blob storage, and `Admin` / `Analyst` / `Auditor` RBAC.
-  </Card>
-  <Card title="08 Inference servers & selection guide" icon="cpu" href="/deployment/inference-servers">
-    Compare vLLM, SGLang, Unsloth, Apple Silicon MLX (`mlx-lm`), llama.cpp (`llama-server`), Ollama, Splash (Inco AI), PyTorch/MPS, and Hosted APIs across `C1`–`C4` receipts and `C5` Model Proof.
-  </Card>
-</CardGroup>
-
-## Components and licensing
-
-| Component | Package / path | License | Distribution | Role |
-|---|---|---|---|---|
-| **Python Client SDK** | `ample-receipts-client` (`0.7.1`) | Apache-2.0 | PyPI | Wraps `httpx`/`httpx2` calls, records v1/v2 statements and P2 tool-run records, spools locally, holds delivery (`G3`), manages optional encrypted `Vault` (`G5`). |
-| **Offline Verifier** | `ample-receipts-verifier` (`0.7.1`) | Apache-2.0 | PyPI & `releases.ample.isrm.ai` | Standard-library-only offline verifier for `bundle` (`C1`–`C4`), `reveal-call`, `agent-run`, `genesis-pin`, `weights`, `fingerprint`, and offline HTML `--report`. |
-| **Receipts Service & Self-Hosted Console** | `ample-receipts-service` (`0.7.1`) | Proprietary | Licensed distribution (`service-`) | FastAPI/Postgres append-only ledger (`C2`), embedded production licensing public keys, interactive `ample setup` wizard + automatic agent harness wiring, anchor worker (`C3` TSA + `C4` WORM across all tiers), permanent searchable history (`POST /v1/history/payloads`), hybrid blob store, isolated self-hosted **Ample Console** UI (`Admin`/`Analyst`/`Auditor`, multi-badge proof rows, nested subagent timelines, `/healthz` + `/readyz`), built-in **Model Proof** (`model_proof.enabled` toggle + bundled `model-proof/ample_model_proof_hook-*.whl` covering vLLM, SGLang, Unsloth, Apple MLX, llama.cpp, Ollama, and Splash), MUST-93 `/v1/*`, `/readyz`, `/metrics`, and offline licensing. |
-| **Proxy Sidecar** | `deploy/receipts-proxy/` | Proprietary | Licensed distribution | Transparent HTTP/SSE proxy (`/v1/chat/completions`, `/v1/responses`, `/v1/messages`, `/api/chat`, `/api/generate`) with automatic Agent Run + nested subagent threading, structured reasoning/tool-call extraction, `--model-proof` toggle, `--store-history` payload capture, bounded SSE drain, `cached_tokens`, `X-Ample-Statement-Id` + `X-Ample-Call-Id` forwarding, reasoning + top-k logprobs vaults, and `/metrics`. |
-| **Deployment Kits** | `deploy/charts/ample-receipts/`, `deploy/receipts-k8s/`, `deploy/receipts-kit/`, `deploy/macos/` | Proprietary | Licensed distribution | Rootless Helm v3 chart (with `console`, `history`, and `modelProof` values), raw Kubernetes manifest kit, Ubuntu 24.04 `x86_64` systemd/nginx VM kit (`receipts-kit`), and native macOS Apple Silicon `arm64` `launchd` kit (`macos-arm64.tar.gz`). |
+| Component | Package / path | Current version | License | Distribution | Role |
+|---|---|---|---|---|---|
+| **Receipts Service, CLI & Console** | `ample-receipts-service` | **`0.7.1`** | Proprietary | `downloads.ample.isrm.ai` (`service-`) | Append-only Postgres ledger (`C2`), `ample` CLI & setup wizard, anchor worker (`C3` TSA + `C4` WORM), optional local searchable history, self-hosted **Ample Console**, built-in **Model Proof** (`vLLM`, `SGLang`, `Unsloth`, `MLX`, `llama.cpp`, `Ollama`, `Splash`), and offline licensing. |
+| **Proxy Sidecar** | `receipts-proxy` | **`0.7.1`** | Proprietary | Bundled in `service-` | Transparent OpenAI / Anthropic / Ollama proxy with automatic Agent Run & nested subagent threading, structured reasoning & tool extraction, and `--model-proof` integration. |
+| **Deployment Kits** | Helm v3, K8s, Ubuntu VM, macOS `arm64` | **`0.7.1`** | Proprietary | Bundled in `service-` | One-line installer (`install.sh`), rootless Helm v3 chart, raw Kubernetes kit, Ubuntu 24.04 systemd kit (`receipts-kit`), and native macOS Apple Silicon `launchd` kit. |
+| **Python Client SDK** | `ample-receipts-client` | **`0.5.1`** | Apache-2.0 | PyPI | In-process SDK for `openai`, `anthropic` (`[httpx2]`), and `httpx` with local spooling, `AgentRun`, P2 tool records, and opt-in encrypted local `Vault`. |
+| **Offline Verifier** | `ample-receipts-verifier` | **`0.5.1`** | Apache-2.0 | PyPI & `releases.ample.isrm.ai` | Zero-dependency offline verifier for `bundle` (`C1`–`C4`), `reveal-call`, `agent-run`, `genesis-pin`, `weights`, `fingerprint`, and self-contained HTML `--report`. |
 
 <Note>
-  Every receipt bundle is **tamper-evident, not tamper-proof**. Independent reviewers verify bundles offline using `ample-receipts-verifier` and public keys pinned out of band.
+  Every receipt bundle is **tamper-evident, not tamper-proof**. Independent reviewers verify bundles offline using `ample-receipts-verifier` and public keys pinned out of band. Need help? Contact [`support@isrm.ai`](mailto:support@isrm.ai).
 </Note>

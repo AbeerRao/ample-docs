@@ -17,7 +17,6 @@ Whenever `ample_replay.verify bundle` exits `1` (`FINDINGS`), every defect is na
 | `RECEIPT_UNREADABLE`, `RECEIPT_SCHEMA_DISAGREES`, `RECEIPT_UNSUPPORTED`, `UNREFERENCED_RECEIPT` | Receipt envelope corrupt, schema mismatch, unsupported version, or orphan receipt. |
 | `TRACE_MATERIAL_IN_BUNDLE`, `BUNDLE_FILE_UNEXPECTED` | Unexpected trace or extra file inside bundle. |
 | `WEIGHTS_*` (`WEIGHTS_FILE_UNEXPECTED`, `WEIGHTS_FILE_UNREFERENCED`, `WEIGHTS_MANIFEST_*`, `WEIGHTS_STATEMENT_*`) | Missing, malformed, misnamed, or mismatched weights manifest/statement bundled with weights receipts. |
-| `REPLAYED_PAYLOAD_DIVERGES` | Under `--replay` (full Ample distro), replayed arbiter decision diverged from recorded payload. |
 
 ## 02 Chain and signature findings (`ChainDefectKind` & `SignatureDefectKind`)
 
@@ -41,4 +40,4 @@ Whenever `ample_replay.verify bundle` exits `1` (`FINDINGS`), every defect is na
 | `CALL_RECEIPT_MALFORMED`, `CALL_STATEMENT_HASH_DIFFERS`, `CALL_TENANT_DIFFERS`, `CALL_STATEMENT_DUPLICATED`, `CALL_STATEMENT_ID_REUSED` | Corrupt statement (including reading v2 receipts with a verifier `<= 0.2.0rc3`), cross-tenant mix, or reused statement ID. |
 | `CALL_SEQUENCE_VERDICT_DIFFERS`, `CALL_CHAIN_BREAK`, `CALL_GAP_UNEXPLAINED`, `LOSS_DECLARED_BUT_PRESENT` | Recomputed per-instance sequence continuity disagrees with service verdict or an undeclared gap exists. |
 | `HELD_ACK_INVALID`, `HELD_ACK_MISSING`, `HELD_ACK_DIFFERS` | Held acknowledgement in `--held-acks` fails signature check, is missing from the exported bundle, or disagrees with the bundle's receipt (tampering or ledger rewrite). |
-| `ROUTING_RECEIPT_IN_CALL_LEDGER`, `MALFORMED_CLIENT_KEY_NOTICE`, `CLIENT_KEY_ID_MISMATCH`, `CLIENT_KEY_REINTRODUCED`, `CLIENT_ROTATION_FROM_UNKNOWN_KEY`, `BAD_ROTATION_AUTHORISATION` | Structural ledger or client-key lifecycle defect. |
+| `MALFORMED_CLIENT_KEY_NOTICE`, `CLIENT_KEY_ID_MISMATCH`, `CLIENT_KEY_REINTRODUCED`, `CLIENT_ROTATION_FROM_UNKNOWN_KEY`, `BAD_ROTATION_AUTHORISATION` | Structural ledger or client-key lifecycle defect. |

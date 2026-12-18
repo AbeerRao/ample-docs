@@ -1,0 +1,73 @@
+---
+title: "Troubleshooting & FAQ"
+description: "Quick fixes for common Ample installation, proxy, engine, anchoring, licensing, and Portal issues — plus support contact."
+---
+
+Start every troubleshooting session with:
+
+```bash
+ample doctor
+ample status
+```
+
+`ample doctor` checks keys, license validity, PostgreSQL, ledger readiness, proxy upstream reachability, `C3`/`C4` anchoring, and agent harness configs in one pass.
+
+## 01 Installation & Portal issues
+
+### Portal shows `"For your security, this action requires a sign-in within the last 15 minutes"`
+Normal portal sessions last 7 days, while sensitive operations (creating pull tokens, inviting members, billing checkout, revoking all tokens) require a fresh sign-in within 15 minutes. Click the **Re-confirm sign-in** button right inside the alert banner to refresh your session via email link.
+
+### `install.sh` says `missing pull token` or `HTTP 403`
+- Make sure you copied the full `ample_dl_v1_...` token from **Tab `01 Overview & License` → Create install command** (or **Tab `02 Downloads & Tokens`**).
+- Verify your organization has an active license and is not `Suspended` or `Canceled` in Tab `01`.
+- If running `ample update` after revoking an old token, pass the new token once:
+  ```bash
+  curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --update --token <NEW_PULL_TOKEN>
+  ```
+
+### `install.sh` says `--license must point to an existing regular file`
+Download your license from **Tab `01 Overview & License`** in [`portal.isrm.ai`](https://portal.isrm.ai). It saves to `~/Downloads/ample-license.json`. If your browser saved it elsewhere or renamed it (e.g., `ample-license (1).json`), pass that exact path to `--license`.
+
+### `zsh` errors when pasting commands (`zsh: command not found: #` or `parse error`)
+Interactive `zsh` does not allow `#` comment lines unless `setopt interactivecomments` is enabled. Always copy from the Portal's **Create install command** dialog or single-command blocks in these docs (all copy blocks omit `#` comments).
+
+## 02 Services, proxy & inference engines
+
+### `curl http://127.0.0.1:8480/readyz` returns `401 {"error":"UNAUTHENTICATED"}`
+This is expected security behavior — `ample-receipts-service` enforces pre-routing Bearer authentication on every route, including `/readyz` and `/metrics`. Use `ample status` (which reads your local `tenant.token` automatically) or pass `-H "Authorization: Bearer $(cat <prefix>/etc/keys/tenant.token)"`.
+
+### Agent returns `502 {"error":{"message":"upstream unreachable","type":"proxy_upstream_error"}}`
+- If your local LLM is still loading weights into memory (for example a 35B model on Splash or MLX), `ample status` will show `starting` on the engine row. Wait until it transitions to `running` and retry.
+- If you run your own engine (BYO mode), confirm your engine is actually listening on the port configured in `proxy.env` (`ample doctor` shows the exact configured upstream URL).
+- Check engine logs directly: `ample logs engine -n 50` and `ample logs proxy -n 50`.
+
+### `pi` or `splash pi` resets its base URL back to port `8000`
+`splash pi` expects port `8000` by default. Run `ample setup` and select **`splash pi`** — Ample binds `receipts-proxy` on `127.0.0.1:8000` and routes upstream to Splash on `127.0.0.1:8082` so `splash pi` works natively without editing `models.json`.
+
+### `refused: this key (...) is not the ledger key in force`
+Your PostgreSQL database already contains a ledger opened by an earlier `ledger.key` (for example from a previous install whose `<prefix>/etc/keys/` was deleted without dropping the database). Either:
+- Restore the original `ledger.key` into `<prefix>/etc/keys/ledger.key`, **or**
+- For a clean test/dev reset only, run `ample uninstall --purge-data --drop-db` and reinstall.
+
+## 03 Proof levels (`C3` TSA, `C4` WORM, `C5-Lite`)
+
+### Console shows `Not anchored` for `C3` TSA or `C4` WORM
+- Anchoring runs asynchronously on a cadence (default every 15–60s after new receipts arrive) so inference latency is never blocked.
+- Check `ample status` and `ample logs anchor -n 40` to verify the anchor worker is running and can reach your TSA (`http://timestamp.digicert.com`) and WORM bucket (`127.0.0.1:9000` for local MinIO or your S3/R2 endpoint).
+- On a single-host local setup, if `C4` was skipped during initial setup, re-run `ample setup` and select **Local MinIO WORM** or **AWS S3 / R2 Object Lock**.
+
+### Receipts appear at `C2` instead of `C5-Lite` or `C5`
+- Hosted APIs (OpenAI, Anthropic) intentionally stop at `C4` because model weights are not exposed.
+- For self-hosted open-weight engines (`Splash`, `MLX`, `Ollama`, `llama.cpp`, `vLLM`, `SGLang`, `Unsloth`), confirm `ample setup` configured model proof (`RECEIPTS_PROXY_LOAD_RECORD_DIR` set and a valid `SignedLoadRecord` present). Run `ample doctor` to check.
+
+## 04 Support
+
+Still stuck? Generate a zero-secret diagnostic bundle and email our engineering team:
+
+```bash
+ample doctor
+```
+
+- **Support email:** [`support@isrm.ai`](mailto:support@isrm.ai)
+- **Portal:** [`https://portal.isrm.ai`](https://portal.isrm.ai)
+- **Support policy & SLA:** [Support policy](/releases/support-policy)

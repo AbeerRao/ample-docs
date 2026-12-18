@@ -60,7 +60,7 @@ After `kubectl apply -f ./manifests` completes and the bootstrap Job finishes:
 # 1. Confirm rootless API and anchor pods are Ready
 kubectl -n ample-receipts get pods
 
-# 2. Verify ledger readiness inside the API container (MUST-93 compliant)
+# 2. Verify ledger readiness inside the API container (Bearer auth enforced on /readyz)
 kubectl -n ample-receipts exec deploy/ample-receipts-api-<tenant> -- \
   python -I -m ample_receipts.service check --live-database
 
