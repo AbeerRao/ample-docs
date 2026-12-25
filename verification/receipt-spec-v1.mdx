@@ -1,0 +1,77 @@
+---
+title: "Ample Receipt Spec v1.0.0"
+description: "Standalone normative specification for Ample 0.7.37 call receipts (v1/v2), canonicalization, ledger chaining, C1–C4 verification levels, C5/C5-Lite model proof, agent runs (manifest-2 & P2), and PROXY_OFFLINE/PROXY_RECOVERED notices."
+---
+
+<div className="ample-hero">
+  <img src="/images/steps_1.jpg" alt="Ample abstract disc render on obsidian background" />
+  <div className="ample-hero-body">
+    <div className="ample-hero-label">04 &nbsp; Open receipt specification</div>
+    <div className="ample-hero-title">Ample Receipt Specification v1.0.0</div>
+    <p className="ample-hero-lead">
+      Versioned wire and verification contract for tamper-evident, zero-plaintext enterprise AI call receipts, multi-step agent tool proofs, self-hosted model identity proofs, and proxy liveness notices (Ample 0.7.37).
+    </p>
+  </div>
+</div>
+
+<Note>
+  **Specification version `1.0.0` (Ample `0.7.37`).** Canonical repository source: `docs/spec/ample-receipt-spec-v1.md` (consolidating `docs/receipts-call/spec.md`, `docs/canonicalization-v1.md`, `docs/receipts-v3/spec.md`, `docs/receipts-call/anchors-object-store.md`, and live `0.7.37` Model Proof & proxy heartbeat implementations).
+</Note>
+
+## 01 Core invariants
+
+1. **Zero-plaintext ledger and bundles:** Prompt text, response text, tool arguments, tool outputs, salts, salt keys, private keys, and provider credentials never enter a statement, call receipt, ledger notice, acknowledgement, or exported bundle.
+2. **Client-first dual signing:** The customer's library or sidecar proxy signs its canonical statement (`C1`), and the receipts service chains and signs it onto the tenant's append-only ledger (`C2`). Trust anchors (`--keys`, `--client-keys`, `--tsa-cert`, `--bucket-listing`, `--genesis-pin`) are always supplied out of band by the auditor.
+3. **Closed, fail-closed canonicalization:** Ledger receipts and chain links use `ample-canon-v1` (length-prefixed NFC UTF-8 with explicit absence `~`, no `null`, no binary floats, depth limit 32). Call statements, key files, acknowledgements, checkpoints, and model-proof records use restricted RFC 8785 JCS (integers within `±(2^53 - 1)`, no floats, no lone surrogates, no duplicate keys).
+4. **Detached extensibility:** Self-hosted Model Proof (`C5` / `C5-Lite`) binds to unmodified v1/v2 call statements via `ample-call-join-v1` (`weights` and `tool_record` remain reserved and refused in v1/v2 statements).
+5. **Honest levels and non-claims:** The stdlib-only offline verifier (`ample_replay.verify`) never emits a bare pass; it prints each receipt's exact level (`C4`, `C3`, `C2`, `C1`, or `NONE`), all findings, and `Tamper-evident, not tamper-proof.`.
+
+## 02 Call statements (`v1` & `v2`) and ledger receipts
+
+- **Statement identity:** `schema_id: "ample-call-statement-v1"`, `schema_version: "1"` (default, 9 ordered parts) or `"2"` (opt-in, 11 ordered parts adding `tool_calls` and `tool_results`). Maximum 8,192 UTF-8 bytes.
+- **Part salts (`ample-call-salt-v1`):** Each committed part derives its own 32-byte salt via `HKDF-SHA256(ikm=salt_key, salt="ample-call-salt-v1", info="tenant\0" || tenant || "\0statement\0" || statement_id || "\0part\0" || name)`.
+- **Part commitments & root:** Byte parts (`request_body`, `response_body`) use `ample-call-bytes-v1`; JSON parts use `ample-trace-commitment-v1`. Committed part digests form an RFC 9162 §2.1.1 Merkle Tree Hash (`root`).
+- **Call receipt (`ample-call-receipt-v1` / `"1"`):** Wraps the canonical unpadded base64url statement bytes, `statement_sha256`, `client_signature` (`ample-call-client-signature-v1`), service `checks` (`client_key`, `sequence`), and `producer`, stored in `ample-canon-v1` and chained via `ample-ledger-chain-v1` + `ample-ledger-signature-v1`.
+- **Offline bundle (`ample-receipt-bundle-v1`):** Contains `ledger.jsonl`, `receipts.jsonl`, `signatures.jsonl`, informational `keys.json`, optional informational `anchors/` and `tsa/`, and `manifest.json`. Any unexpected file triggers `BUNDLE_FILE_UNEXPECTED`.
+
+## 03 Verification levels (`NONE`, `C1`–`C4`)
+
+| Level | Name | Requirements | What It Shows | Key Limit |
+|---|---|---|---|---|
+| `NONE` | Unverified | Failed `C1`, or `--client-keys` absent/unusable | Reports exact findings | No authenticity or chaining claim |
+| `C1` | Signed | Readable receipt, key in `--client-keys`, valid Ed25519 signature, key current in ledger walk | Customer's client key signed this record of a call | Customer's own account; does not prove upstream sent those bytes or call time |
+| `C2` | Chained | `C1` + matching hashes/tenant/sequence + clean chain & signature walk under `--keys` | Service received and chained exact statement bytes (`ACK_HELD` when backed by `--held-acks`) | Operator's word up to last external anchor or third-party held ack |
+| `C3` | Time-stamped | `C2` + verified `RFC3161_TSA` `ANCHOR_PUBLISHED` at `anchor.seq >= receipt.seq` under `--tsa-cert` | Record existed by the TSA's clock (upper bound) | Not creation time; alone does not catch a re-stamped rewrite |
+| `C4` | Anchored in write-once storage | `C3` + auditor-fetched `--bucket-listing` (`ample-bucket-listing-v1`) with `COMPLIANCE` Object Lock and zero bucket findings | Later rewrite by operator alone shows in listing when someone else owns the bucket | Does not hold against operator + bucket owner colluding, or operator-owned storage |
+
+## 04 Self-hosted Model Proof (`C5` and `C5-Lite`, `0.7.37`)
+
+Model Proof binds self-hosted open-weight inference to unmodified call receipts via dual-signed `ample-call-join-v1` envelopes (`host_honesty: "RERUN_ONLY"`):
+
+- **Full `C5`** (vLLM, SGLang, Unsloth, Apple Silicon MLX `mlx-lm`, and patched `llama.cpp`): startup `SignedLoadRecord` (`ample-model-load-record-v1`) with runtime weight/adapter swap refusal, per-call final-norm **TOPLOC** activation proofs (`ample-toploc-call-v1` / `ample-toploc-call-cached-v1`), calibrated single-pass top-k `logprobs` rescoring (`ample-logprobs-call-v1`), and detached `ample-call-join-v1`.
+- **`C5-Lite`** (stock `llama.cpp`, Ollama, Splash, and BYO loopback servers via `receipts-proxy` `ByoModelAttester`): signed weight/OCI blob manifests + `SignedLoadRecord`, deterministic `temperature=0` canaries, proxy `logprobs`, and Linux `/proc/<pid>/maps` + `(st_dev, st_ino)` + PID-continuity invalidation (honestly recording `proc_maps_verified="false"` on non-Linux/container hosts without host `/proc` visibility).
+
+See [Self-hosted model proof](/verification/model-proof) for full runtime commands.
+
+## 05 Agent runs, tool-use v2, and P2 tool-run records
+
+- **Run labels:** Signed `agent_run`, `agent_step`, and `tool_call` labels group steps and tool receipts (`ample verify agent-run`).
+- **Tool-use v2 (`tool_calls`, `tool_results`):** Lets `agent-run` verify step `N` → `N+1` tool call/result linkage without revealing prompts or full request bodies.
+- **P2 tool-run records (`tool_run: "ample-tool-run-1"`) & `ample-agent-run-manifest-2`:** Records the exact message-level tool result preimage in `response_body` and a canonical JCS code-identity envelope in `request_body`, enabling `agent-run` to detect post-recording rewrites, truncations, or cross-call swaps (`TOOL_RESULT_DIFFERS`) and write an offline HTML report via `--report FILE`.
+
+## 06 Tamper-evident proxy liveness notices (`0.7.37`)
+
+`receipts-proxy` emits Ed25519-signed `ample.proxy_heartbeat.v1` heartbeats to `POST /v1/proxy/heartbeat`. When a proxy stops heartbeating or recovers, the receipts service appends signed `PROXY_OFFLINE` and `PROXY_RECOVERED` (`ample-ledger-notice-v1`) notices directly into the tenant hash chain, validated offline by `ample_replay.verify`.
+
+## 07 Explicit Non-Claims
+
+<Warning>
+  Ample receipts are cryptographic evidence of what was recorded, signed, chained, and anchored—never proof of unrecorded reality.
+</Warning>
+
+- Call receipts (`C1`–`C4`) do **not** prove that an upstream provider sent those bytes, that an answer is true or was used, or that no unrecorded calls exist (unwrapped clients, deleted spools, and ephemeral lost tails leave no trace).
+- When the customer hosts the receipts service, `C1` and `C2` are both the customer's own word; only independent `C3` TSA stamps, `C4` independent write-once storage, or third-party held acks bind the operator.
+- P1–P3 tool proofs compare two of the customer's own signed records and do not prove a tool ran honestly.
+- `SignedLoadRecord`, TOPLOC, `logprobs`, and canary records are `ATTESTED_BY_HOST`, not hardware TEE attestation; host honesty is verified only by independent offline re-runs (`OBSERVED_BY_AMPLE`).
+
+Tamper-evident, not tamper-proof.

@@ -1,0 +1,93 @@
+---
+title: "2-Minute Offline Auditor Kit"
+description: "Run an end-to-end zero-network verification of intact and 1-byte tampered v2 call-receipt bundles, P2 tool-run records, and offline HTML audit reports in under two minutes."
+---
+
+<div className="ample-hero">
+  <img src="/images/steps_1.jpg" alt="Ample abstract disc render on obsidian background" />
+  <div className="ample-hero-body">
+    <div className="ample-hero-label">04 &nbsp; Auditor quickstart</div>
+    <div className="ample-hero-title">Verify an Ample audit package offline in under 2 minutes</div>
+    <p className="ample-hero-lead">
+      A self-contained, zero-network verification kit exercising intact C3 + ACK_HELD + genesis-pin bundles, deterministic 1-byte tamper detection, and multi-step agent-run tool proof verification using Python's standard library only.
+    </p>
+  </div>
+</div>
+
+<Note>
+  The kit lives at `docs/auditor-kit/` in the Ample repository and runs with `python3 -I -B -m ample_replay.verify` (`dependencies = []`, zero network access). Every key, certificate, and salt in the kit is a synthetic demo fixture; real audits always obtain trust anchors out of band.
+</Note>
+
+## 01 What is in the kit
+
+| Artifact | Purpose |
+|---|---|
+| `bundle-intact/` | Intact 8-link zero-plaintext tenant bundle (`enterprise-audit-demo`): `KEY_INTRODUCED`, `CLIENT_KEY_INTRODUCED`, two v2 `CHAT_COMPLETIONS` agent steps, one marked P2 `ample-tool-run-1` record, `PROXY_OFFLINE` & `PROXY_RECOVERED` notices (`0.7.37`), and an RFC 3161 TSA `ANCHOR_PUBLISHED` notice. |
+| `bundle-tampered/` | Exact copy of `bundle-intact/` with a deterministic 1-byte flip in `receipts.jsonl` (`seq 3`). |
+| `agent-run-reveal/` | `ample-agent-run-manifest-2` selective reveals for v2 `tool_calls`, `tool_results`, and the P2 tool-run record—zero prompt or answer plaintext is revealed. |
+| `ledger-keys.json`, `client-keys.json`, `tsa-cert.der`, `held-acks.jsonl`, `genesis-pin.json` | Out-of-band pinned auditor trust anchors and held service acknowledgements. |
+| `run-audit.sh` | One-command offline verification script generating all three HTML audit reports. |
+
+## 02 Run the full offline audit
+
+```bash
+cd docs/auditor-kit
+./run-audit.sh /tmp/ample-audit-out
+```
+
+Expected results (completes in under 2 seconds on a laptop):
+1. **`bundle-intact/` (`exit 0`):** `verdict: INTACT; call receipts by level: C4 0, C3 3, C2 0, C1 0, NONE 0` with `ACK_HELD` on all three call receipts and verified genesis pin (`seq 7`). Writes `report-intact.html`.
+2. **`bundle-tampered/` (`exit 1`):** `verdict: FINDINGS (4 finding(s))` naming `RECEIPT_TEXT_MISMATCH`, `MANIFEST_DIGEST_MISMATCH`, `CALL_STATEMENT_HASH_DIFFERS`, and `HELD_ACK_DIFFERS`. Writes `report-tampered.html`.
+3. **`agent-run` (`exit 0`):** `run run-q1-auditor-kit-001: steps 2 tool-receipts 1 unplaced 0` and `result: DEFECTS 0 NOTES 0`. Writes `report-agent-run.html`.
+
+## 03 Manual copy-paste commands
+
+### Step 1 — Intact bundle verification (`INTACT`, `C3`, `ACK_HELD`)
+
+```bash
+python3 -I -B -m ample_replay.verify bundle ./bundle-intact \
+  --keys ./ledger-keys.json \
+  --client-keys ./client-keys.json \
+  --held-acks ./held-acks.jsonl \
+  --check-anchors \
+  --tsa-cert ./tsa-cert.der \
+  --genesis-pin ./genesis-pin.json \
+  --report /tmp/ample-audit-out/report-intact.html
+```
+
+### Step 2 — Tampered bundle verification (`FINDINGS`, exit `1`)
+
+```bash
+python3 -I -B -m ample_replay.verify bundle ./bundle-tampered \
+  --keys ./ledger-keys.json \
+  --client-keys ./client-keys.json \
+  --held-acks ./held-acks.jsonl \
+  --check-anchors \
+  --tsa-cert ./tsa-cert.der \
+  --genesis-pin ./genesis-pin.json \
+  --report /tmp/ample-audit-out/report-tampered.html
+```
+
+### Step 3 — Agent-run walk with `ample-agent-run-manifest-2` + P2 tool proof (`DEFECTS 0`)
+
+```bash
+python3 -I -B -m ample_replay.verify agent-run ./bundle-intact \
+  --keys ./ledger-keys.json \
+  --client-keys ./client-keys.json \
+  --held-acks ./held-acks.jsonl \
+  --check-anchors \
+  --tsa-cert ./tsa-cert.der \
+  --genesis-pin ./genesis-pin.json \
+  --run run-q1-auditor-kit-001 \
+  --manifest ./agent-run-reveal/manifest.json \
+  --report /tmp/ample-audit-out/report-agent-run.html
+```
+
+## 04 Offline HTML report guarantees
+
+Every HTML report written by `--report FILE` (for both `bundle` and `agent-run`):
+- Contains **zero JavaScript** and **zero external URLs** (`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:;`).
+- Never embeds prompt/answer plaintext, salts, or private keys.
+- Displays exact `INTACT` or `FINDINGS (N)` verdicts (never a bare `PASS`), level counts, findings, and the closing invariant `Tamper-evident, not tamper-proof.`.
+
+Tamper-evident, not tamper-proof.

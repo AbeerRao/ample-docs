@@ -108,6 +108,8 @@
           {
             "group": "04 Offline verification & model proof",
             "pages": [
+              "verification/receipt-spec-v1",
+              "verification/auditor-kit",
               "verification/offline-verifier",
               "verification/agent-runs",
               "verification/auditor-bucket",
