@@ -41,6 +41,7 @@ It emits `ample-call-statement-v1` (v1) statements with `capture_basis="REPORTED
 | *(env only)* | `RECEIPTS_PROXY_UPSTREAM_API_KEY` (fallback `AMPLE_UPSTREAM_API_KEY`) | Optional shared secret for upstream engine lockdown; strips client `Authorization` and injects `Authorization: Bearer <key>` on every upstream call and `ByoModelAttester` probe (never logged or written to receipts) |
 | `--heartbeat-interval` | `RECEIPTS_PROXY_HEARTBEAT_INTERVAL_SECONDS` | `60` s (`0` disables); sends Ed25519-signed `ample.proxy_heartbeat.v1` liveness pings to `POST /v1/proxy/heartbeat` on startup, periodically, and best-effort `stopping` on shutdown |
 | `--proxy-id` | `RECEIPTS_PROXY_ID` | Stable proxy identifier used in signed heartbeats, Prometheus labels, and `PROXY_OFFLINE`/`PROXY_RECOVERED` ledger notices (defaults to `<hostname>-<key_id[:8]>`) |
+| `--emit-run-labels` | `RECEIPTS_PROXY_EMIT_RUN_LABELS` | `False`; when enabled, emits `threading.py` Layer 1/2 `agent_run` and 1-based `agent_step` labels onto call statements for `ample verify agent-run` (used in `examples/gateways/{portkey,litellm}/` capture-sidecar stacks) |
 | `--spool` | `RECEIPTS_PROXY_SPOOL` | `/var/lib/ample-receipts-proxy/spool.db` |
 | `--salt-key` | `RECEIPTS_PROXY_SALT_KEY` | Required (`0600` `ample.call-salt-key.v1`) |
 | `--client-key` | `RECEIPTS_PROXY_CLIENT_KEY` | Required (`0600` `ample.call-client-signing-key.v1`) |

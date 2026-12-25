@@ -88,9 +88,9 @@ helm upgrade --install ample ./deploy/charts/ample-receipts \
 # Dry-run validation (source-checkout release tool; requires zero registry credentials)
 ops/release/oci-release.sh --dry-run \
   --registry ghcr.io/ample-ai \
-  --version 0.7.37 \
+  --version 0.7.38 \
   --base-image python:3.12-slim@sha256:<DIGEST> \
-  --bundle-dir ./ample-receipts-service-0.7.37 \
+  --bundle-dir ./ample-receipts-service-0.7.38 \
   --out-dir ./oci-out
 ```
 

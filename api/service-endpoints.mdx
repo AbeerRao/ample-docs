@@ -1,9 +1,9 @@
 ---
 title: "Service HTTP API"
-description: "Complete HTTP endpoint reference, pre-routing Bearer authentication precedence, request/response examples, refusal reasons, and environment variables for ample-receipts-service 0.7.37."
+description: "Complete HTTP endpoint reference, pre-routing Bearer authentication precedence, request/response examples, refusal reasons, and environment variables for ample-receipts-service 0.7.38."
 ---
 
-`ample-receipts-service` (`0.7.37`) disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with canonical RFC 8785 JSON (`application/json`).
+`ample-receipts-service` (`0.7.38`) disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with canonical RFC 8785 JSON (`application/json`).
 
 ## 01 Pre-routing authentication and status-code precedence
 
@@ -37,6 +37,9 @@ Strict response precedence:
 | `GET` / `POST` | `/v1/alerts/webhooks` | `4,096` B | Lists configured outbound alert webhooks (masked URLs, `db` + `env` sources) or registers a new HTTPS webhook (`generic\|slack\|teams\|pagerduty`, SSRF-validated). |
 | `DELETE` | `/v1/alerts/webhooks/{id}` | — | Deletes a DB-stored alert webhook (`200 {"deleted": true, "id": "..."}` or `404`). |
 | `POST` | `/v1/alerts/test` | `4,096` B | Sends a synchronous test alert to a specific `webhook_id`, candidate `url`, or all enabled webhooks and returns per-target delivery results. |
+| `GET` | `/v1/attestation/verify` (`/lookup`) | — | Synchronous local verification by `statement_id`, `receipt_id`, or `run_id` (+ optional `step`). Returns observed `c2_verified`, `anchor_recorded`, `model_proof_tier` (`c5\|c5-lite\|none`), `trust_anchor: false`, ledger head, and bound verdict summaries (zero plaintext; never claims out-of-band `C3`/`C4`). |
+| `GET` | `/v1/attestation/feed` (`/events`) | — | Live zero-plaintext SSE attestation stream (`event: snapshot\|receipt\|verdict`) and cursor poll (`?after_seq=`) backed by Postgres `LISTEN/NOTIFY` for inline gateways. |
+| `POST` / `GET` | `/v1/attestation/verdicts` | `8,192` B | Records or lists additive `ample-verdict-commitment-v1` policy/supervisor commitments (`ALLOW\|DENY\|ESCALATE`, `policy_id`, `policy_version`, `verdict_source_id`, `verdict_payload_sha256`) bound to a receipt/step and optionally exported to `verdicts.jsonl` for offline verification. |
 
 ### Example requests and responses
 
@@ -144,9 +147,10 @@ If the supplied bytes and salts do not reproduce the committed digests already s
 | `AMPLE_RECEIPTS_DATABASE_ROLE` | No | Bare lower-case PostgreSQL role name (`SET ROLE` on connect) |
 | `AMPLE_RECEIPTS_METRICS_ENABLED` | No | `true` (`1/true/yes/on`, `0/false/no/off`) |
 | `AMPLE_RECEIPTS_LICENSE_FILE` | No | Absolute path to `ample-license.json` (`ample.license.v1`) |
-| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Optional override; `0.7.37` embeds ISRM Labs' production Key A & Key B public keys automatically |
+| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Optional override; `0.7.38` embeds ISRM Labs' production Key A & Key B public keys automatically |
 | `AMPLE_RECEIPTS_LICENSE_REQUIRED` | No | `false`; if `true`, startup fails closed on missing, invalid, or expired license |
 | `AMPLE_HISTORY_STORE_PAYLOADS` | No | `0` (strictly commitments-only) or `1` (enables `POST /v1/history/payloads` for customer-local Console search) |
 | `AMPLE_PROXY_OFFLINE_THRESHOLD_SECONDS` | No | Overrides default offline watchdog threshold (`max(2 * interval_seconds, 120)`) before emitting `PROXY_OFFLINE` |
 | `AMPLE_ALERT_WEBHOOK_URLS` | No | Comma-separated outbound HTTPS alert webhook URLs (`Slack`, `Teams`, `PagerDuty`, or generic JSON) |
 | `AMPLE_ALLOW_INSECURE_WEBHOOKS` | No | `0` (default; strictly enforces HTTPS + blocks private/loopback IPs); set `1` only for local dev/tests targeting `http://127.0.0.1` |
+| `AMPLE_RECEIPTS_UDS` | No | Optional Unix domain socket path (`--uds`) for local loopback-free gateway attestation & submission |

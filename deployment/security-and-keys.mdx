@@ -36,7 +36,7 @@ Before trusting any verification run, an independent reviewer pins four inputs o
 3. **Pinned TSA certificate** (`--tsa-cert`) fetched from the Time-Stamp Authority's own publication (`C3`).
 4. **Independent write-once bucket listing** (`--bucket-listing`) taken with the auditor's own read-only credentials (`C4`).
 
-## 03 Upstream engine API-key lockdown (`v0.7.37`)
+## 03 Upstream engine API-key lockdown (`v0.7.38`)
 
 To prevent local agents or processes from bypassing `receipts-proxy` and calling your inference server directly (for example `http://127.0.0.1:8082` without receipts), lock the engine behind a shared secret that **only** `receipts-proxy` knows:
 
@@ -51,7 +51,7 @@ To prevent local agents or processes from bypassing `receipts-proxy` and calling
    - Agents talk to `receipts-proxy` without ever knowing the upstream secret; any agent attempting to hit the engine port directly gets `HTTP 401 Unauthorized`.
    - The upstream key is never logged, never echoed by `ample doctor`, and never stored in receipt payloads.
 
-## 04 `ample doctor` trust-boundary & lockdown checks (`v0.7.37`)
+## 04 `ample doctor` trust-boundary & lockdown checks (`v0.7.38`)
 
 Both Docker Kit (`ample doctor`) and the native CLI (`ample doctor --json`) run two non-fatal security diagnostics (warning `!` rather than blocking dev setups):
 

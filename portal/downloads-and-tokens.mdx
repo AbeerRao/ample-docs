@@ -15,7 +15,7 @@ On **Tab `01 Overview & License`** in [`portal.isrm.ai`](https://portal.isrm.ai)
 curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
 ```
 
-`install.sh` pins ISRM Labs' OpenSSH release signing public key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), queries `/v1/catalog` for the latest `service-v0.7.37` bundle matching your host OS/architecture, verifies `SHA256SUMS.sig` with `ssh-keygen -Y verify` and `check-release.sh` fail-closed before executing any installer, mounts `--license` (`0600`), initializes PostgreSQL and local services, and launches interactive `ample setup`.
+`install.sh` pins ISRM Labs' OpenSSH release signing public key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), queries `/v1/catalog` for the latest `service-v0.7.38` bundle matching your host OS/architecture, verifies `SHA256SUMS.sig` with `ssh-keygen -Y verify` and `check-release.sh` fail-closed before executing any installer, mounts `--license` (`0600`), initializes PostgreSQL and local services, and launches interactive `ample setup`.
 
 For air-gapped environments or explicit step-by-step verification, open the collapsible **Air-gapped / manual verification** accordion in the portal or use the manual commands in Sections `04` and `05` below.
 
@@ -65,13 +65,13 @@ curl -fsSL \
   https://downloads.ample.isrm.ai/v1/catalog | jq .
 ```
 
-Download the `v0.7.37` tarball, `SHA256SUMS`, and `SHA256SUMS.sig` for your host platform:
+Download the `v0.7.38` tarball, `SHA256SUMS`, and `SHA256SUMS.sig` for your host platform:
 
 <Tabs>
   <Tab title="macOS Apple Silicon (arm64)">
     ```bash
-    REL="service-v0.7.37-macos-arm64"
-    FILE="ample-receipts-service-0.7.37-macos-arm64.tar.gz"
+    REL="service-v0.7.38-macos-arm64"
+    FILE="ample-receipts-service-0.7.38-macos-arm64.tar.gz"
     curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
       "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
     curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
@@ -82,8 +82,8 @@ Download the `v0.7.37` tarball, `SHA256SUMS`, and `SHA256SUMS.sig` for your host
   </Tab>
   <Tab title="Ubuntu 24.04 Linux (x86_64)">
     ```bash
-    REL="service-v0.7.37"
-    FILE="ample-receipts-service-0.7.37.tar.gz"
+    REL="service-v0.7.38"
+    FILE="ample-receipts-service-0.7.38.tar.gz"
     curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
       "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
     curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
