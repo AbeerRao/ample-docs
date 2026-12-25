@@ -29,7 +29,7 @@ Before starting, keep these three distinct items straight:
 <Steps>
   <Step title="Download ample-license.json and create your install command">
     1. If your organization does not yet have an active license, open **Tab `04 Billing & Team`**, choose a plan, and complete Stripe Checkout.
-    2. On **Tab `01 Overview & License`**, click **Download** next to your active license. It saves directly as `~/Downloads/ample-license.json` (`ample-receipts-service 0.7.38` embeds ISRM Labs' production `Key A` and `Key B` public keys, so it verifies offline automatically).
+    2. On **Tab `01 Overview & License`**, click **Download** next to your active license. It saves directly as `~/Downloads/ample-license.json` (`ample-receipts-service 0.7.40` embeds ISRM Labs' production `Key A` and `Key B` public keys, so it verifies offline automatically).
     3. Click **Create install command** in the **Install Ample** card. The portal mints a 90-day pull token (`ample_dl_v1_...`), displays its exact expiry date, and gives you a complete ready-to-paste install command with your token already filled in. Copy it immediately (secrets are hash-only and shown once).
   </Step>
 
@@ -44,7 +44,7 @@ Before starting, keep these three distinct items straight:
         curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
         ```
 
-        `install.sh` pins ISRM Labs' OpenSSH signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the latest `service-v0.7.38` bundle for your OS/architecture (`-macos-arm64.tar.gz` on Apple Silicon or `.tar.gz` on Ubuntu `x86_64`), verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, installs the kit, mounts your license (`0600`), initializes PostgreSQL + keys + ledger, starts services, and launches interactive `ample setup`.
+        `install.sh` pins ISRM Labs' OpenSSH signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the latest `service-v0.7.40` bundle for your OS/architecture (`-macos-arm64.tar.gz` on Apple Silicon or `.tar.gz` on Ubuntu `x86_64`), verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, installs the kit, mounts your license (`0600`), initializes PostgreSQL + keys + ledger, starts services, and launches interactive `ample setup`.
 
         During interactive **`ample setup`**, you pick:
         - **Inference engine:** auto-discovered local **Splash**, **Apple MLX**, **llama.cpp**, **Ollama**, **vLLM**, **SGLang**, **Unsloth**, or **Hosted APIs**.

@@ -1,9 +1,9 @@
 ---
 title: "Service HTTP API"
-description: "Complete HTTP endpoint reference, pre-routing Bearer authentication precedence, request/response examples, refusal reasons, and environment variables for ample-receipts-service 0.7.38."
+description: "Complete HTTP endpoint reference, pre-routing Bearer authentication precedence, request/response examples, refusal reasons, and environment variables for ample-receipts-service 0.7.40."
 ---
 
-`ample-receipts-service` (`0.7.38`) disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with canonical RFC 8785 JSON (`application/json`).
+`ample-receipts-service` (`0.7.40`) disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with canonical RFC 8785 JSON (`application/json`).
 
 ## 01 Pre-routing authentication and status-code precedence
 
@@ -147,7 +147,7 @@ If the supplied bytes and salts do not reproduce the committed digests already s
 | `AMPLE_RECEIPTS_DATABASE_ROLE` | No | Bare lower-case PostgreSQL role name (`SET ROLE` on connect) |
 | `AMPLE_RECEIPTS_METRICS_ENABLED` | No | `true` (`1/true/yes/on`, `0/false/no/off`) |
 | `AMPLE_RECEIPTS_LICENSE_FILE` | No | Absolute path to `ample-license.json` (`ample.license.v1`) |
-| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Optional override; `0.7.38` embeds ISRM Labs' production Key A & Key B public keys automatically |
+| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Optional override; `0.7.40` embeds ISRM Labs' production Key A & Key B public keys automatically |
 | `AMPLE_RECEIPTS_LICENSE_REQUIRED` | No | `false`; if `true`, startup fails closed on missing, invalid, or expired license |
 | `AMPLE_HISTORY_STORE_PAYLOADS` | No | `0` (strictly commitments-only) or `1` (enables `POST /v1/history/payloads` for customer-local Console search) |
 | `AMPLE_PROXY_OFFLINE_THRESHOLD_SECONDS` | No | Overrides default offline watchdog threshold (`max(2 * interval_seconds, 120)`) before emitting `PROXY_OFFLINE` |

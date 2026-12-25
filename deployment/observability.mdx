@@ -3,7 +3,7 @@ title: "Observability, downtime detection, and alerts"
 description: "Complete reference for all 16 ample-receipts-service metrics, all 11 receipts-proxy metrics, signed proxy heartbeats, PROXY_OFFLINE/PROXY_RECOVERED ledger notices, outbound alert webhooks, all 12 Prometheus alert rules, and the external AWS S3 WORM dead-man's switch."
 ---
 
-Both `ample-receipts-service` (`0.7.38`) and `receipts-proxy` expose Prometheus text exposition format (`text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`) using Python's standard library with **zero added runtime pip dependencies**.
+Both `ample-receipts-service` (`0.7.40`) and `receipts-proxy` expose Prometheus text exposition format (`text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`) using Python's standard library with **zero added runtime pip dependencies**.
 
 ## 01 Privacy and cardinality guarantees
 
@@ -74,7 +74,7 @@ Ready-to-import assets live in `deploy/observability/`:
 
 ## 05 Signed proxy heartbeats & tamper-evident downtime notices
 
-Without liveness tracking, pausing (`SIGSTOP`) or stopping `receipts-proxy` looks identical to an idle period with no inference traffic. Starting in **`v0.7.38`**, `receipts-proxy` and `ample-receipts-service` close this blind-window gap:
+Without liveness tracking, pausing (`SIGSTOP`) or stopping `receipts-proxy` looks identical to an idle period with no inference traffic. Starting in **`v0.7.40`**, `receipts-proxy` and `ample-receipts-service` close this blind-window gap:
 
 1. **Signed heartbeats (`POST /v1/proxy/heartbeat`):** On startup and every `RECEIPTS_PROXY_HEARTBEAT_INTERVAL_SECONDS` (default `60`s; `0` disables), `receipts-proxy` sends a compact `ample.proxy_heartbeat.v1` JSON payload signed with its registered Ed25519 `client.key` (`b"ample.proxy_heartbeat.v1\n" + jcs(payload_without_signature)`). On graceful shutdown, it sends a best-effort `status: "stopping"` heartbeat.
 2. **Zero call-receipt spam:** Heartbeats upsert a dedicated `proxy_heartbeats` table (one row per `proxy_id`) instead of appending routine call receipts to the ledger.
