@@ -141,12 +141,21 @@ ample model-proof join verify \
   --reasoning-proof /var/lib/ample/reas-proofs/<UUID>.reasoning-proof.json
 ```
 
-## 05 Honest architectural limits
+## 05 `C5-Lite` live process weight verification (`v0.7.37`)
+
+For unpatched BYO inference engines (`llama-server`, `vLLM`, `SGLang`, `Ollama`), `receipts-proxy`'s `ByoModelAttester` hardens `C5-Lite` against post-seal backend swaps:
+
+- **Linux `/proc/<pid>/maps` + `/proc/<pid>/fd` verification:** Because engines such as `llama-server` use `mmap`-then-`close` (leaving `0` open GGUF file descriptors in `/proc/<pid>/fd` while keeping the weight shards mapped in virtual memory), `ByoModelAttester` inspects `/proc/<pid>/maps` (including child runner processes) and verifies matching non-deleted `(st_dev, st_ino)` entries. A decoy server with zero mapped weight files is rejected.
+- **PID-change & inode-swap invalidation:** Each attested `LoadRecord` tracks `(path, size, mtime_ns, st_ino, st_dev)` plus `engine_pid` and `proc_maps_verified`. On engine restart, PID change, `os.replace()` inode swap, or unmapped weights, the stale `LoadRecord` is immediately invalidated and re-attested rather than reused across restarts.
+- **Graceful non-Linux / container fallback:** On macOS or inside containers without host PID namespace visibility, `ByoModelAttester` falls back to `(path, size, mtime_ns, st_ino, st_dev)` tracking and honestly records `proc_maps_verified="false"`.
+- **Authenticated upstream probes:** When `AMPLE_UPSTREAM_API_KEY` / `RECEIPTS_PROXY_UPSTREAM_API_KEY` is set, `ByoModelAttester` attaches `Authorization: Bearer <key>` on `/v1/models` and `/api/tags` probes without ever logging the secret.
+
+## 06 Honest architectural limits
 
 <Warning>
   Operators and auditors must understand where cryptographic proof stops and where host/network isolation takes over:
 </Warning>
 
-1. **`LoadRecord` is `ATTESTED_BY_HOST`, not hardware TEE attestation:** Anyone controlling the host holding `AMPLE_LOAD_RECORD_KEY_FILE` can sign arbitrary `LoadRecord` or `CallRecord` JSON. Subprocess launchers (`llama.cpp`, `ollama`, `splash`, `mlx_lm.server`) verify disk hashes before and after boot rather than inspecting child binary `open()`/`mmap()` syscalls.
-2. **External servers require network isolation + read-only mounts:** `ollama serve`, `llama-server`, `mlx_lm.server`, and `splash` expose their own HTTP control planes. Always bind them to loopback (`127.0.0.1`), place them behind an allowlist reverse proxy (blocking mutating routes such as `/api/pull`, `/api/create`, `/api/delete`), and mount model weight directories read-only.
+1. **`LoadRecord` is `ATTESTED_BY_HOST`, not hardware TEE attestation:** Anyone controlling the host holding `AMPLE_LOAD_RECORD_KEY_FILE` can sign arbitrary `LoadRecord` or `CallRecord` JSON. On Linux with host `/proc` visibility, `C5-Lite` checks `/proc/<pid>/maps` + `(st_dev, st_ino)` + PID continuity, but only **Full `C5` TOPLOC** binds generated output tokens to live forward-pass activations (catching mid-stream token injection or silent server substitution).
+2. **External servers require API-key lockdown + network isolation:** `ollama serve`, `llama-server`, `mlx_lm.server`, and `splash` expose their own HTTP control planes. Start `llama-server` / `vLLM` / `SGLang` with `--api-key <secret>` and set `AMPLE_UPSTREAM_API_KEY` on `receipts-proxy` so direct unauthenticated calls receive `HTTP 401`, bind engines to loopback (`127.0.0.1`) or an internal container network, and mount weight directories read-only. See [Security and key architecture](/deployment/security-and-keys).
 3. **`C5-Lite` vs. full `C5` TOPLOC re-run boundary:** Independent offline TOPLOC re-run verification currently supports unquantized Hugging Face `.safetensors` models (`AutoModelForCausalLM`). Ollama and stock Splash are **`C5-Lite` only** (signed weight fingerprint + canary, no per-call activation proof); 4-bit quantized TOPLOC verification requires a matching quantized re-run backend with empirically calibrated tolerances. Independent `logprobs` rescoring against an auditor-controlled reference model provides strong statistical detection of silent model substitution or quantization drift (though, like `LoadRecord`, host-supplied records are software-attested rather than hardware TEE attestation).

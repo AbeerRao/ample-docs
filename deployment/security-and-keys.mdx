@@ -1,6 +1,6 @@
 ---
 title: "Security and key architecture"
-description: "Complete 8-key separation model, zero-plaintext boundaries, out-of-band auditor pinning, and long-term offline verification guarantees."
+description: "Complete 8-key separation model, upstream engine API-key lockdown, ample doctor trust-boundary checks, out-of-band auditor pinning, and long-term offline verification guarantees."
 ---
 
 <div className="ample-hero">
@@ -36,6 +36,34 @@ Before trusting any verification run, an independent reviewer pins four inputs o
 3. **Pinned TSA certificate** (`--tsa-cert`) fetched from the Time-Stamp Authority's own publication (`C3`).
 4. **Independent write-once bucket listing** (`--bucket-listing`) taken with the auditor's own read-only credentials (`C4`).
 
-## 03 Long-term offline verification guarantee
+## 03 Upstream engine API-key lockdown (`v0.7.37`)
+
+To prevent local agents or processes from bypassing `receipts-proxy` and calling your inference server directly (for example `http://127.0.0.1:8082` without receipts), lock the engine behind a shared secret that **only** `receipts-proxy` knows:
+
+1. **Start your inference server with `--api-key`** (supported natively by `llama-server`, `vLLM`, and `SGLang`):
+   ```bash
+   # Example: llama-server or vLLM
+   llama-server --model /data/models/model.gguf --host 127.0.0.1 --port 8082 --api-key "$AMPLE_UPSTREAM_API_KEY"
+   ```
+   *(In Docker Kit Full `C5` `docker-compose.gguf-c5.yml`, `setup.py` auto-generates `AMPLE_UPSTREAM_API_KEY` and passes `--api-key` automatically; for BYO engines, `setup.py` prompts for lockdown and prints the exact `--api-key` flag.)*
+2. **Configure `receipts-proxy` with `AMPLE_UPSTREAM_API_KEY` (or `RECEIPTS_PROXY_UPSTREAM_API_KEY`):**
+   - On every upstream request (`/v1/chat/completions`, `/v1/responses`, `/v1/messages`, `/v1/models`, `/api/chat`, `/api/generate`, and `ByoModelAttester` probes), `receipts-proxy` **strips any client-supplied `Authorization` header** and injects `Authorization: Bearer <AMPLE_UPSTREAM_API_KEY>`.
+   - Agents talk to `receipts-proxy` without ever knowing the upstream secret; any agent attempting to hit the engine port directly gets `HTTP 401 Unauthorized`.
+   - The upstream key is never logged, never echoed by `ample doctor`, and never stored in receipt payloads.
+
+## 04 `ample doctor` trust-boundary & lockdown checks (`v0.7.37`)
+
+Both Docker Kit (`ample doctor`) and the native CLI (`ample doctor --json`) run two non-fatal security diagnostics (warning `!` rather than blocking dev setups):
+
+- **Trust Boundary check:** Inspects permissions and ownership of `.env` / `etc/*.env`, signing keys (`keys/`, `*.key`, `client-signing-key.json`), and local WORM directories (`var/minio`, `var/anchor`). Emits a clear warning if any key/env file is group- or world-readable (`mode & 0o077 != 0`), or if bare-metal Linux runs local non-S3 WORM + signing keys owned by the current interactive OS user (`os.geteuid()`). Ample **never** silently creates Linux OS users behind the scenes; instead `ample doctor` recommends customer-owned perimeter controls:
+  1. External AWS S3 / Cloudflare R2 `COMPLIANCE` Object Lock WORM with an append-only IAM role.
+  2. Docker Kit / Kubernetes container isolation (`uid 10001`).
+  3. Running Ample on a dedicated host or customer-managed service user.
+  4. KMS / HashiCorp Vault signing-key custody.
+- **Engine Lockdown check:** Uses `Authorization: Bearer <AMPLE_UPSTREAM_API_KEY>` (passed via stdin, never CLI argv) to confirm upstream reachability, then sends an unauthenticated `GET /v1/models` probe directly to the upstream engine:
+  - **`401` / `403`:** `PASS` — upstream rejects unauthenticated direct bypass calls.
+  - **`200` (or key unset):** `WARN` — upstream accepts unauthenticated direct calls; configure `--api-key` and `AMPLE_UPSTREAM_API_KEY`.
+
+## 05 Long-term offline verification guarantee
 
 Because `ample-receipts-verifier` is licensed under Apache-2.0, requires only Python's standard library for core verification, and makes zero network requests, a receipt bundle exported today remains independently verifiable years later even without access to ISRM Labs infrastructure.

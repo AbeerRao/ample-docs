@@ -18,7 +18,7 @@ It emits `ample-call-statement-v1` (v1) statements with `capture_basis="REPORTED
 | `GET` | `/v1/models` | Read-only pass-through (no receipt; non-GET returns `405`). |
 | `GET` | `/healthz` | Liveness check (`{"status": "ok"}`). |
 | `GET` | `/readyz` | Readiness + spool counters: `{"status": "ready"\|"degraded", "spool_pending", "spool_acked", "spool_refused", "spool_ack_failed", "seal_errors"}` (`degraded` if `ack_failed > 0`, `refused > 0`, or `seal_errors > 0`). |
-| `GET` | `/metrics` | Prometheus text `0.0.4` (`Cache-Control: no-store`, 9 low-cardinality metrics). See [Observability](/deployment/observability). |
+| `GET` | `/metrics` | Prometheus text `0.0.4` (`Cache-Control: no-store`, 11 low-cardinality metrics including proxy heartbeat telemetry). See [Observability](/deployment/observability). |
 
 ## 02 Automatic Agent Run & nested subagent threading, SSE drain, and structured extraction
 
@@ -38,6 +38,9 @@ It emits `ample-call-statement-v1` (v1) statements with `capture_basis="REPORTED
 | `--listen-host` | `RECEIPTS_PROXY_LISTEN_HOST` | `127.0.0.1` (`Containerfile` CMD sets `0.0.0.0`) |
 | `--listen-port` | `RECEIPTS_PROXY_LISTEN_PORT` | **`8080`** |
 | `--upstream` | `RECEIPTS_PROXY_UPSTREAM` | Required upstream base URL |
+| *(env only)* | `RECEIPTS_PROXY_UPSTREAM_API_KEY` (fallback `AMPLE_UPSTREAM_API_KEY`) | Optional shared secret for upstream engine lockdown; strips client `Authorization` and injects `Authorization: Bearer <key>` on every upstream call and `ByoModelAttester` probe (never logged or written to receipts) |
+| `--heartbeat-interval` | `RECEIPTS_PROXY_HEARTBEAT_INTERVAL_SECONDS` | `60` s (`0` disables); sends Ed25519-signed `ample.proxy_heartbeat.v1` liveness pings to `POST /v1/proxy/heartbeat` on startup, periodically, and best-effort `stopping` on shutdown |
+| `--proxy-id` | `RECEIPTS_PROXY_ID` | Stable proxy identifier used in signed heartbeats, Prometheus labels, and `PROXY_OFFLINE`/`PROXY_RECOVERED` ledger notices (defaults to `<hostname>-<key_id[:8]>`) |
 | `--spool` | `RECEIPTS_PROXY_SPOOL` | `/var/lib/ample-receipts-proxy/spool.db` |
 | `--salt-key` | `RECEIPTS_PROXY_SALT_KEY` | Required (`0600` `ample.call-salt-key.v1`) |
 | `--client-key` | `RECEIPTS_PROXY_CLIENT_KEY` | Required (`0600` `ample.call-client-signing-key.v1`) |

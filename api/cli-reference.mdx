@@ -7,12 +7,12 @@ Ample provides focused CLIs for each role — auditors, application developers, 
 
 ## 01 Unified `ample` CLI and packaged Model Proof launchers
 
-Packaged in `ample-receipts-service` (`0.7.1`) and `model-proof/ample_model_proof_hook-*.whl` (`ample` is stdlib-only at import time with lazy subcommand dispatch):
+Packaged in `ample-receipts-service` (`0.7.37`) and `model-proof/ample_model_proof_hook-*.whl` (`ample` is stdlib-only at import time with lazy subcommand dispatch):
 
 | Command | Delegates to | Purpose |
 |---|---|---|
 | `ample status [--json]` | `ample/ops_cli.py` | Displays active Proof Ladder (`C2 → C3 → C4 → C5/C5-Lite`), license status, chain readiness, and every running Ample service (`running` / `starting` / `stopped`). |
-| `ample doctor` | `ample/ops_cli.py` | Runs 9-point diagnostics covering keys, license, PostgreSQL, ledger readiness, proxy upstream, TSA/WORM anchoring, and wired harnesses. |
+| `ample doctor [--json]` | `ample/ops_cli.py` (native) / `deploy/docker/ample` (Docker Kit) | Runs end-to-end health, compliance, and security diagnostics covering keys, license, PostgreSQL, ledger readiness, proxy upstream, TSA/WORM anchoring, wired harnesses, **Trust Boundary** file/same-UID warnings, and **Engine Lockdown** (`401`/`403`) probing. |
 | `ample open` | `ample/ops_cli.py` | Opens the self-hosted Ample Console (`http://127.0.0.1:8081/console`) in your default browser. |
 | `ample logs [service] [-f] [-n N]` | `ample/ops_cli.py` | Streams or tails logs for `receipts`, `console`, `proxy`, `anchor`, `minio`, or `engine`. |
 | `ample start \| stop \| restart` | `ample/ops_cli.py` | Starts, stops, or restarts Ample services (`--keep-engine` preserves a running inference server during restarts). |
@@ -48,6 +48,7 @@ Packaged in `ample-receipts-service` (`0.7.1`) and `model-proof/ample_model_proo
 | `--admin-email`, `--admin-password-env` | Non-interactive Ample Console admin user bootstrap |
 | `--yes`, `--dry-run` | Non-interactive defaults or dry-run preview without writing files |
 | `--undo-harnesses` | Restore all backed-up (`*.ample.bak`) agent harness configs cleanly |
+| `--upstream-api-key`, `--[no-]lockdown-engine` | *(Docker Kit `setup.py`)* Configure or auto-generate `AMPLE_UPSTREAM_API_KEY` so `receipts-proxy` authenticates to the inference server and direct calls receive `401` |
 
 ## 02 Client SDK CLIs (`ample-receipts-client`)
 

@@ -1,21 +1,21 @@
 ---
-title: "Observability and metrics"
-description: "Complete reference for all 12 ample-receipts-service metrics, all 9 receipts-proxy metrics, Grafana dashboard JSON, and all 9 Prometheus alert rules."
+title: "Observability, downtime detection, and alerts"
+description: "Complete reference for all 16 ample-receipts-service metrics, all 11 receipts-proxy metrics, signed proxy heartbeats, PROXY_OFFLINE/PROXY_RECOVERED ledger notices, outbound alert webhooks, all 12 Prometheus alert rules, and the external AWS S3 WORM dead-man's switch."
 ---
 
-Both `ample-receipts-service` (`0.7.1`) and `receipts-proxy` expose Prometheus text exposition format (`text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`) using Python's standard library with **zero added runtime pip dependencies**.
+Both `ample-receipts-service` (`0.7.37`) and `receipts-proxy` expose Prometheus text exposition format (`text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`) using Python's standard library with **zero added runtime pip dependencies**.
 
 ## 01 Privacy and cardinality guarantees
 
 Every metric enforces a closed, low-cardinality label allowlist in code. Prompts, answers, reasoning text, API tokens, salts, customer/org names, license IDs, statement IDs, and client IPs **never** appear in `/metrics`.
 
-## 02 `ample-receipts-service` metrics (12 total)
+## 02 `ample-receipts-service` metrics (16 total)
 
 `GET /metrics` enforces **pre-routing Bearer authentication** (`HTTP 401` unauthenticated; `HTTP 404` when disabled). Controlled by `AMPLE_RECEIPTS_METRICS_ENABLED` (service default `true`; Helm chart `metrics.enabled` defaults to `false` and explicitly sets `"0"` unless enabled).
 
 | Metric | Type | Labels (closed allowlist) |
 |---|---|---|
-| `ample_receipts_http_requests_total` | Counter | `method` (`GET\|POST\|PUT\|DELETE\|PATCH\|HEAD\|OPTIONS\|OTHER`), `route` (the 5 `/v1/*` templates, `/metrics`, `/readyz`, `unmatched`), `status_class` (`2xx\|3xx\|4xx\|5xx\|other`) |
+| `ample_receipts_http_requests_total` | Counter | `method` (`GET\|POST\|PUT\|DELETE\|PATCH\|HEAD\|OPTIONS\|OTHER`), `route` (known `/v1/*` templates, `/metrics`, `/readyz`, `unmatched`), `status_class` (`2xx\|3xx\|4xx\|5xx\|other`) |
 | `ample_receipts_http_request_duration_seconds` | Histogram (`0.005..10.0`s) | `method`, `route` |
 | `ample_receipts_appends_total` | Counter | `kind` (`statement\|key_request`), `outcome` (`acked\|refused\|error`) |
 | `ample_receipts_append_errors_total` | Counter | `kind` (`statement\|key_request`) |
@@ -27,6 +27,10 @@ Every metric enforces a closed, low-cardinality label allowlist in code. Prompts
 | `ample_license_days_remaining` | Gauge (float; negative in grace/expired, `0` when unconfigured/invalid) | *(none)* |
 | `ample_license_state` | Gauge (`1` / `0`) | `state` (`UNCONFIGURED\|VALID\|EXPIRING_SOON\|IN_GRACE\|EXPIRED\|INVALID`) |
 | `ample_license_clock_rollback` | Gauge (`1` / `0`) | *(none)* |
+| `ample_proxy_heartbeat_age_seconds` | Gauge | `proxy_id` (seconds since last verified heartbeat for each registered proxy) |
+| `ample_proxy_online` | Gauge (`1` / `0`) | `proxy_id` (`1` while online, `0` once offline) |
+| `ample_anchor_age_seconds` | Gauge | *(none)* (seconds since the latest `ANCHOR_PUBLISHED` checkpoint) |
+| `ample_alerts_sent_total` | Counter | `event` (`PROXY_OFFLINE\|PROXY_RECOVERED\|ANCHOR_STALE\|INTEGRITY_ERROR\|TEST`), `result` (`ok\|error`) |
 
 ### Kubernetes `ServiceMonitor` with Bearer auth
 
@@ -42,7 +46,7 @@ metrics:
         key: token
 ```
 
-## 03 `receipts-proxy` metrics (9 total)
+## 03 `receipts-proxy` metrics (11 total)
 
 Exposed on `GET /metrics` alongside `/healthz` and `/readyz`:
 
@@ -55,6 +59,8 @@ Exposed on `GET /metrics` alongside `/healthz` and `/readyz`:
 | `ample_proxy_cached_tokens_total` | Counter | *(none)* |
 | `ample_proxy_vault_writes_total` | Counter | `kind` (`logprobs_sidecar\|logprobs_vault\|reasoning_vault\|reasoning_proof`) |
 | `ample_proxy_key_introduced` | Gauge (`1` / `0`) | *(none)* |
+| `ample_proxy_heartbeat_last_success_timestamp_seconds` | Gauge | *(none)* (Unix epoch of the last acknowledged signed heartbeat) |
+| `ample_proxy_heartbeats_total` | Counter | `result` (`ok\|error\|skipped`) |
 | `ample_proxy_process_start_time_seconds` | Gauge | *(none)* |
 | `ample_proxy_process_uptime_seconds` | Gauge | *(none)* |
 
@@ -62,6 +68,61 @@ Exposed on `GET /metrics` alongside `/healthz` and `/readyz`:
 
 Ready-to-import assets live in `deploy/observability/`:
 - **`grafana-ample-receipts.json`** — Service request rates, p50/p95 latency, ledger head sequence, proxy spool backlog, seal errors, and cached tokens.
-- **`prometheus-alerts.yaml`** — 9 rules across 2 groups (wrap in a `PrometheusRule` CRD for Prometheus Operator):
-  - **`ample_receipts_service`:** `AmpleServiceDown`, `AmpleServiceLedgerNotReady`, `AmpleServiceHigh5xxRate`, `AmpleServiceAppendErrors`
-  - **`ample_receipts_proxy`:** `AmpleProxySealErrors`, `AmpleProxySpoolBacklog` (`PENDING > 100` for `5m`), `AmpleProxySpoolFailedRecords`, `AmpleProxyKeyNotIntroduced` *(silence when running in local spool-only mode without `--receipts-service`)*, `AmpleProxyHigh5xxRate`
+- **`prometheus-alerts.yaml`** — **12 rules** across 2 groups (wrap in a `PrometheusRule` CRD for Prometheus Operator):
+  - **`ample_receipts_service` (7 rules):** `AmpleServiceDown`, `AmpleServiceLedgerNotReady`, `AmpleServiceHigh5xxRate`, `AmpleServiceAppendErrors`, `AmpleProxyOffline` (`ample_proxy_online == 0` for `1m`), `AmpleProxyHeartbeatStale` (`ample_proxy_heartbeat_age_seconds > 180` for `2m`), `AmpleAnchorStale` (`ample_anchor_age_seconds > 3600` for `15m`)
+  - **`ample_receipts_proxy` (5 rules):** `AmpleProxySealErrors`, `AmpleProxySpoolBacklog` (`PENDING > 100` for `5m`), `AmpleProxySpoolFailedRecords`, `AmpleProxyKeyNotIntroduced` *(silence when running in local spool-only mode without `--receipts-service`)*, `AmpleProxyHigh5xxRate`
+
+## 05 Signed proxy heartbeats & tamper-evident downtime notices
+
+Without liveness tracking, pausing (`SIGSTOP`) or stopping `receipts-proxy` looks identical to an idle period with no inference traffic. Starting in **`v0.7.37`**, `receipts-proxy` and `ample-receipts-service` close this blind-window gap:
+
+1. **Signed heartbeats (`POST /v1/proxy/heartbeat`):** On startup and every `RECEIPTS_PROXY_HEARTBEAT_INTERVAL_SECONDS` (default `60`s; `0` disables), `receipts-proxy` sends a compact `ample.proxy_heartbeat.v1` JSON payload signed with its registered Ed25519 `client.key` (`b"ample.proxy_heartbeat.v1\n" + jcs(payload_without_signature)`). On graceful shutdown, it sends a best-effort `status: "stopping"` heartbeat.
+2. **Zero call-receipt spam:** Heartbeats upsert a dedicated `proxy_heartbeats` table (one row per `proxy_id`) instead of appending routine call receipts to the ledger.
+3. **Tamper-evident blind-window notices:** A background watchdog in `ample-receipts-service` checks for proxies whose last verified heartbeat exceeds `max(2 * interval_seconds, 120)` seconds (overridable via `AMPLE_PROXY_OFFLINE_THRESHOLD_SECONDS`). When a proxy goes silent (including `SIGSTOP` or crashes), the service transitions it to `offline` and appends a hash-chained **`PROXY_OFFLINE`** `ample-ledger-notice-v1` entry (`proxy_id`, `client_key_id`, `offline_since`, `detected_at`, `interval_seconds`). When heartbeats resume, it appends a **`PROXY_RECOVERED`** notice recording `offline_since`, `recovered_at`, and `blind_window_seconds`.
+4. **Full offline verification parity:** Both `PROXY_OFFLINE` and `PROXY_RECOVERED` notices are validated by `ample verify` (`ample_replay.verify`) and surface with clear banners and timeline badges in the [Ample Console](/deployment/console-and-history).
+
+## 06 Outbound alert webhooks
+
+`ample-receipts-service` dispatches non-blocking outbound webhook alerts (with bounded timeouts and retries) on **`PROXY_OFFLINE`**, **`PROXY_RECOVERED`**, **`ANCHOR_STALE`**, and **`INTEGRITY_ERROR`** events:
+
+- **Supported targets:** Auto-detected or explicitly typed **Slack** (`slack`), **Microsoft Teams** (`teams`), **PagerDuty Events v2** (`pagerduty`), and **Generic JSON** (`generic`).
+- **Configuration:** Supply static targets via `AMPLE_ALERT_WEBHOOK_URLS` (comma-separated) and/or manage dynamic targets in PostgreSQL via `GET`/`POST`/`DELETE /v1/alerts/webhooks` or **Ample Console → Trust & Settings → Alerts & Webhooks** (Admin-only, CSRF-protected, with a **Send test alert** button backed by `POST /v1/alerts/test`).
+- **SSRF protection:** Webhook URLs require `https://`, disable redirects, and block private/loopback/link-local/metadata IP ranges by default. Set `AMPLE_ALLOW_INSECURE_WEBHOOKS=1` only in local development or automated tests targeting `http://127.0.0.1` / `http://localhost`.
+
+## 07 External AWS S3 WORM dead-man's switch
+
+Host-local alerts fire when `receipts-proxy` goes down while `ample-receipts-service` is still running — but if an attacker or outage kills **every** Ample process on the host simultaneously, nothing local can send an alert.
+
+Because `ample-anchor-service` uploads periodic signed checkpoints to your external **S3 Object Lock (`COMPLIANCE`) WORM bucket**, an independent AWS CloudWatch alarm watching for **missing checkpoint uploads** turns your WORM bucket into an off-host dead-man's switch (full recipe in `deploy/observability/aws-worm-deadmans-switch.md`):
+
+<Tabs>
+  <Tab title="Option 1: S3 EventBridge → CloudWatch Alarm (Recommended)">
+    1. Enable EventBridge notifications on your WORM bucket:
+       ```bash
+       aws s3api put-bucket-notification-configuration \
+         --bucket ample-worm-anchors-prod \
+         --notification-configuration '{"EventBridgeConfiguration": {}}'
+       ```
+    2. Create an EventBridge rule matching `aws.s3` `Object Created` events under `anchors/` that invokes a minimal CloudWatch metric publisher (`Namespace: Ample/AnchorDeadMansSwitch`, `MetricName: CheckpointUploaded`, `Value: 1` — scoped strictly to `cloudwatch:PutMetricData`, with zero access to S3 objects).
+    3. Create a CloudWatch alarm with `--period` set to `2x–3x` your anchor cadence (e.g., `3600`s) and **`--treat-missing-data breaching`**:
+       ```bash
+       aws cloudwatch put-metric-alarm \
+         --alarm-name "Ample-WORM-Anchor-DeadMansSwitch" \
+         --namespace "Ample/AnchorDeadMansSwitch" \
+         --metric-name "CheckpointUploaded" \
+         --dimensions Name=Bucket,Value=ample-worm-anchors-prod \
+         --statistic Sum --period 3600 --evaluation-periods 1 \
+         --threshold 1 --comparison-operator LessThanThreshold \
+         --treat-missing-data breaching \
+         --alarm-actions arn:aws:sns:us-east-1:123456789012:security-oncall-critical
+       ```
+  </Tab>
+  <Tab title="Option 2: Zero-Lambda S3 Request Metrics">
+    1. In the S3 Console under **Metrics → Request metrics**, add a filter `ample-anchors` for prefix `anchors/`.
+    2. Create a CloudWatch alarm on `AWS/S3` → `PutRequests` (`FilterId=ample-anchors`, `BucketName=ample-worm-anchors-prod`) with `Sum < 1` over `3600`s and **Missing data treatment = Treat missing data as bad (breaching)** routed to your SNS topic (PagerDuty / Opsgenie / Slack via AWS Chatbot / Email).
+  </Tab>
+</Tabs>
+
+<Warning>
+  Ensure the Ample host IAM role has **no** `cloudwatch:DeleteAlarms`, `cloudwatch:DisableAlarmActions`, or `events:DisableRule` permissions so a compromised inference host cannot silence the external dead-man's switch.
+</Warning>
