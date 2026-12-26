@@ -9,7 +9,7 @@ Ample is built for regulated enterprise AI teams that need tamper-evident crypto
 
 Ample runs entirely inside your own infrastructure — your EU or regional cloud account, VPC, Kubernetes cluster, Ubuntu VM, or macOS host:
 
-- **Zero inference data leaves your boundary:** `ample-receipts-service`, `receipts-proxy`, `ample-console`, and the client SDKs never phone home, never send telemetry, and never transmit prompts, emails, attachments, or LLM responses to ISRM Labs.
+- **Zero inference data leaves your boundary:** `ample-receipts-service`, `receipts-proxy`, `ample-console`, and the client SDKs never phone home, never send telemetry, and never transmit prompts, emails, attachments, or LLM responses to ISRM Labs. *(For support requests, never send unredacted personal data, prompts, or key material to `support@isrm.ai`.)*
 - **Offline license verification:** Signed `ample-license.json` files are verified locally against ISRM Labs' embedded Ed25519 production licensing public keys with zero outbound network requests.
 - **Strict role of `portal.isrm.ai`:** Ample Portal handles commercial operations only — downloading signed offline license files, minting download pull tokens (`ample_dl_v1_...`), managing billing and team roles, and optionally uploading zero-plaintext monthly receipt count summaries (`ample.usage-report.v1`).
 - **Two cleanly separated stores inside your own database:**
@@ -36,7 +36,7 @@ Disable history payload storage for your deployment method:
     ```
   </Tab>
   <Tab title="Ubuntu 24.04 VM kit (receipts-kit)">
-    Fresh `customer.toml.example` configs default `store_payloads = true` (pre-existing configs that omit `[history]` default to `false`). Set it explicitly in `customer.toml` and re-apply:
+    In `customer.toml.example`, the `[history]` section is commented out: omitting `[history]` keeps `store_payloads = false`, whereas uncommenting `[history]` defaults `store_payloads = true` unless explicitly set to `false`. Set it explicitly in `customer.toml` and re-apply:
 
     ```toml
     [history]
@@ -56,8 +56,8 @@ Disable history payload storage for your deployment method:
     ```
   </Tab>
   <Tab title="receipts-proxy & native services">
-    - **`receipts-proxy`:** Pass `--no-store-history` (or set `RECEIPTS_PROXY_STORE_HISTORY=false` and omit `--store-history`). Note that even if a client attempts to post history payloads, `receipts-proxy` fails open when a commitments-only service returns `404`.
-    - **Native macOS / systemd (`ample-receipts-service` & `ample-console`):** Set `AMPLE_HISTORY_STORE_PAYLOADS=0` (or `false`) in `receipts.env` and `console.env`, then restart the services.
+    - **`receipts-proxy`:** Pass `--no-store-history` or set `RECEIPTS_PROXY_STORE_HISTORY=false` (leaving both unset defaults to `True` whenever `--receipts-service` is configured). Even if a client attempts to post history payloads, `receipts-proxy` fails open when a commitments-only service returns `404`, though disabling transmission on the client prevents plaintext from being sent in transit at all.
+    - **Native macOS / systemd (`ample-receipts-service`, `ample-console`, & `receipts-proxy`):** Set `AMPLE_HISTORY_STORE_PAYLOADS=0` (or `false`) in `receipts.env` and `console.env`, and set `RECEIPTS_PROXY_STORE_HISTORY=false` in `proxy.env`, then restart the services.
   </Tab>
 </Tabs>
 
@@ -71,17 +71,22 @@ Every storage and anchoring location is chosen and controlled by you:
 
 - **Regional compute and database:** Deploy `ample-receipts-service`, PostgreSQL 16, and `ample-console` in your chosen jurisdiction (for example `eu-central-1`, `eu-west-1`, or an on-premises EU data center).
 - **Regional WORM anchoring (`C4`):** Configure your own off-host AWS S3 or Cloudflare R2 Object Lock bucket in **`COMPLIANCE`** mode in your required region, with the retention period mandated by your regime (for example `>= 180` days for EU AI Act Art. 19 or longer under sector law). Only signed zero-plaintext checkpoints are written to the bucket.
-- **RFC 3161 TSA (`C3`):** The anchor worker submits only a 32-byte SHA-256 digest of a signed ledger checkpoint to the Time-Stamp Authority — never prompts, responses, or personal data. You may use the default public TSA or configure your own regional/enterprise RFC 3161 TSA URL and pinned certificate.
+- **RFC 3161 TSA (`C3`):** By default, the anchor worker uses the public DigiCert RFC 3161 TSA, transmitting only a 32-byte checkpoint SHA-256 hash (plus your host's outbound egress IP) — never prompts, responses, or personal data. If your residency policy restricts outbound requests to a public third-country TSA, configure your own internal or regional enterprise RFC 3161 TSA URL and pinned certificate.
 - **Optional client-side encrypted vault (`G5`):** If you want selective reveal capability without storing plaintext in PostgreSQL, the Python SDK's opt-in `Vault` (`ample_receipts_client.vault`, off by default) encrypts `request_body` and `response_body` strictly on the client host using **AES-256-GCM** with HKDF-SHA256 per-record keys (`ample-call-vault-record-v1`), stores the `VaultKey` strictly outside the vault root, and supports explicit retention policies (`Retention.for_days(...)`, `Retention.for_seconds(...)`, `Retention.until_deleted()`) plus `.sweep()` to purge expired plaintext records on schedule.
 
 ## 04 GDPR & data-processor boundary
+
+<Note>
+  **Not legal advice:** This guide describes Ample's technical data flows and cryptographic properties; confirm your GDPR obligations, lawful basis, and retention controls with your DPO or legal counsel. Never send unredacted personal data, prompts, or key material to `support@isrm.ai`.
+</Note>
 
 For standard **self-hosted deployments**, **ISRM Labs is not a GDPR data processor** for your AI inference traffic or end-user personal data:
 
 1. **No access or custody:** ISRM Labs operates no shared SaaS ingestion pipeline for receipts. All LLM prompts, emails, documents, tool outputs, commitments, keys, and optional history payloads remain exclusively inside infrastructure owned and controlled by you.
 2. **Commercial account data only on `portal.isrm.ai`:** The only data ISRM Labs receives is standard B2B customer account, billing, and licensing administration data for your portal users — never end-user inference traffic.
-3. **Commitments-only mode and data minimization (GDPR Art. 5(1)(c)):** With `AMPLE_HISTORY_STORE_PAYLOADS=false`, the receipts service stores only keyed, salted SHA-256 commitments (`HKDF-SHA256` with your locally held `salt.key`), Merkle roots, signatures, and non-PII operational metadata. No plaintext personal data is written to the ledger database.
-4. **Retention, redaction, and honest cryptographic limits:**
+3. **Commitments-only mode, data minimization (GDPR Art. 5(1)(c)), and pseudonymisation (GDPR Art. 4(5)):** With `AMPLE_HISTORY_STORE_PAYLOADS=false`, the receipts service stores only keyed, salted SHA-256 commitments (`HKDF-SHA256` with your locally held `salt.key`), Merkle roots, signatures, and non-PII operational metadata. No plaintext personal data is written to the ledger database. Note that keyed commitments paired with a retained `salt.key` remain **pseudonymised data** under GDPR Art. 4(5) (not irreversible anonymisation), because any holder of `salt.key` and candidate plaintext can verify a match.
+4. **Retention, Art. 17 erasure boundary, and honest cryptographic limits:**
+   - Because the receipt ledger and `C4` Object Lock WORM anchors are append-only by design, **GDPR Art. 17 erasure applies to plaintext stores — your optional local history store (`call_payloads`) and client-side `G5` vaults — rather than immutable ledger or WORM entries** (which organizations typically retain under Art. 17(3)(b) legal obligation or Art. 17(3)(e) establishment, exercise, or defence of legal claims, subject to counsel review).
    - If you enable optional customer-local history (`call_payloads`), `Admin` users can redact individual call payloads in Ample Console with an audit reason while preserving the integrity of the zero-plaintext ledger.
    - If you keep plaintext only in the client-side `G5` vault, use bounded `Retention` policies and periodic `.sweep()` runs aligned with your erasure schedule.
    - **Honest limit:** `salt.key` is per-tenant rather than per-call, so Ample does not perform single-call cryptographic shredding by deleting a per-call key (destroying `salt.key` ends all future selective reveals for that tenant). See [Guarantees and limits](/architecture/guarantees-and-limits).
@@ -95,7 +100,7 @@ For standard **self-hosted deployments**, **ISRM Labs is not a GDPR data process
 Before sending any non-synthetic or production-derived commitments to a temporary ISRM-hosted evaluation VM:
 
 1. **Execute a Data Processing Agreement (DPA)** with ISRM Labs covering the temporary evaluation environment (use synthetic, non-personal test data only prior to DPA execution).
-2. **Enforce commitments-only mode (`AMPLE_HISTORY_STORE_PAYLOADS=false`)** on the evaluation VM so `POST /v1/history/payloads` returns `404` and zero prompt, email, or response plaintext ever reaches the evaluation host.
+2. **Enforce commitments-only mode on both the evaluation VM and every client:** Set `AMPLE_HISTORY_STORE_PAYLOADS=false` on the evaluation VM (so `POST /v1/history/payloads` returns `404`) **and** disable history transmission on every client (`--no-store-history` or `RECEIPTS_PROXY_STORE_HISTORY=false` on `receipts-proxy`, or use `@isrm/ample-receipts-client` which never sends history payloads) so plaintext is never even transmitted in transit before a `404` rejection.
 3. **Keep `salt.key` and any plaintext exclusively inside your own boundary** (never upload `salt.key` or plaintext history to the temporary VM), and avoid putting personal data in statement `labels`.
 4. **Migrate to a customer-hosted deployment** (your own VPC, Kubernetes cluster, or regional VM) before moving to production.
 

@@ -33,7 +33,7 @@ Every call recorded by Ample earns one or more independently verifiable proof ba
 Ample is engineered to be **tamper-evident, not tamper-proof**:
 
 1. **Not legal certification:** Ample supplies cryptographic evidence primitives; compliance with EU AI Act, DORA, SOC 2, or ISO 27001 also depends on your organizational policies, retention periods, access controls, and human oversight.
-2. **Hosted closed-weight APIs stop at `C4`:** OpenAI and Anthropic do not expose model weights or hidden-state activations, so hosted calls record `reported_model` only and intentionally omit `C5`.
+2. **Hosted closed-weight APIs stop at `C4`:** OpenAI, Anthropic, and Google Vertex AI / Gemini do not expose model weights or hidden-state activations, so hosted calls record `reported_model` only and intentionally omit `C5`.
 3. **Single-host MinIO is for testing only:** Local MinIO WORM demonstrates the `C4` workflow on one workstation, but root compromise on that same host can still destroy local disks. Production `C4` requires an off-host AWS S3 or Cloudflare R2 Object Lock (`COMPLIANCE`) bucket owned by an isolated account.
 4. **Host-attested `C5` is not hardware TEE:** `SignedLoadRecord` and `TOPLOC` call records are signed by the inference host's key (`ATTESTED_BY_HOST`); pair them with read-only weight mounts, loopback binding, and off-host reference rescoring when defending against compromised inference hosts.
 

@@ -78,7 +78,7 @@ Before starting, keep these three distinct items straight:
       </Tab>
     </Tabs>
     <Note>
-      **Strict zero-plaintext / commitments-only mode (EU/GDPR & high-confidentiality teams):** Fresh local, Console, Docker, and Helm installs enable the optional customer-local history store (`call_payloads`, `call_blobs`, `call_payload_blobs`) by default. To keep PostgreSQL strictly commitments-only so `POST /v1/history/payloads` returns `404` and zero prompt, email, or response text is stored on the service, set `AMPLE_HISTORY_STORE_PAYLOADS=false` (Docker Compose `.env` / native `receipts.env`), `[history] store_payloads = false` (`customer.toml`), `history.storePayloads: false` (Helm), and pass `--no-store-history` on `receipts-proxy`. See [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr).
+      **Strict zero-plaintext / commitments-only mode (EU/GDPR & high-confidentiality teams):** Fresh local, Console, Docker, and Helm installs enable the optional customer-local history store (`call_payloads`, `call_blobs`, `call_payload_blobs`) by default. To keep PostgreSQL strictly commitments-only so `POST /v1/history/payloads` returns `404` and zero prompt, email, or response text is stored on the service, set `AMPLE_HISTORY_STORE_PAYLOADS=false` (Docker Compose `.env` / native `receipts.env` and `console.env`), `[history] store_payloads = false` (`customer.toml`), `history.storePayloads: false` (Helm), and pass `--no-store-history` (or set `RECEIPTS_PROXY_STORE_HISTORY=false` in `proxy.env`) on `receipts-proxy`. See [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr).
     </Note>
   </Step>
 
@@ -86,7 +86,7 @@ Before starting, keep these three distinct items straight:
     Once `ample setup` prints your active proof levels and Console URL (`http://127.0.0.1:8081`):
 
     - **Wired agent harnesses (zero code changes):** Run **`pi`**, **`splash pi`**, **Claude Code**, **Codex CLI** (`/v1/responses`), **Hermes**, **Cursor**, or **Aider**. `receipts-proxy` automatically threads multi-turn runs and nested subagents (`Declared` via `X-Ample-Run-Id` or `Inferred` via conversation prefix & task matching) and extracts structured reasoning, tool calls, and tool results into searchable history.
-    - **In-process Python SDK:** Install `ample-receipts-client[httpx2]==0.5.1`, run `ample-receipts init`, and wrap `OpenAI` / `Anthropic` / `httpx` (including native Google Vertex AI / Gemini REST) inside `with ar.setup(dir="./receipts", statement_version=2)`. See [Python Client SDK](/sdk/python-client).
+    - **In-process Python SDK:** Install `ample-receipts-client[httpx2]>=0.7.41`, run `ample-receipts init`, and wrap `OpenAI` / `Anthropic` / `httpx` (including native Google Vertex AI / Gemini REST `GENERATE_CONTENT`) inside `with ar.setup(dir="./receipts", statement_version=2)`. See [Python Client SDK](/sdk/python-client).
     - **TypeScript & Edge SDK:** Install `@isrm/ample-receipts-client` (or copy the single-file `ample-receipts-edge.mjs` bundle into Deno, Cloudflare Workers, Vercel Edge, or Lovable `runner.server.ts`), run `ample-ts-init` once, and call `recordTurn()` with strictly in-memory zero-plaintext hashing. See [TypeScript & Edge Client SDK](/sdk/typescript-edge-client).
     - **Console verification:** Open `http://127.0.0.1:8081` to view compact multi-badge rows (`[C2] [C3 · TSA] [C4 · WORM] [C5-Lite · Load]` / `[C5 · Model Proof]`), nested subagent timelines, and structured Reasoning / Tool Calls / Tool Results cards. See [Self-hosted Console & Searchable History](/deployment/console-and-history).
   </Step>
@@ -95,7 +95,7 @@ Before starting, keep these three distinct items straight:
     Export public handover files from the client (`ample-receipts handover`) and the ledger bundle from the service (or from **Tab `03 Audit & Export`** in Ample Console), then run the Apache-2.0 offline verifier with zero network access:
 
     ```bash
-    pip install ample-receipts-verifier==0.5.1
+    pip install "ample-receipts-verifier>=0.7.41"
     python -I -B -m ample_replay.verify bundle ./bundle \
       --keys ./for-auditor/ledger-keys.json \
       --client-keys ./for-auditor/client-keys.json \
