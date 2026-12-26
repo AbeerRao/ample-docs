@@ -12,7 +12,7 @@ Authentication runs **before** routing on **every** endpoint — including `/rea
 Strict response precedence:
 1. **`401 {"error":"UNAUTHENTICATED"}`** — missing/invalid Bearer token or tenant mismatch.
 2. **Authenticated operational routes** (`/metrics`, `/readyz`).
-3. **`404 {"error":"NOT_FOUND"}`** — any method/path outside the six API endpoints below (or `/metrics` / `/v1/history/payloads` when disabled).
+3. **`404 {"error":"NOT_FOUND"}`** — any method/path outside the service API endpoints below (or `/metrics` / `/v1/history/payloads` when disabled).
 4. **`503 {"error":"LEDGER_NOT_READY"}`** — checked before reading request body.
 5. **`413 {"error":"REQUEST_TOO_LARGE"}`** — body exceeds endpoint cap (`2 MiB` for `/v1/statements`, `4 KiB` for key requests).
 6. **`422 {"error":"MALFORMED_REQUEST"}`** (or `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}` on `/v1/history/payloads`) — invalid JSON envelope or payload digest mismatch.
