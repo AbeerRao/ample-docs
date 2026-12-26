@@ -1,6 +1,6 @@
 ---
 title: "Ample Receipt Spec v1.0.0"
-description: "Standalone normative specification for Ample 0.7.37 call receipts (v1/v2), canonicalization, ledger chaining, C1–C4 verification levels, C5/C5-Lite model proof, agent runs (manifest-2 & P2), and PROXY_OFFLINE/PROXY_RECOVERED notices."
+description: "Standalone normative specification for Ample call receipts (v1/v2), canonicalization, ledger chaining, C1–C4 verification levels, C5/C5-Lite model proof, agent runs (manifest-2 & P2), and PROXY_OFFLINE/PROXY_RECOVERED notices."
 ---
 
 <div className="ample-hero">
@@ -9,13 +9,13 @@ description: "Standalone normative specification for Ample 0.7.37 call receipts 
     <div className="ample-hero-label">04 &nbsp; Open receipt specification</div>
     <div className="ample-hero-title">Ample Receipt Specification v1.0.0</div>
     <p className="ample-hero-lead">
-      Versioned wire and verification contract for tamper-evident, zero-plaintext enterprise AI call receipts, multi-step agent tool proofs, self-hosted model identity proofs, and proxy liveness notices (Ample 0.7.37).
+      Versioned wire and verification contract for tamper-evident, zero-plaintext enterprise AI call receipts, multi-step agent tool proofs, self-hosted model identity proofs, and proxy liveness notices.
     </p>
   </div>
 </div>
 
 <Note>
-  **Specification version `1.0.0` (Ample `0.7.37`).** Canonical repository source: `docs/spec/ample-receipt-spec-v1.md` (consolidating `docs/receipts-call/spec.md`, `docs/canonicalization-v1.md`, `docs/receipts-v3/spec.md`, `docs/receipts-call/anchors-object-store.md`, and live `0.7.37` Model Proof & proxy heartbeat implementations).
+  **Specification version `1.0.0` (with additive `v1.1.0` `GENERATE_CONTENT` wire kind in `schema_version: "2"`).** Canonical repository source: `docs/spec/ample-receipt-spec-v1.md` (consolidating `docs/receipts-call/spec.md`, `docs/canonicalization-v1.md`, `docs/receipts-v3/spec.md`, `docs/receipts-call/anchors-object-store.md`, and live Model Proof & proxy heartbeat implementations).
 </Note>
 
 ## 01 Core invariants
@@ -28,7 +28,8 @@ description: "Standalone normative specification for Ample 0.7.37 call receipts 
 
 ## 02 Call statements (`v1` & `v2`) and ledger receipts
 
-- **Statement identity:** `schema_id: "ample-call-statement-v1"`, `schema_version: "1"` (default, 9 ordered parts) or `"2"` (opt-in, 11 ordered parts adding `tool_calls` and `tool_results`). Maximum 8,192 UTF-8 bytes.
+- **Statement identity & wire kinds:** `schema_id: "ample-call-statement-v1"`, `schema_version: "1"` (default, 9 ordered parts, strictly frozen to the 4 wire kinds `CHAT_COMPLETIONS`, `RESPONSES`, `MESSAGES`, and `OPAQUE` — `"GENERATE_CONTENT"` is refused as `MALFORMED_STATEMENT` on v1 across service, SDK, proxy, and stdlib verifier) or `"2"` (opt-in, 11 ordered parts adding `tool_calls` and `tool_results`, and adding `wire_kind: "GENERATE_CONTENT"` for native Google Vertex AI / Gemini REST `:generateContent` and `:streamGenerateContent` blocking JSON, `?alt=sse` SSE, and chunked JSON-array streams). Maximum 8,192 UTF-8 bytes.
+- **Native Vertex AI / Gemini (`GENERATE_CONTENT`, v2 only):** Maps `modelVersion` → `reported_model`, `usageMetadata` integer counters (`promptTokenCount`, `candidatesTokenCount`, `totalTokenCount`, `cachedContentTokenCount`, `thoughtsTokenCount`) → `usage`, normalized candidate text/finish reasons → `parsed_answer`, `functionCall` → `tool_calls`, and request `functionResponse` → `tool_results` (fingerprinted via `result_fingerprint()` as `result_sha256`). Vertex AI's OpenAI-compatible `/endpoints/openapi/chat/completions` endpoint remains `CHAT_COMPLETIONS`; non-matching paths or `opaque_hosts` fall back to `OPAQUE`.
 - **Part salts (`ample-call-salt-v1`):** Each committed part derives its own 32-byte salt via `HKDF-SHA256(ikm=salt_key, salt="ample-call-salt-v1", info="tenant\0" || tenant || "\0statement\0" || statement_id || "\0part\0" || name)`.
 - **Part commitments & root:** Byte parts (`request_body`, `response_body`) use `ample-call-bytes-v1`; JSON parts use `ample-trace-commitment-v1`. Committed part digests form an RFC 9162 §2.1.1 Merkle Tree Hash (`root`).
 - **Call receipt (`ample-call-receipt-v1` / `"1"`):** Wraps the canonical unpadded base64url statement bytes, `statement_sha256`, `client_signature` (`ample-call-client-signature-v1`), service `checks` (`client_key`, `sequence`), and `producer`, stored in `ample-canon-v1` and chained via `ample-ledger-chain-v1` + `ample-ledger-signature-v1`.
@@ -44,7 +45,7 @@ description: "Standalone normative specification for Ample 0.7.37 call receipts 
 | `C3` | Time-stamped | `C2` + verified `RFC3161_TSA` `ANCHOR_PUBLISHED` at `anchor.seq >= receipt.seq` under `--tsa-cert` | Record existed by the TSA's clock (upper bound) | Not creation time; alone does not catch a re-stamped rewrite |
 | `C4` | Anchored in write-once storage | `C3` + auditor-fetched `--bucket-listing` (`ample-bucket-listing-v1`) with `COMPLIANCE` Object Lock and zero bucket findings | Later rewrite by operator alone shows in listing when someone else owns the bucket | Does not hold against operator + bucket owner colluding, or operator-owned storage |
 
-## 04 Self-hosted Model Proof (`C5` and `C5-Lite`, `0.7.37`)
+## 04 Self-hosted Model Proof (`C5` and `C5-Lite`)
 
 Model Proof binds self-hosted open-weight inference to unmodified call receipts via dual-signed `ample-call-join-v1` envelopes (`host_honesty: "RERUN_ONLY"`):
 
@@ -56,10 +57,10 @@ See [Self-hosted model proof](/verification/model-proof) for full runtime comman
 ## 05 Agent runs, tool-use v2, and P2 tool-run records
 
 - **Run labels:** Signed `agent_run`, `agent_step`, and `tool_call` labels group steps and tool receipts (`ample verify agent-run`).
-- **Tool-use v2 (`tool_calls`, `tool_results`):** Lets `agent-run` verify step `N` → `N+1` tool call/result linkage without revealing prompts or full request bodies.
+- **Tool-use v2 (`tool_calls`, `tool_results`):** Lets `agent-run` verify step `N` → `N+1` tool call/result linkage without revealing prompts or full request bodies — supporting both OpenAI/Anthropic tool entries (`sha256`) and Vertex AI / Gemini `functionCall`/`functionResponse` entries (`result_sha256`).
 - **P2 tool-run records (`tool_run: "ample-tool-run-1"`) & `ample-agent-run-manifest-2`:** Records the exact message-level tool result preimage in `response_body` and a canonical JCS code-identity envelope in `request_body`, enabling `agent-run` to detect post-recording rewrites, truncations, or cross-call swaps (`TOOL_RESULT_DIFFERS`) and write an offline HTML report via `--report FILE`.
 
-## 06 Tamper-evident proxy liveness notices (`0.7.37`)
+## 06 Tamper-evident proxy liveness notices
 
 `receipts-proxy` emits Ed25519-signed `ample.proxy_heartbeat.v1` heartbeats to `POST /v1/proxy/heartbeat`. When a proxy stops heartbeating or recovers, the receipts service appends signed `PROXY_OFFLINE` and `PROXY_RECOVERED` (`ample-ledger-notice-v1`) notices directly into the tenant hash chain, validated offline by `ample_replay.verify`.
 

@@ -1,6 +1,6 @@
 ---
 title: "Python client SDK"
-description: "Complete guide to ample-receipts-client (0.5.1, Apache-2.0): quick setup, OpenAI/Anthropic [httpx2], AgentRun, P2 tool records, encrypted Vault, reveals, and CLI."
+description: "Complete guide to ample-receipts-client (0.5.1, Apache-2.0): quick setup, OpenAI/Anthropic [httpx2], native Google Vertex AI / Gemini REST (GENERATE_CONTENT), AgentRun, P2 tool records, encrypted Vault, reveals, and CLI."
 ---
 
 `ample-receipts-client` (`0.5.1`, Apache-2.0, Python 3.12+) runs in-process inside your Python application. It wraps HTTP calls to hosted or self-hosted LLM endpoints, computes salted SHA-256 commitments locally, spools statements durably in SQLite, signs them with your Ed25519 `client.key`, submits them asynchronously to your receipts service, and verifies every returned acknowledgement against pinned ledger keys.
@@ -66,7 +66,48 @@ with ar.setup(
   `httpx_client()`, `async_httpx_client()`, `httpx2_client()`, and `async_httpx2_client()` refuse `mounts=` and `proxies=` so wrapped traffic cannot bypass the tee transport. Call `receipts.close()` (or use `with ar.setup(...) as receipts:`) to flush spools and write `held-acks.jsonl` (`CloseReport`: `flushed`, `standby`, `backlog`, `held_acks`, `held_acks_file`).
 </Note>
 
-## 04 Multi-step agent runs and P2 tool-run records
+## 04 Google Vertex AI & Gemini REST (`GENERATE_CONTENT`)
+
+`ample-receipts-client` supports both native Google Vertex AI / Gemini REST endpoints and Vertex's OpenAI-compatible endpoint:
+
+| Endpoint pattern | `wire_kind` | Required `statement_version` | Structured extraction |
+|---|---|---|---|
+| `POST ...:generateContent` or `POST ...:streamGenerateContent` (Vertex `/v1` or `/v1beta1` `publishers/google/models/{model}:{action}`, Gemini Developer API `/v1` or `/v1beta/models/{model}:{action}`) | **`GENERATE_CONTENT`** | **`2`** (`schema_version: "1"` is frozen and refuses `GENERATE_CONTENT`) | Blocking JSON object, `?alt=sse` SSE stream (`candidates[].finishReason` or clean EOF), and default chunked JSON-array stream |
+| `POST .../endpoints/openapi/chat/completions` (Vertex AI OpenAI-compatible endpoint) | **`CHAT_COMPLETIONS`** | `1` or `2` | Standard OpenAI chat completions JSON/SSE extraction |
+| Non-`POST`, other suffixes, or hosts listed in `opaque_hosts` | **`OPAQUE`** | `1` or `2` | Commits salted `request_body` and `response_body` bytes without structured reply parsing (`C1`–`C4` still hold) |
+
+For native `GENERATE_CONTENT` calls (`statement_version=2`):
+- **`reported_model`:** Extracted from response body `modelVersion` (`NOT_REPORTED` if absent).
+- **`usage`:** Extracted from `usageMetadata` using JCS-safe integer counts (`promptTokenCount`, `candidatesTokenCount`, `totalTokenCount`, `cachedContentTokenCount`, `thoughtsTokenCount` as present).
+- **`parsed_answer`:** Normalized `{"candidates": [{"finish_reason", "function_calls", "index", "text"}], "response_id"}`.
+- **`tool_calls`:** Extracted from `candidates[].content.parts[].functionCall` as `{"args", "candidate", "id", "name"}` (per-entry `UNENCODABLE` fallback if `args` is not JCS-encodable).
+- **`tool_results`:** Extracted from request `contents[].parts[].functionResponse` as `{"id", "name", "result_sha256"}` via `result_fingerprint()`, enabling `agent-run` step `N` → `N+1` tool linkage without exposing prompt plaintext.
+- **Credential masking:** `Authorization` and `x-goog-api-key` headers are excluded by the closed header allowlist, and `?key=` query parameters are masked automatically before commitment.
+
+```python
+import ample_receipts_client as ar
+
+vertex_url = (
+    "https://europe-west4-aiplatform.googleapis.com/v1/"
+    "projects/my-project/locations/europe-west4/"
+    "publishers/google/models/gemini-2.5-pro:generateContent"
+)
+
+with ar.setup(dir="./receipts", statement_version=2) as receipts:
+    client = receipts.httpx_client()
+    resp = client.post(
+        vertex_url,
+        headers={"Authorization": f"Bearer {gcp_access_token}"},
+        json={"contents": [{"role": "user", "parts": [{"text": "Summarize Q4 risk."}]}]},
+    )
+    resp.raise_for_status()
+```
+
+<Note>
+  Hosted Google Vertex AI / Gemini calls achieve **`C1`–`C4`** (signed client receipt, chained ledger, RFC 3161 TSA timestamp, and off-host `COMPLIANCE` WORM anchor). Like other closed-weight hosted APIs, Vertex AI records `reported_model` only and never claims `C5` model weight identity.
+</Note>
+
+## 05 Multi-step agent runs and P2 tool-run records
 
 Use `receipts.agent_run()` with `statement_version=2` to label LLM steps and link tool calls to tool executions (`ample-agent-run-manifest-2`).
 
@@ -108,7 +149,7 @@ Key rules enforced by `AgentRun` and `ToolRunRecorder`:
 - **Sub-agents:** Opening `run.step()` inside `run.tool()` raises `ValueError`; spawn a separate `receipts.agent_run()` for a sub-agent.
 - **`@capture_tool`:** Supports both sync and async functions, records `ToolIdentity(module, qualname, package, version, source_sha256)`, and exposes `.last_invocation()` / `.clear_invocation()` via `ContextVar`.
 
-## 05 Opt-in local encrypted vault (`G5`)
+## 06 Opt-in local encrypted vault (`G5`)
 
 The SDK never writes plaintext bodies to disk unless you explicitly enable `Vault` (AES-256-GCM with HKDF-SHA256 per-record keys `ample-call-vault-record-v1`, `0700` dirs, write-once `0600` files, key stored strictly outside the vault root):
 
@@ -132,7 +173,7 @@ vault = open_vault(
 
 `Vault` stores `request_body` / `response_body` via `.put(...)` / `.put_capture(...)` / `.get(...)` / `.delete(...)` / `.sweep()`, plus optional proof records (`toploc-call`, `canary-result`) via `.put_proof(...)` / `.get_proof(...)` / `.sweep_proofs()`.
 
-## 06 Auditor handover, held acks, and reveals
+## 07 Auditor handover, held acks, and reveals
 
 1. **Handover (recommended — merges BOTH `spool.sqlite` and `tool-spool.sqlite`):**
    ```bash
@@ -177,6 +218,6 @@ vault = open_vault(
      --ledger-keys ./ledger-public.json
    ```
 
-## 07 Manual low-level wiring
+## 08 Manual low-level wiring
 
 For custom transports or non-interactive daemons, compose `SaltKey`, `ClientKey`, `CoreStatementBuilder`, `Spool`, `TeeTransport` / `Httpx2TeeTransport` (or after-the-fact `Recorder`), `HttpxPoster`, and `Submitter` directly (`introduction_request`, `rotation_request`, `load_ledger_public_keys`, `check_ack`).

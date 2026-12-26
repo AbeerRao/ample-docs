@@ -1,0 +1,250 @@
+---
+title: "TypeScript & Edge Client SDK"
+description: "Zero-plaintext TypeScript client (@isrm/ample-receipts-client & single-file ample-receipts-edge.mjs) for Deno, Cloudflare Workers, Vercel Edge, Lovable runner.server.ts, and Node.js, including Step 2 Runtime Attestation & Verdict Commitments."
+---
+
+`@isrm/ample-receipts-client` (`0.1.0`, Apache-2.0) is a zero-plaintext TypeScript client built for serverless and edge runtimes (**Lovable `runner.server.ts`**, **Deno**, **Cloudflare Workers**, **Vercel Edge**, **Supabase Edge Functions**, and **Node.js 20+**).
+
+Its runtime has **zero Node built-ins** — it relies exclusively on standard WebCrypto (`crypto.subtle`), `fetch`, `TextEncoder`, and `crypto.randomUUID()`, with a single pure-JS cryptographic dependency (`@noble/ed25519`) that is inlined into the single-file edge bundle.
+
+## 01 Install (npm package or single-file drop-in bundle)
+
+Choose the packaging model that fits your edge runtime:
+
+<Tabs>
+  <Tab title="npm / ESM (Node 20+, Workers, Vercel Edge, Deno)">
+    Install the package (single runtime dependency: `@noble/ed25519`):
+
+    ```bash
+    npm install @isrm/ample-receipts-client
+    ```
+
+    Import the standard ESM entry point or the self-contained edge entry point:
+
+    ```ts
+    import { AmpleEdgeClient, InMemorySequenceStore } from "@isrm/ample-receipts-client";
+    // Or import the self-contained single-file edge bundle directly:
+    // import { AmpleEdgeClient } from "@isrm/ample-receipts-client/edge";
+    ```
+  </Tab>
+  <Tab title="Single-file drop-in (Lovable runner.server.ts / Deno / zero-bundler)">
+    For platforms where adding npm dependencies is restricted or you prefer a single audited file with zero transitive imports, copy the prebuilt single-file bundle (`dist/ample-receipts-edge.mjs` + `dist/ample-receipts-edge.d.ts`, `@noble/ed25519` inlined, zero `node:` or `require()` imports) straight into your server directory:
+
+    ```ts
+    import { AmpleEdgeClient } from "./ample-receipts-edge.mjs";
+    ```
+
+    To rebuild the single-file bundle from source inside `sdk/typescript/`:
+
+    ```bash
+    npm run build && npm run bundle:single
+    # Produces dist/ample-receipts-edge.mjs and dist/ample-receipts-edge.d.ts
+    ```
+  </Tab>
+</Tabs>
+
+## 02 One-time key generation & introduction (`ample-ts-init`)
+
+Generate a dedicated Ed25519 client signing key and 32-byte tenant `SaltKey` once from a trusted admin workstation, introduce the client public key to your `ample-receipts-service`, and store the secrets in your edge runtime's secret manager:
+
+```bash
+npx ample-ts-init \
+  --tenant acme-eu \
+  --service-url https://receipts.internal.example \
+  --api-key "$AMPLE_API_KEY" \
+  --out ./ample-keys
+```
+
+What `ample-ts-init` does:
+- Generates a fresh Ed25519 client key pair and 32-byte tenant `SaltKey`.
+- Writes `0600` private key files (`client-signing-key.json`, `salt-key.json`) and `0644` `client-keys.json` (your public trust anchor for offline auditor verification) when `--out <dir>` is passed.
+- Sends a signed `ample-call-key-introduction-v1` possession proof to `POST /v1/client-keys/introductions` (skip with `--no-introduce`; add `--json` for machine-readable output; `--service-url` and `--api-key` also fall back to `AMPLE_SERVICE_URL` and `AMPLE_API_KEY`).
+- Prints the three environment secrets to configure in your edge runtime (`AMPLE_TENANT`, `AMPLE_CLIENT_PRIVATE_KEY`, `AMPLE_SALT_KEY`).
+
+<Note>
+  `ample-ts-init` (`src/cli.ts`) is a Node-only bootstrap CLI and is **never** imported by the library runtime or `ample-receipts-edge.mjs`. You can also introduce or rotate keys programmatically from any runtime with `await client.introduceClientKey()` and `await client.rotateClientKey(newPrivateKey)`.
+</Note>
+
+## 03 Zero-plaintext in-memory hashing (`recordTurn`)
+
+`recordTurn()` computes all 11 `schema_version: "2"` part commitments (`request_body`, `request_head`, `upstream`, `response_body`, `response_head`, `upstream_request_id`, `parsed_answer`, `reported_model`, `usage`, `tool_calls`, `tool_results`) with per-part HKDF-SHA256 salts **strictly in memory**, folds them into an RFC 9162 Merkle root, signs the canonical JCS statement with Ed25519, and **drops all prompt, email, document, tool, and response plaintexts before calling `fetch()`**.
+
+Only the zero-plaintext base64url statement and Ed25519 signature ever leave your edge runtime:
+
+```ts
+// Example: Lovable runner.server.ts / Deno / Cloudflare Worker / Vercel Edge
+import { AmpleEdgeClient } from "./ample-receipts-edge.mjs";
+
+const ample = new AmpleEdgeClient({
+  serviceUrl: process.env.AMPLE_SERVICE_URL!,
+  apiKey: process.env.AMPLE_API_KEY!,
+  tenant: process.env.AMPLE_TENANT!,
+  clientPrivateKey: process.env.AMPLE_CLIENT_PRIVATE_KEY!, // 64-char hex Ed25519 seed
+  saltKey: process.env.AMPLE_SALT_KEY!,                    // 64-char hex 32-byte salt key
+  defaultLabels: { env: "prod", service: "email-agent" },
+});
+
+export async function runAgentTurn(params: {
+  runId: string;
+  stepIndex: number;
+  upstreamUrl: string;
+  requestPayload: Record<string, unknown>;
+  upstreamStatus: number;
+  upstreamHeaders: Headers;
+  responseText: string;
+  toolResultValue?: unknown;
+}) {
+  // Plaintext prompt, email body, and model reply stay strictly in memory
+  // inside this edge function and are hashed before fetch() to Ample.
+  const result = await ample.recordTurn({
+    request: {
+      method: "POST",
+      url: params.upstreamUrl,
+      headers: { "content-type": "application/json" },
+      body: params.requestPayload,
+    },
+    response: {
+      status: params.upstreamStatus,
+      headers: params.upstreamHeaders,
+      body: params.responseText,
+    },
+    // Optional: wireKind is auto-detected from method + url
+    // (CHAT_COMPLETIONS, RESPONSES, MESSAGES, GENERATE_CONTENT, or OPAQUE).
+    runId: params.runId,
+    stepIndex: params.stepIndex,
+    // Optional: fingerprint raw tool outputs in memory (dropped before fetch)
+    // or pass a precomputed 64-hex `sha256`.
+    ...(params.toolResultValue !== undefined
+      ? { toolResults: [{ id: "tool_1", value: params.toolResultValue }] }
+      : {}),
+  });
+
+  if (result.submission.outcome !== "ACKED") {
+    throw new Error(`Receipt submission not ACKED: ${result.submission.outcome}`);
+  }
+
+  return {
+    statementId: result.statementId,
+    receiptId: result.receiptId,
+    statementSha256: result.statementSha256,
+  };
+}
+```
+
+Key `recordTurn()` capabilities:
+- **Wire-kind classification (`schema_version: "2"`):** Automatically classifies `CHAT_COMPLETIONS`, `RESPONSES`, `MESSAGES`, native Google Vertex / Gemini `GENERATE_CONTENT` (`:generateContent` / `:streamGenerateContent`), or `OPAQUE` from `request.method` + `request.url` (or accept an explicit `wireKind`).
+- **Transport failures & HTTP errors:** Pass `response: null` when no HTTP response arrived (`terminal: "TRANSPORT_FAILURE"`, marking response parts `NO_RESPONSE`); HTTP `4xx`/`5xx` statuses automatically record `terminal: "HTTP_ERROR"`.
+- **SDK field overrides:** When using a high-level provider SDK where you already hold parsed fields, pass optional `parsedAnswer`, `reportedModel`, `usage`, `toolCalls`, `toolResults`, `upstreamRequestId`, `claimedTimes`, or `extraCredentialQueryNames`.
+- **Signed run labels:** `runId`, `stepIndex`, and `toolCallId` are formatted and validated via `agentRunLabels` (`labels` are signed inside the statement; never put end-user PII inside `labels`).
+
+## 04 Ephemeral edge isolates vs. pluggable `SequenceStore`
+
+Serverless and edge runtimes often lack durable local disks for SQLite spools. `AmpleEdgeClient` supports two sequencing modes:
+
+1. **Ephemeral isolate mode (default when `sequenceStore` is omitted):**
+   - Every `recordTurn()` generates a fresh UUIDv4 `instance_id` with `seq: 1` and `prev_statement_sha256: null`.
+   - Safe for stateless Workers, Deno Deploy, Vercel Edge, and Lovable edge functions with zero external state dependencies.
+   - **Trade-off:** Because each invocation is its own single-element instance, a crashed isolate that never calls `POST /v1/statements` leaves no intra-instance sequence hole.
+2. **Contiguous per-instance chains (`SequenceStore`):**
+   - Pass any custom `SequenceStore` backed by Cloudflare Durable Objects / KV, Upstash Redis, PostgreSQL / Supabase, or DynamoDB — or use `InMemorySequenceStore` for long-lived processes and tests:
+
+```ts
+import {
+  AmpleEdgeClient,
+  type SequenceStore,
+  type SequenceState,
+} from "@isrm/ample-receipts-client";
+
+const kvSequenceStore: SequenceStore = {
+  async next(tenant: string): Promise<SequenceState> {
+    // Load { instanceId, lastSeq, lastSha256 } atomically from your durable store
+    const row = await loadSequenceRow(tenant);
+    return {
+      instanceId: row.instanceId,
+      seq: row.lastSeq + 1,
+      prevStatementSha256: row.lastSha256,
+    };
+  },
+  async commit(tenant, { instanceId, seq, statementSha256 }) {
+    await saveSequenceRow(tenant, { instanceId, lastSeq: seq, lastSha256: statementSha256 });
+  },
+};
+
+const ample = new AmpleEdgeClient({
+  serviceUrl: process.env.AMPLE_SERVICE_URL!,
+  apiKey: process.env.AMPLE_API_KEY!,
+  tenant: process.env.AMPLE_TENANT!,
+  clientPrivateKey: process.env.AMPLE_CLIENT_PRIVATE_KEY!,
+  saltKey: process.env.AMPLE_SALT_KEY!,
+  sequenceStore: kvSequenceStore,
+});
+```
+
+## 05 Step 2: Runtime Attestation & verdict commitments
+
+After recording a turn, external control rooms, policy gateways, or approval services can verify receipt status in real time and bind zero-plaintext policy verdicts (`ample-verdict-commitment-v1`) directly to the receipt:
+
+```ts
+// 1. Synchronous local C2 verification & status check (GET /v1/attestation/verify)
+const verified = await ample.verifyAttestation({
+  statementId: turn.statementId,
+  // or: receiptId, or runId (+ optional stepIndex)
+});
+// verified.c2_verified, verified.chain_status ("INTACT" | "TAMPERED" | "NOT_FOUND"),
+// verified.anchor_recorded, verified.tsa_anchor_recorded, verified.worm_anchor_recorded,
+// verified.model_proof_tier ("c5" | "c5-lite" | "none"), verified.verdicts,
+// verified.trust_anchor === false
+
+// 2. Poll ordered zero-plaintext attestation events (GET /v1/attestation/events)
+const feed = await ample.pollAttestationEvents({ afterSeq: 0, limit: 50 });
+// feed.events: Array<{ event_type: "RECEIPT_ACKED" | "VERDICT_COMMITTED", seq, receipt_id, ... }>
+// feed.next_after_seq, feed.has_more
+
+// 3. Commit a policy verdict bound to the receipt (POST /v1/attestation/verdicts)
+const verdictResp = await ample.submitVerdict({
+  statementId: turn.statementId, // or receiptId
+  runId: "run-email-triage-42",
+  stepIndex: 1,
+  verdict: "ALLOW", // "ALLOW" | "DENY" | "ESCALATE"
+  policyId: "outbound-email-guard",
+  policyVersion: "2026.12.1",
+  verdictSourceId: "control-room-eu-1",
+  // Either pass a precomputed 64-hex `verdictPayloadSha256` OR pass `verdictPayload`
+  // (canonicalized via JCS and SHA-256 hashed in memory; raw payload never sent):
+  verdictPayload: {
+    rule: "pii_and_domain_check",
+    decision: "ALLOW",
+    evaluated_at: "2026-12-26T01:00:00Z",
+  },
+});
+// verdictResp.commitment: signed `ample-verdict-commitment-v1` document
+```
+
+<Note>
+  **`trust_anchor: false` on runtime attestation:** `verifyAttestation()` and `pollAttestationEvents()` reflect the receipts service's own live state (`c2_verified` and whether TSA/WORM anchors have been recorded). Independent `C3` and `C4` verification always requires running the offline verifier (`ample_replay.verify`) with out-of-band pinned `--keys`, `--client-keys`, `--tsa-cert`, and `--bucket-listing`.
+</Note>
+
+## 06 Verification levels achieved & explicit non-claims
+
+Receipts produced by `@isrm/ample-receipts-client` are byte-for-byte compatible with `ample-receipts-service` and the Apache-2.0 stdlib offline verifier (`ample_replay.verify`):
+
+| Property | Behavior in `@isrm/ample-receipts-client` |
+|---|---|
+| **Schema & capture fields** | `schema_version: "2"`, `capture_basis: "REPORTED_AFTER_THE_FACT"`, `hold: "OFF"` |
+| **Offline proof levels achieved** | **`C1`** (client Ed25519 signature), **`C2`** (chained on your ledger), **`C3`** (RFC 3161 TSA timestamp), **`C4`** (independent S3/R2 Object Lock `COMPLIANCE` WORM bucket) |
+| **Hosted closed-weight models** | OpenAI, Anthropic, and Google Vertex / Gemini hosted APIs stop at **`C4`** (`reported_model` only; never claims `C5` model weight identity) |
+
+**Explicit non-claims (tamper-evident engineering boundaries):**
+- **After-the-fact reporting:** Statements are marked `REPORTED_AFTER_THE_FACT` with `hold: "OFF"`. A receipt proves what your edge runtime committed and signed, not that the upstream LLM provider actually sent those bytes or that no unrecorded calls occurred.
+- **Hosted model weights:** Hosted APIs do not expose model weights or hidden-state activations; `C5` / `C5-Lite` model proof applies only to self-hosted open-weight engines.
+- **Stateless edge lost tails:** Without a durable local spool or persistent `SequenceStore`, a function that crashes or times out before `POST /v1/statements` completes leaves no trace in the ledger.
+- **Self-reported timestamps:** `claimed_times` come from the edge runtime clock; independent upper-bound existence time comes from `C3` RFC 3161 TSA anchoring.
+
+## 07 Exported API summary
+
+- **Client & sequencing:** `AmpleEdgeClient`, `AmpleHttpError`, `InMemorySequenceStore`, `DEFAULT_LIBRARY`, `SequenceStore`, `SequenceState`, `RecordTurnInput`, `RecordTurnResult`, `AttestationVerifyQuery`, `AttestationVerifyResponse`, `AttestationEventsResponse`, `SubmitVerdictInput`, `SubmitVerdictResponse`.
+- **Ed25519 keys & signatures:** `generateClientKeyPair`, `clientKeyPairFromSeed`, `createClientPublicKey`, `keyIdFor`, `isWeakPublicKey`, `signStatement`, `verifyStatementSignature`, `createKeyIntroductionRequest`, `createKeyRotationRequest`, `verifyKeyIntroductionRequest`, `clientKeysFileText`, `parseClientSigningKeyFile`.
+- **Salts, commitments & Merkle:** `SaltKey`, `hkdfSha256`, `deriveSalt`, `byteCommitment`, `jsonCommitment`, `merkleTreeHash`, `contentRoot`, `inclusionProof`, `verifyInclusion`, `sha256Hex`.
+- **Restricted JCS & statements:** `jcsEncode`, `jcsStringify`, `checkJcs`, `encodeStatement`, `parseStatement`, `checkStatement`, `statementSha256`, `checkReveal`, `resultFingerprint`, `computeReplyParts`, `computeToolResultsPart`, `classifyWireKind`, `agentRunLabels`, `labelForm`, `checkLabels`.
+
+See [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr), [Ample Receipt Spec v1.0.0](/verification/receipt-spec-v1), and [Service HTTP API](/api/service-endpoints).

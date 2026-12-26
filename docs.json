@@ -80,6 +80,7 @@
               "architecture/overview",
               "architecture/guarantees-and-limits",
               "architecture/zero-plaintext",
+              "architecture/data-residency-and-gdpr",
               "architecture/receipt-anatomy"
             ]
           },
@@ -102,6 +103,7 @@
             "pages": [
               "sdk/proxy-sidecar",
               "sdk/python-client",
+              "sdk/typescript-edge-client",
               "deployment/inference-servers"
             ]
           },

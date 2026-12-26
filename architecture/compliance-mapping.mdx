@@ -37,4 +37,4 @@ Ample is engineered to be **tamper-evident, not tamper-proof**:
 3. **Single-host MinIO is for testing only:** Local MinIO WORM demonstrates the `C4` workflow on one workstation, but root compromise on that same host can still destroy local disks. Production `C4` requires an off-host AWS S3 or Cloudflare R2 Object Lock (`COMPLIANCE`) bucket owned by an isolated account.
 4. **Host-attested `C5` is not hardware TEE:** `SignedLoadRecord` and `TOPLOC` call records are signed by the inference host's key (`ATTESTED_BY_HOST`); pair them with read-only weight mounts, loopback binding, and off-host reference rescoring when defending against compromised inference hosts.
 
-See [Guarantees and limits](/architecture/guarantees-and-limits) and [Data boundary & zero-plaintext ledger](/architecture/zero-plaintext) for the full technical specification.
+See [Guarantees and limits](/architecture/guarantees-and-limits), [Data boundary & zero-plaintext ledger](/architecture/zero-plaintext), and [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr) for the full technical specification and self-hosted GDPR boundary.

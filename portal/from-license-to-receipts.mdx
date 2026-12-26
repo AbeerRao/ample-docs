@@ -77,13 +77,17 @@ Before starting, keep these three distinct items straight:
         For security teams that prefer explicit step-by-step verification before running the kit installer, expand the **Air-gapped / manual verification** accordion in **Tab `01`** or **Tab `02`** of [`portal.isrm.ai`](https://portal.isrm.ai), or follow the manual `curl` + `ssh-keygen -Y verify` + `check-release.sh` steps in [Pull tokens & private downloads](/portal/downloads-and-tokens), [macOS Apple Silicon (arm64)](/deployment/macos), or [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit).
       </Tab>
     </Tabs>
+    <Note>
+      **Strict zero-plaintext / commitments-only mode (EU/GDPR & high-confidentiality teams):** Fresh local, Console, Docker, and Helm installs enable the optional customer-local history store (`call_payloads`, `call_blobs`, `call_payload_blobs`) by default. To keep PostgreSQL strictly commitments-only so `POST /v1/history/payloads` returns `404` and zero prompt, email, or response text is stored on the service, set `AMPLE_HISTORY_STORE_PAYLOADS=false` (Docker Compose `.env` / native `receipts.env`), `[history] store_payloads = false` (`customer.toml`), `history.storePayloads: false` (Helm), and pass `--no-store-history` on `receipts-proxy`. See [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr).
+    </Note>
   </Step>
 
   <Step title="Send traffic and inspect live proofs in Ample Console">
     Once `ample setup` prints your active proof levels and Console URL (`http://127.0.0.1:8081`):
 
     - **Wired agent harnesses (zero code changes):** Run **`pi`**, **`splash pi`**, **Claude Code**, **Codex CLI** (`/v1/responses`), **Hermes**, **Cursor**, or **Aider**. `receipts-proxy` automatically threads multi-turn runs and nested subagents (`Declared` via `X-Ample-Run-Id` or `Inferred` via conversation prefix & task matching) and extracts structured reasoning, tool calls, and tool results into searchable history.
-    - **In-process Python SDK:** Install `ample-receipts-client[httpx2]==0.5.1`, run `ample-receipts init`, and wrap `OpenAI` / `Anthropic` / `httpx` inside `with ar.setup(dir="./receipts", statement_version=2)`. See [Python Client SDK](/sdk/python-client).
+    - **In-process Python SDK:** Install `ample-receipts-client[httpx2]==0.5.1`, run `ample-receipts init`, and wrap `OpenAI` / `Anthropic` / `httpx` (including native Google Vertex AI / Gemini REST) inside `with ar.setup(dir="./receipts", statement_version=2)`. See [Python Client SDK](/sdk/python-client).
+    - **TypeScript & Edge SDK:** Install `@isrm/ample-receipts-client` (or copy the single-file `ample-receipts-edge.mjs` bundle into Deno, Cloudflare Workers, Vercel Edge, or Lovable `runner.server.ts`), run `ample-ts-init` once, and call `recordTurn()` with strictly in-memory zero-plaintext hashing. See [TypeScript & Edge Client SDK](/sdk/typescript-edge-client).
     - **Console verification:** Open `http://127.0.0.1:8081` to view compact multi-badge rows (`[C2] [C3 · TSA] [C4 · WORM] [C5-Lite · Load]` / `[C5 · Model Proof]`), nested subagent timelines, and structured Reasoning / Tool Calls / Tool Results cards. See [Self-hosted Console & Searchable History](/deployment/console-and-history).
   </Step>
 
@@ -104,7 +108,17 @@ Before starting, keep these three distinct items straight:
   </Step>
 </Steps>
 
-## 03 Ongoing operations after Day 1
+## 03 Step 2: Runtime Attestation API & verdict commitments
+
+Once Day-1 receipt capture is live, external control rooms, policy engines, or approval gateways can verify receipts in real time and bind policy decisions directly to ledger receipts — all strictly **zero-plaintext**:
+
+1. **Synchronous receipt verification (`GET /v1/attestation/verify`):** Query by `statement_id`, `receipt_id`, or `run_id` (+ optional `step`) to confirm observed `c2_verified`, `anchor_recorded`, `model_proof_tier`, ledger head, and any already-bound verdict summaries (`trust_anchor: false`; never claims out-of-band `C3`/`C4`).
+2. **Live attestation stream (`GET /v1/attestation/feed` and `GET /v1/attestation/events`):** Subscribe to the real-time zero-plaintext SSE stream (`event: snapshot|receipt|verdict`) or cursor-poll (`?after_seq=`) backed by PostgreSQL `LISTEN/NOTIFY`.
+3. **Policy verdict commitment (`POST /v1/attestation/verdicts` / `GET /v1/attestation/verdicts`):** Commit additive `ample-verdict-commitment-v1` records (`ALLOW`, `DENY`, or `ESCALATE` with `policy_id`, `policy_version`, `verdict_source_id`, and `verdict_payload_sha256`) bound to the receipt/step and optionally exported to `verdicts.jsonl` for offline verification.
+
+See [Service HTTP API](/api/service-endpoints) for exact query parameters, payload schemas, and authentication rules.
+
+## 04 Ongoing operations after Day 1
 
 - **Renewals:** When your Stripe subscription or annual license chunk renews, Ample Portal automatically mints a fresh signed `ample-license.json` and emails your organization's `Owner` and `Billing` contacts with a direct link to download it. Replace the mounted file before the grace window ends.
 - **Updates & operations:** Run `ample update` to upgrade in place while keeping your keys, license, receipts, and warm inference engine untouched. See [Updating, operating & uninstalling](/deployment/update-and-uninstall).
