@@ -1,26 +1,77 @@
 ---
 title: "Service HTTP API"
-description: "Complete HTTP endpoint reference, pre-routing Bearer authentication precedence, request/response examples, refusal reasons, and environment variables for ample-receipts-service 0.7.40."
+description: "Complete HTTP endpoint reference, pre-routing Bearer authentication precedence, scoped tenant API tokens, request/response examples, refusal reasons, and environment variables for ample-receipts-service 0.7.41."
 ---
 
-`ample-receipts-service` (`0.7.40`) disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with canonical RFC 8785 JSON (`application/json`).
+`ample-receipts-service` (`0.7.41`) disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with canonical RFC 8785 JSON (`application/json`).
 
 ## 01 Pre-routing authentication and status-code precedence
 
 Authentication runs **before** routing on **every** endpoint — including `/readyz` and `/metrics`. Send a single `Authorization: Bearer <token>` header (`>= 32` characters, verified against SHA-256 digests in `AMPLE_RECEIPTS_API_KEY_FILE` via constant-time comparison, re-read on every request for immediate revocation).
 
 Strict response precedence:
-1. **`401 {"error":"UNAUTHENTICATED"}`** — missing/invalid Bearer token or tenant mismatch.
-2. **Authenticated operational routes** (`/metrics`, `/readyz`).
-3. **`404 {"error":"NOT_FOUND"}`** — any method/path outside the six API endpoints below (or `/metrics` / `/v1/history/payloads` when disabled).
-4. **`503 {"error":"LEDGER_NOT_READY"}`** — checked before reading request body.
-5. **`413 {"error":"REQUEST_TOO_LARGE"}`** — body exceeds endpoint cap (`2 MiB` for `/v1/statements`, `4 KiB` for key requests).
-6. **`422 {"error":"MALFORMED_REQUEST"}`** (or `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}` on `/v1/history/payloads`) — invalid JSON envelope or payload digest mismatch.
-7. **`500 {"error":"INTERNAL_ERROR"}`** — unexpected internal failure.
+1. **`401 {"error":"UNAUTHENTICATED"}`** — missing/invalid Bearer token, tenant mismatch, or malformed key-file `"scopes"` configuration (pre-routing).
+2. **Authenticated operational routes** (`/readyz`, `/metrics` — `/metrics` also enforces scope check below).
+3. **`404 {"error":"NOT_FOUND"}`** — any method/path outside the supported API endpoints below (or `/metrics` / `/v1/history/payloads` when disabled).
+4. **`403 {"error":"INSUFFICIENT_SCOPE"}`** — valid Bearer token does not hold any scope authorized for the matched route (canonical RFC 8785 JSON, zero key/token/digest leakage; evaluated before ledger-readiness and body checks).
+5. **`503 {"error":"LEDGER_NOT_READY"}`** — checked before reading request body.
+6. **`413 {"error":"REQUEST_TOO_LARGE"}`** — body exceeds endpoint cap (`2 MiB` for `/v1/statements`, `4 KiB` for key requests).
+7. **`422 {"error":"MALFORMED_REQUEST"}`** (or `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}` on `/v1/history/payloads`) — invalid JSON envelope or payload digest mismatch.
+8. **`500 {"error":"INTERNAL_ERROR"}`** — unexpected internal failure.
 
 <Warning>
   `ample-receipts-service` has **no `/healthz` endpoint** (returns `401` unauthenticated, `404` authenticated). Only `receipts-proxy` and `ample-console` expose unauthenticated `/healthz`. For Kubernetes API pod probes, use `exec` (`python -I -m ample_receipts.service check --live-database`) for readiness and `tcpSocket` for liveness.
 </Warning>
+
+## 01.1 Scoped tenant API tokens (least-privilege access)
+
+Each key entry in `AMPLE_RECEIPTS_API_KEY_FILE` (`ample.receipts-tenant-api-keys.v1`) supports an optional `"scopes"` array (a sorted, non-empty, duplicate-free list drawn from the closed 8-scope set below):
+
+- **Backward-compatible unscoped keys:** Omitting `"scopes"` preserves legacy unscoped full-access behavior (existing `api-keys.json` files remain byte-identical and authorized on all routes).
+- **Fail-closed validation:** An invalid `"scopes"` value (non-list, empty `[]`, duplicate entries, unknown scope name, or non-string element) fails closed with `TenantAuthenticationUnavailable` on startup/read and `401 {"error":"UNAUTHENTICATED"}` at runtime.
+- **Closed scope set (8 scopes):** `statements:write`, `history:write`, `receipts:read`, `attestation:read`, `verdicts:write`, `proxy:write`, `alerts:admin`, `metrics:read`.
+- **Enforcement:** Unauthenticated or invalid tokens still return `401 {"error":"UNAUTHENTICATED"}` pre-routing. A valid token lacking any scope permitted for the matched route returns **`403 {"error":"INSUFFICIENT_SCOPE"}`** before `503 LEDGER_NOT_READY` or request-body checks.
+
+### Route-to-scope matrix
+
+Any listed scope authorizes the route (unscoped keys pass all routes):
+
+| Method & path | Required scope (any one suffices) |
+|---|---|
+| `GET /readyz` | Any valid tenant key (including `readyz.token`; no scope required) |
+| `GET /metrics` | `metrics:read` or `alerts:admin` |
+| `POST /v1/statements`, `POST /v1/client-keys/introductions`, `POST /v1/client-keys/rotations` | `statements:write` |
+| `GET /v1/keys`, `GET /v1/receipts/{receipt_id}` | `receipts:read`, `attestation:read`, or `statements:write` |
+| `POST /v1/history/payloads` | `history:write` |
+| `GET /v1/attestation/verify`, `GET /v1/attestation/lookup`, `GET /v1/attestation/events`, `GET /v1/attestation/feed` | `attestation:read` |
+| `GET /v1/attestation/verdicts` | `attestation:read` or `verdicts:write` |
+| `POST /v1/attestation/verdicts` | `verdicts:write` |
+| `POST /v1/proxy/heartbeat` | `proxy:write` |
+| `GET /v1/proxy/status`, `GET`/`POST /v1/alerts/webhooks`, `DELETE /v1/alerts/webhooks/{id}`, `POST /v1/alerts/test` | `alerts:admin` |
+
+### Minting scoped tokens (`python -m ample_receipts.keys api-key`)
+
+Pass repeatable `--scope` flags (comma-separated values are also accepted; omit `--scope` for a backward-compatible unscoped key). JSON stdout reports `"scopes": [...]` (sorted) or `null` when unscoped and never prints the raw token:
+
+```bash
+# Example 1: Email Agent — can submit statements and optional history payloads only
+# (cannot commit policy verdicts, scrape metrics, or manage alert webhooks)
+python -m ample_receipts.keys api-key \
+  --key-file /etc/ample-receipts/keys/api-keys.json \
+  --name email-agent \
+  --token-out /run/secrets/email-agent.token \
+  --scope statements:write \
+  --scope history:write
+
+# Example 2: Policy Server — can verify receipts, stream attestation events, and commit verdicts only
+# (cannot submit new statements or upload history payloads)
+python -m ample_receipts.keys api-key \
+  --key-file /etc/ample-receipts/keys/api-keys.json \
+  --name policy-server \
+  --token-out /run/secrets/policy-server.token \
+  --scope attestation:read \
+  --scope verdicts:write
+```
 
 ## 02 Service API endpoints (`/v1/*`)
 
@@ -147,9 +198,10 @@ If the supplied bytes and salts do not reproduce the committed digests already s
 | `AMPLE_RECEIPTS_DATABASE_ROLE` | No | Bare lower-case PostgreSQL role name (`SET ROLE` on connect) |
 | `AMPLE_RECEIPTS_METRICS_ENABLED` | No | `true` (`1/true/yes/on`, `0/false/no/off`) |
 | `AMPLE_RECEIPTS_LICENSE_FILE` | No | Absolute path to `ample-license.json` (`ample.license.v1`) |
-| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Optional override; `0.7.40` embeds ISRM Labs' production Key A & Key B public keys automatically |
+| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Optional override; `0.7.41` embeds ISRM Labs' production Key A & Key B public keys automatically |
 | `AMPLE_RECEIPTS_LICENSE_REQUIRED` | No | `false`; if `true`, startup fails closed on missing, invalid, or expired license |
 | `AMPLE_HISTORY_STORE_PAYLOADS` | No | `0` (strictly commitments-only) or `1` (enables `POST /v1/history/payloads` for customer-local Console search) |
+| `AMPLE_HISTORY_PAYLOAD_TTL_DAYS` | No | Optional positive integer (`1..36500`); unset = unlimited retention. When set, invalid/non-positive values fail closed and `ample-console` runs `BackgroundPayloadTtlWorker` (interval `AMPLE_HISTORY_PAYLOAD_TTL_INTERVAL_SECONDS`, default `3600`, range `60..604800`) |
 | `AMPLE_PROXY_OFFLINE_THRESHOLD_SECONDS` | No | Overrides default offline watchdog threshold (`max(2 * interval_seconds, 120)`) before emitting `PROXY_OFFLINE` |
 | `AMPLE_ALERT_WEBHOOK_URLS` | No | Comma-separated outbound HTTPS alert webhook URLs (`Slack`, `Teams`, `PagerDuty`, or generic JSON) |
 | `AMPLE_ALLOW_INSECURE_WEBHOOKS` | No | `0` (default; strictly enforces HTTPS + blocks private/loopback IPs); set `1` only for local dev/tests targeting `http://127.0.0.1` |

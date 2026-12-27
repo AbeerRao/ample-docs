@@ -7,7 +7,7 @@ Ample provides focused CLIs for each role — auditors, application developers, 
 
 ## 01 Unified `ample` CLI and packaged Model Proof launchers
 
-Packaged in `ample-receipts-service` (`0.7.40`) and `model-proof/ample_model_proof_hook-*.whl` (`ample` is stdlib-only at import time with lazy subcommand dispatch):
+Packaged in `ample-receipts-service` (`0.7.41`) and `model-proof/ample_model_proof_hook-*.whl` (`ample` is stdlib-only at import time with lazy subcommand dispatch):
 
 | Command | Delegates to | Purpose |
 |---|---|---|
@@ -68,9 +68,10 @@ Packaged in `ample-receipts-service` (`0.7.40`) and `model-proof/ample_model_pro
 | Command | Purpose |
 |---|---|
 | `python -m ample_receipts.service <serve\|open\|check\|version> [--live-database]` | Runs FastAPI server (`--host 127.0.0.1 --port 8480`), opens/checks ledger readiness, or prints service/schema version (`--live-database` required on PG port `5432`). |
-| `python -m ample_receipts.keys <generate\|public\|rotate\|api-key\|api-key-revoke>` | Generates Ed25519 signing keys (`0600`) and public key sets (`0644`), rotates ledger keys, and manages tenant API keys. |
+| `python -m ample_receipts.keys <generate\|public\|rotate\|api-key\|api-key-revoke>` | Generates Ed25519 signing keys (`0600`) and public key sets (`0644`), rotates ledger keys, and manages unscoped or least-privilege `--scope` tenant API keys. |
 | `python -m ample_receipts.anchor_service tsa-pin ...` | Fetches and pins an RFC 3161 TSA signing certificate (`C3`). |
 | `python -m ample_receipts.anchor_service bucket-check --config FILE [--probe] [--listing-out DIR]` | Verifies `C4` S3/R2/MinIO `COMPLIANCE` Object Lock bucket and exports auditor `--bucket-listing`. |
+| `python -m ample_receipts.history.purge [--ttl-days N] [--dry-run] [--limit N] [--live-database]` | Purges expired searchable history payloads (`created_at < now - TTL`) and unreferenced `>256 KiB` blobs while keeping immutable ledger tables `INTACT` (reads `--ttl-days` or `AMPLE_HISTORY_PAYLOAD_TTL_DAYS`). |
 | `python -m ample_receipts.support bundle --live-database --out FILE [--journal-days 7]` | Produces a zero-secret `0600` JSON diagnostic bundle for support (default `7` days, range `1..90`). |
 | `sudo receipts-kit <subcmd>` | All 25 Ubuntu 24.04 VM kit operational commands. See [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit). |
 | `<prefix>/bin/ample-ctl <subcmd>` | Native macOS Apple Silicon (`arm64`) control wrapper (`version`, `init-keys`, `db-upgrade`, `ledger-open`, `check`, `start`, `stop`, `status`, `anchor {start\|stop\|status\|run-once}`, `engine {start\|stop\|status}`). See [macOS Apple Silicon (arm64)](/deployment/macos). |

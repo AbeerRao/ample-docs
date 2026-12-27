@@ -29,7 +29,7 @@ Before starting, keep these three distinct items straight:
 <Steps>
   <Step title="Download ample-license.json and create your install command">
     1. If your organization does not yet have an active license, open **Tab `04 Billing & Team`**, choose a plan, and complete Stripe Checkout.
-    2. On **Tab `01 Overview & License`**, click **Download** next to your active license. It saves directly as `~/Downloads/ample-license.json` (`ample-receipts-service 0.7.40` embeds ISRM Labs' production `Key A` and `Key B` public keys, so it verifies offline automatically).
+    2. On **Tab `01 Overview & License`**, click **Download** next to your active license. It saves directly as `~/Downloads/ample-license.json` (`ample-receipts-service 0.7.41` embeds ISRM Labs' production `Key A` and `Key B` public keys, so it verifies offline automatically).
     3. Click **Create install command** in the **Install Ample** card. The portal mints a 90-day pull token (`ample_dl_v1_...`), displays its exact expiry date, and gives you a complete ready-to-paste install command with your token already filled in. Copy it immediately (secrets are hash-only and shown once).
   </Step>
 
@@ -44,7 +44,7 @@ Before starting, keep these three distinct items straight:
         curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
         ```
 
-        `install.sh` pins ISRM Labs' OpenSSH signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the latest `service-v0.7.40` bundle for your OS/architecture (`-macos-arm64.tar.gz` on Apple Silicon or `.tar.gz` on Ubuntu `x86_64`), verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, installs the kit, mounts your license (`0600`), initializes PostgreSQL + keys + ledger, starts services, and launches interactive `ample setup`.
+        `install.sh` pins ISRM Labs' OpenSSH signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the latest `service-v0.7.41` bundle for your OS/architecture (`-macos-arm64.tar.gz` on Apple Silicon or `.tar.gz` on Ubuntu `x86_64`), verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, installs the kit, mounts your license (`0600`), initializes PostgreSQL + keys + ledger, starts services, and launches interactive `ample setup`.
 
         During interactive **`ample setup`**, you pick:
         - **Inference engine:** auto-discovered local **Splash**, **Apple MLX**, **llama.cpp**, **Ollama**, **vLLM**, **SGLang**, **Unsloth**, or **Hosted APIs**.
@@ -87,7 +87,7 @@ Before starting, keep these three distinct items straight:
 
     - **Wired agent harnesses (zero code changes):** Run **`pi`**, **`splash pi`**, **Claude Code**, **Codex CLI** (`/v1/responses`), **Hermes**, **Cursor**, or **Aider**. `receipts-proxy` automatically threads multi-turn runs and nested subagents (`Declared` via `X-Ample-Run-Id` or `Inferred` via conversation prefix & task matching) and extracts structured reasoning, tool calls, and tool results into searchable history.
     - **In-process Python SDK:** Install `ample-receipts-client[httpx2]>=0.7.41`, run `ample-receipts init`, and wrap `OpenAI` / `Anthropic` / `httpx` (including native Google Vertex AI / Gemini REST `GENERATE_CONTENT`) inside `with ar.setup(dir="./receipts", statement_version=2)`. See [Python Client SDK](/sdk/python-client).
-    - **TypeScript & Edge SDK:** Install `@isrm/ample-receipts-client` (or copy the single-file `ample-receipts-edge.mjs` bundle into Deno, Cloudflare Workers, Vercel Edge, or Lovable `runner.server.ts`), run `ample-ts-init` once, and call `recordTurn()` with strictly in-memory zero-plaintext hashing. See [TypeScript & Edge Client SDK](/sdk/typescript-edge-client).
+    - **TypeScript & Edge SDK:** Drop the single-file `ample-receipts-edge.mjs` + `ample-receipts-edge.d.mts` bundle (or local `.tgz` tarball built from `sdk/typescript/`) into Cloudflare Workers (`workerd`, zero `nodejs_compat`), Deno, Vercel Edge, or Lovable `runner.server.ts`, run `ample-ts-init` once, and call `recordTurn()` with zero-plaintext in-memory hashing (`storePayload` defaults to `false`). See [TypeScript & Edge Client SDK](/sdk/typescript-edge-client).
     - **Console verification:** Open `http://127.0.0.1:8081` to view compact multi-badge rows (`[C2] [C3 · TSA] [C4 · WORM] [C5-Lite · Load]` / `[C5 · Model Proof]`), nested subagent timelines, and structured Reasoning / Tool Calls / Tool Results cards. See [Self-hosted Console & Searchable History](/deployment/console-and-history).
   </Step>
 

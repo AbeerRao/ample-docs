@@ -1,6 +1,6 @@
 ---
 title: "Self-hosted Console & Searchable History"
-description: "Permanent searchable AI call history, multi-badge proof display ([C2] [C3 · TSA] [C4 · WORM] [C5-Lite · Load] / [C5 · Model Proof]), automatic Agent Run + nested subagent timelines, structured reasoning/tool-call inspection, and Admin/Analyst/Auditor RBAC."
+description: "Searchable AI call history, blob-aware GDPR redaction, optional payload TTL (AMPLE_HISTORY_PAYLOAD_TTL_DAYS), multi-badge proof display, automatic Agent Run + nested subagent timelines, structured reasoning/tool-call inspection, and Admin/Analyst/Auditor RBAC."
 ---
 
 The **Ample Console** is a unified, self-hosted web application (`ample_receipts.console`) that runs entirely inside your own VPC, Kubernetes cluster, or Ubuntu VM. It pairs Ample's immutable zero-plaintext ledger with an optional permanent searchable history store and a live real-time receipt stream — while sending **zero data to ISRM Labs** (`portal.isrm.ai` remains strictly commercial for licenses, pull tokens, and billing).
@@ -14,11 +14,12 @@ The **Ample Console** is a unified, self-hosted web application (`ample_receipts
 Searchable plaintext payloads live in additive PostgreSQL tables (`call_payloads`, `call_blobs`, `call_payload_blobs`) inside your per-tenant database (`receipts_<tenant>`) and are cryptographically locked 1-to-1 to `receipts.statement_id`:
 
 - **Cryptographic write-gate (`POST /v1/history/payloads`):** Before storing any payload, `ample-receipts-service` recomputes the salted SHA-256 commitment for every supplied part (`request_body`, `response_body`, `reasoning`, `tool_calls`, `tool_results`) and verifies it matches the committed statement already sealed in `receipts`. Any mismatch is rejected fail-closed with `422 PAYLOAD_COMMITMENT_MISMATCH`.
-- **Forever retention by default on fresh installs:** Stored history never auto-expires (`retention = forever`). Strict defense or air-gapped deployments can disable plaintext storage at any time (`history.storePayloads: false` in Helm or `[history] store_payloads = false` in `receipts-kit`) for commitments-only operation; `POST /v1/history/payloads` then returns `404`.
+- **Unlimited retention by default, with optional payload TTL:** Stored history never auto-expires unless you opt into a retention window (`AMPLE_HISTORY_PAYLOAD_TTL_DAYS` or `[history] payload_ttl_days`, positive integer `1..36500`; unset = `forever`). Strict defense or air-gapped deployments can also disable plaintext storage completely (`history.storePayloads: false` in Helm, `AMPLE_HISTORY_STORE_PAYLOADS=false` in Docker Compose, or `[history] store_payloads = false` in `receipts-kit`) for commitments-only operation; `POST /v1/history/payloads` then returns `404`.
 - **Safe upgrade default:** Pre-existing `receipts-kit` `customer.toml` files that omit `[history]` default to `store_payloads = false` (commitments-only) until an operator explicitly opts in.
 - **Hybrid compression & attachment blob store:**
   - Text payloads are compressed with **`zstandard`** (with automatic stdlib **`zlib`** fallback, tagged per row in `call_payloads.compression`) and indexed with PostgreSQL GIN full-text search (`search_tsv`).
   - Binary attachments larger than **256 KiB** (PDFs, screenshots, large tool outputs) are automatically extracted into content-addressed, SHA-256-deduplicated blobs (`local_fs` at `/var/lib/ample-receipts/blobs/<aa>/<bb>/<sha256>` with `0640` atomic writes, or your own S3/MinIO bucket via `blob_backend = "s3"`).
+- **Blob-aware GDPR redaction & TTL purge:** Redacting a call (`POST /console/api/history/{statement_id}/redact`) or running a TTL expiration pass nulls inline plaintext, `part_salts_json`, and `search_tsv` on `call_payloads`, deletes all `call_payload_blobs` link rows for that call, and deletes unreferenced `call_blobs` rows plus backing blob objects (`LocalFsBlobStore.delete()` / `S3BlobStore.delete()`) post-commit — while preserving shared blobs still referenced by unredacted calls and leaving `ledger_events`, `receipts`, and `ledger_signatures` strictly untouched (`INTACT`). See [Section 05.1](#051-blob-aware-gdpr-redaction-and-optional-payload-ttl).
 
 ## 02 The four Console views
 
@@ -45,7 +46,7 @@ The Console runs as an isolated ASGI service (`AMPLE_CONSOLE_PORT=8081` or behin
 | Inline 1-click message Verify & export Selective Reveal | Yes | Yes | **Blocked** |
 | Manage Console users, settings, background tamper check & legal redaction | Yes | No | No |
 
-In PostgreSQL, the dedicated read-only / auditor role has `SELECT` only on `ledger_events`, `receipts`, `ledger_signatures`, `integrity_check_runs`, and `proxy_heartbeats` — with explicit `REVOKE ALL` on `call_payloads`, `call_blobs`, `call_payload_blobs`, `console_*`, `alert_webhooks`, and `alert_deliveries`.
+In PostgreSQL, the runtime application role (`ample_receipts_app` / `ample_service`) holds `DELETE` on `call_blobs` and `call_payload_blobs` only (never on `receipts`, `ledger_events`, `ledger_signatures`, `call_payloads`, or `console_audit_log`). The dedicated read-only / auditor role has `SELECT` only on `ledger_events`, `receipts`, `ledger_signatures`, `integrity_check_runs`, and `proxy_heartbeats` — with explicit `REVOKE ALL` on `call_payloads`, `call_blobs`, `call_payload_blobs`, `console_*`, `alert_webhooks`, and `alert_deliveries`. Docker Compose mounts `ample_blobs` read-write on `ample-console` (still zero key volumes) and `receipts-kit` configures `ReadWritePaths=<blob_dir>` on `ample-console@.service` so redaction and TTL sweeps can remove unreferenced backing blob files cleanly.
 
 ## 04 Authentication modes and user management
 
@@ -73,6 +74,36 @@ Two authentication adapters ship out of the box (available across all 4 tiers):
 On-demand **Verify** (single call) and **Verify Chain Now** (chain sample) are always available with zero idle overhead.
 
 Scheduled background verification (`console.backgroundIntegrityCheck` / `background_integrity_check`) is **strictly OFF (`false`) by default**. An `Admin` can enable it declaratively at deploy time or interactively in **Tab `04 Trust & Settings`** with a configurable interval and sample size; every run is recorded in `integrity_check_runs`.
+
+## 05.1 Blob-aware GDPR redaction and optional payload TTL
+
+### Full inline + `>256 KiB` blob redaction (`POST /console/api/history/{statement_id}/redact`)
+
+When an `Admin` redacts a call in Ample Console (with a required audit reason):
+1. Inline plaintext columns, `part_salts_json`, and `search_tsv` are nulled on `call_payloads`, while `redacted_at`, `redacted_by`, and `redaction_reason` are preserved.
+2. All `call_payload_blobs` link rows for `statement_id` are deleted.
+3. For each `blob_sha256` that is no longer referenced by any remaining `call_payload_blobs` row, the `call_blobs` row is removed and the backing blob object (`LocalFsBlobStore.delete()` or `S3BlobStore.delete()`) is deleted **post-commit** (so a DB rollback never orphans an unredacted call). Shared content-addressed blobs remain intact until every referencing call is redacted.
+4. The immutable ledger tables (`receipts`, `ledger_events`, `ledger_signatures`) are **never** modified; exported bundles containing redacted `>256 KiB` calls still verify **`INTACT`** offline via `python -m ample_replay.verify bundle`.
+5. The Console API returns `"blobs_unlinked"`, `"blobs_purged"`, and `"blobs_retained_shared"` alongside `"status": "REDACTED"`, `"statement_id"`, `"redacted_at"`, `"redacted_by"`, `"redaction_reason"`, and `"ledger_intact": true`, and records those counts in `console_audit_log`.
+
+### Optional payload TTL (`AMPLE_HISTORY_PAYLOAD_TTL_DAYS` & purge CLI/worker)
+
+Retention defaults to unlimited (`forever`). To automatically purge expired plaintext payloads and unreferenced `>256 KiB` blobs while keeping the zero-plaintext ledger intact:
+
+- **Environment variable (Docker Compose / native / Kubernetes):** Set `AMPLE_HISTORY_PAYLOAD_TTL_DAYS` to a positive integer in `1..36500` (unset or empty = unlimited; invalid or non-positive values fail closed). Optionally tune the background sweep interval via `AMPLE_HISTORY_PAYLOAD_TTL_INTERVAL_SECONDS` (default `3600`, range `60..604800`).
+- **Ubuntu VM kit (`receipts-kit` `customer.toml`):** Set optional `payload_ttl_days = <1..36500>` under `[history]` (omit for unlimited; renders `AMPLE_HISTORY_PAYLOAD_TTL_DAYS` into `tenants/<tenant>.conf`).
+- **Background worker in `ample-console`:** Whenever `AMPLE_HISTORY_PAYLOAD_TTL_DAYS` is set and `AMPLE_HISTORY_STORE_PAYLOADS=true`, `ample-console` automatically runs `BackgroundPayloadTtlWorker` (strictly OFF when unset). `GET /console/api/admin/settings` reports `"retention_policy": "<N>d"` (else `"forever"`), `"payload_ttl_days"`, and `"payload_ttl_worker_running"`.
+- **Purge behavior:** Expired unredacted `call_payloads` rows (`created_at < now - TTL`) are marked redacted with `redacted_by = "system:ttl-purge"` and `redaction_reason = "TTL_EXPIRED"` (inline plaintext, `part_salts_json`, and `search_tsv` nulled; `call_payload_blobs` links removed; unreferenced `call_blobs` rows and backing files deleted; shared blobs referenced by fresher calls preserved). Console `02 History` and `verify-chain` stay consistent (`REDACTED`, `chain_intact: true`, zero false tamper alerts) and exported bundles verify `INTACT`.
+- **On-demand / cron CLI:** Run a dry-run or bounded purge pass directly against PostgreSQL:
+
+```bash
+# Preview how many expired calls and unreferenced blobs would be purged
+python -m ample_receipts.history.purge --ttl-days 90 --dry-run --live-database
+
+# Execute purge pass (reads --ttl-days or AMPLE_HISTORY_PAYLOAD_TTL_DAYS;
+# exits 0 with "status": "skipped" if neither is set; exits 2 on invalid/non-positive values)
+python -m ample_receipts.history.purge --ttl-days 90 --limit 1000 --live-database
+```
 
 ## 06 Configuring in Helm and Ubuntu VM kit
 
@@ -102,6 +133,8 @@ Scheduled background verification (`console.backgroundIntegrityCheck` / `backgro
     store_payloads = true
     blob_backend = "local_fs" # or "s3"
     blob_dir = "/var/lib/ample-receipts/acme-prod/blobs"
+    # Optional payload TTL in days (1..36500); omit for unlimited retention
+    # payload_ttl_days = 90
 
     [console]
     enabled = true
