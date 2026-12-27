@@ -1,9 +1,9 @@
 ---
 title: "Service HTTP API"
-description: "Complete HTTP endpoint reference, pre-routing Bearer authentication precedence, scoped tenant API tokens, request/response examples, refusal reasons, and environment variables for ample-receipts-service 0.7.41."
+description: "Complete HTTP endpoint reference, pre-routing Bearer authentication precedence, scoped tenant API tokens, request/response examples, refusal reasons, and environment variables for ample-receipts-service 0.7.42."
 ---
 
-`ample-receipts-service` (`0.7.41`) disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with canonical RFC 8785 JSON (`application/json`).
+`ample-receipts-service` (`0.7.42`) disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with canonical RFC 8785 JSON (`application/json`).
 
 ## 01 Pre-routing authentication and status-code precedence
 
@@ -198,7 +198,7 @@ If the supplied bytes and salts do not reproduce the committed digests already s
 | `AMPLE_RECEIPTS_DATABASE_ROLE` | No | Bare lower-case PostgreSQL role name (`SET ROLE` on connect) |
 | `AMPLE_RECEIPTS_METRICS_ENABLED` | No | `true` (`1/true/yes/on`, `0/false/no/off`) |
 | `AMPLE_RECEIPTS_LICENSE_FILE` | No | Absolute path to `ample-license.json` (`ample.license.v1`) |
-| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Optional override; `0.7.41` embeds ISRM Labs' production Key A & Key B public keys automatically |
+| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Optional override; `0.7.42` embeds ISRM Labs' production Key A & Key B public keys automatically |
 | `AMPLE_RECEIPTS_LICENSE_REQUIRED` | No | `false`; if `true`, startup fails closed on missing, invalid, or expired license |
 | `AMPLE_HISTORY_STORE_PAYLOADS` | No | `0` (strictly commitments-only) or `1` (enables `POST /v1/history/payloads` for customer-local Console search) |
 | `AMPLE_HISTORY_PAYLOAD_TTL_DAYS` | No | Optional positive integer (`1..36500`); unset = unlimited retention. When set, invalid/non-positive values fail closed and `ample-console` runs `BackgroundPayloadTtlWorker` (interval `AMPLE_HISTORY_PAYLOAD_TTL_INTERVAL_SECONDS`, default `3600`, range `60..604800`) |

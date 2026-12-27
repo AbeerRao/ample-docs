@@ -15,7 +15,7 @@ Choose between two supported GCP architectures:
 
 ## 01 GCE VM + Docker Compose Kit (EU region)
 
-Running the **Ample Docker Compose Kit** (`ample-docker-kit-0.7.41.tar.gz`) on a hardened Ubuntu 24.04 LTS GCE VM gives you rootless (`uid/gid 10001`), read-only-root containers for `postgres`, `ample-init`, `ample-receipts`, `ample-console`, `ample-proxy`, and `ample-anchor` with minimal operational overhead.
+Running the **Ample Docker Compose Kit** (`ample-docker-kit-0.7.42.tar.gz`) on a hardened Ubuntu 24.04 LTS GCE VM gives you rootless (`uid/gid 10001`), read-only-root containers for `postgres`, `ample-init`, `ample-receipts`, `ample-console`, `ample-proxy`, and `ample-anchor` with minimal operational overhead.
 
 *(If you prefer native `systemd`, host PostgreSQL 16, and `nginx` instead of Docker Compose on a GCE Ubuntu 24.04 VM, follow [Ubuntu 24.04 VM kit (receipts-kit)](/deployment/ubuntu-vm-kit) after provisioning your VM and persistent SSD.)*
 
@@ -81,16 +81,16 @@ Follow these GCP perimeter rules:
 
 ### 3. Verify and start the Docker Compose Kit
 
-Connect over IAP, install Docker Engine + Compose v2, download `ample-docker-kit-0.7.41.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (using your pull token from [`portal.isrm.ai`](https://portal.isrm.ai)), verify signatures fail-closed, and run the setup wizard (or headless `configure.sh`):
+Connect over IAP, install Docker Engine + Compose v2, download `ample-docker-kit-0.7.42.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (using your pull token from [`portal.isrm.ai`](https://portal.isrm.ai)), verify signatures fail-closed, and run the setup wizard (or headless `configure.sh`):
 
 ```bash
 # 1. Verify detached OpenSSH signature and every file digest before running anything
 curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
-tar -xzf ample-docker-kit-0.7.41.tar.gz
-sh ample-docker-kit-0.7.41/check-release.sh \
-  ample-docker-kit-0.7.41 ./release-signing-key.pub ./SHA256SUMS.sig
+tar -xzf ample-docker-kit-0.7.42.tar.gz
+sh ample-docker-kit-0.7.42/check-release.sh \
+  ample-docker-kit-0.7.42 ./release-signing-key.pub ./SHA256SUMS.sig
 
-cd ample-docker-kit-0.7.41
+cd ample-docker-kit-0.7.42
 
 # 2. Authenticate to the private customer registry and configure .env (0600)
 echo "<YOUR_PORTAL_PULL_TOKEN>" | docker login registry.ample.isrm.ai -u ample --password-stdin
