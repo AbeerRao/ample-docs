@@ -9,17 +9,38 @@ Its runtime uses **zero Node built-ins** and requires **zero `nodejs_compat` fla
 
 ## Install & bundle delivery
 
-`@isrm/ample-receipts-client` is **not published on the public npm registry** and is **not hosted on `releases.ample.isrm.ai`** (which hosts `ample-receipts-verifier` and `install.sh`). Today, obtain `ample-receipts-edge-0.1.0.tar.gz` and `ample-receipts-edge-0.1.0.tar.gz.sha256` directly from **ISRM Labs onboarding / customer release assets**, or build the deterministic archive yourself from `sdk/typescript` via `npm run pack:edge` if you have repository access.
+`@isrm/ample-receipts-client` (`0.1.0`, Apache-2.0) is distributed today as a **signed, self-serve release archive** on [`https://releases.ample.isrm.ai/releases/edge-client-v0.1.0/`](https://releases.ample.isrm.ai/releases/edge-client-v0.1.0/) (no pull token required; it is not yet published to the public npm registry).
 
-Always verify the `.sha256` checksum before copying `ample-receipts-edge.mjs` and `ample-receipts-edge.d.mts` into your application:
+Always verify ISRM Labs' pinned release signing key (`release-signing-key.pub`), `check-release.sh`, and the detached `SHA256SUMS.sig` signature **before** unpacking `ample-receipts-edge-0.1.0.tar.gz` and copying `ample-receipts-edge.mjs` + `ample-receipts-edge.d.mts` into your application:
 
 <Tabs>
   <Tab title="Single-file edge bundle (Recommended — Workers, Lovable, Deno)">
-    Verify the archive checksum, unpack it, and copy `ample-receipts-edge.mjs` plus its standalone type definitions (`ample-receipts-edge.d.mts`) into your project (for example `src/vendor/`):
+    1. Download the pinned release signing key, verification script, archive, checksums, and detached OpenSSH signature:
 
     ```bash
-    shasum -a 256 -c ample-receipts-edge-0.1.0.tar.gz.sha256
+    curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
+    curl -fsSLO https://releases.ample.isrm.ai/check-release.sh
+    curl -fsSLO https://releases.ample.isrm.ai/releases/edge-client-v0.1.0/ample-receipts-edge-0.1.0.tar.gz
+    curl -fsSLO https://releases.ample.isrm.ai/releases/edge-client-v0.1.0/SHA256SUMS
+    curl -fsSLO https://releases.ample.isrm.ai/releases/edge-client-v0.1.0/SHA256SUMS.sig
+    ```
+
+    2. Verify the exact SHA-256 digests of `release-signing-key.pub` and `check-release.sh`, verify `SHA256SUMS.sig` with `ssh-keygen -Y verify` **before** unpacking, then unpack and run `check-release.sh`:
+
+    ```bash
+    printf '%s  %s\n%s  %s\n' \
+      '948e8ec764eaa263c94a6ef2a064842b734f666b0554f9a351eb56af348f6543' 'release-signing-key.pub' \
+      '2035947b71b507f61b7355a0cfef6ab35d69a6d44548206431b8d3e2ccc68f0f' 'check-release.sh' \
+      | shasum -a 256 -c -
+    ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
     tar -xzf ample-receipts-edge-0.1.0.tar.gz
+    cmp -s SHA256SUMS ample-receipts-edge-0.1.0/SHA256SUMS
+    sh check-release.sh ample-receipts-edge-0.1.0 release-signing-key.pub SHA256SUMS.sig
+    ```
+
+    3. Only after `check-release.sh` prints `OK:`, copy `ample-receipts-edge.mjs` plus its standalone type definitions (`ample-receipts-edge.d.mts`) into your project (for example `src/vendor/`):
+
+    ```bash
     mkdir -p src/vendor
     cp ample-receipts-edge-0.1.0/ample-receipts-edge.mjs src/vendor/
     cp ample-receipts-edge-0.1.0/ample-receipts-edge.d.mts src/vendor/
@@ -32,7 +53,7 @@ Always verify the `.sha256` checksum before copying `ample-receipts-edge.mjs` an
     ```
   </Tab>
   <Tab title="Local npm tarball (Node 20+, monorepos, bundlers)">
-    If your ISRM Labs release assets include `isrm-ample-receipts-client-0.1.0.tgz` (or you built it with `npm pack` in `sdk/typescript`), install the local tarball directly — do not run `npm install @isrm/ample-receipts-client` against public npm:
+    Because `@isrm/ample-receipts-client` is not yet published on public npm, do not run `npm install @isrm/ample-receipts-client` against the public registry. If you built `isrm-ample-receipts-client-0.1.0.tgz` from `sdk/typescript` via `npm pack` (or received it in customer release assets), install the local tarball directly:
 
     ```bash
     npm install ./isrm-ample-receipts-client-0.1.0.tgz
@@ -59,11 +80,10 @@ Always verify the `.sha256` checksum before copying `ample-receipts-edge.mjs` an
 
 Generate an Ed25519 client signing key and 32-byte tenant `SaltKey` once from a trusted admin workstation with Node.js 20+, introduce the public key to your `ample-receipts-service`, and store the secrets in your edge runtime's secret manager.
 
-Run the standalone, zero-dependency `ample-ts-init.mjs` CLI packed right inside `ample-receipts-edge-0.1.0.tar.gz` — no `npm install` or `npx` is required:
+Run the standalone, zero-dependency `ample-ts-init.mjs` CLI packed right inside `ample-receipts-edge-0.1.0/` — no `npm install` or `npx` is required:
 
 ```bash
-cd ample-receipts-edge-0.1.0
-node ./ample-ts-init.mjs \
+node ./ample-receipts-edge-0.1.0/ample-ts-init.mjs \
   --tenant acme-eu \
   --service-url https://receipts.example.com/receipts/t/acme-eu/ \
   --api-key-file ./api.token \

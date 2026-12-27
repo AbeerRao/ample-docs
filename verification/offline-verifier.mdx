@@ -8,7 +8,31 @@ description: "Complete CLI reference for ample-receipts-verifier: installation, 
 ## Install
 
 <Tabs>
-  <Tab title="Standalone offline verifier (PyPI)">
+  <Tab title="Signed archive (0.8.0 — releases.ample.isrm.ai, recommended)">
+    Download and verify the current self-serve **`verifier-v0.8.0`** release archive from [`https://releases.ample.isrm.ai/releases/verifier-v0.8.0/`](https://releases.ample.isrm.ai/releases/verifier-v0.8.0/) (includes `ample_receipts_verifier-0.8.0-py3-none-any.whl` and the ready-to-run `auditor-kit/` sample bundles):
+
+    ```bash
+    curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
+    curl -fsSLO https://releases.ample.isrm.ai/check-release.sh
+    curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/ample-receipts-verifier-0.8.0.tar.gz
+    curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS
+    curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS.sig
+    printf '%s  %s\n%s  %s\n' \
+      '948e8ec764eaa263c94a6ef2a064842b734f666b0554f9a351eb56af348f6543' 'release-signing-key.pub' \
+      '2035947b71b507f61b7355a0cfef6ab35d69a6d44548206431b8d3e2ccc68f0f' 'check-release.sh' \
+      | shasum -a 256 -c -
+    ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
+    tar -xzf ample-receipts-verifier-0.8.0.tar.gz
+    cmp -s SHA256SUMS ample-receipts-verifier-0.8.0/SHA256SUMS
+    sh check-release.sh ample-receipts-verifier-0.8.0 release-signing-key.pub SHA256SUMS.sig
+    pip install --no-index --no-deps ./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl
+    ```
+
+    See [Public release verification](/releases/public-verification) for full pinned-key verification and [2-Minute Offline Auditor Kit](/verification/auditor-kit) to run `ample-receipts-verifier-0.8.0/auditor-kit/run-audit.sh`.
+  </Tab>
+  <Tab title="PyPI (0.5.1)">
+    Public PyPI currently publishes **`0.5.1`** (while **`0.8.0`** wheels ship inside signed `verifier-v0.8.0` on `releases.ample.isrm.ai` and `service-v0.8.0` on `downloads.ample.isrm.ai`):
+
     ```bash
     pip install ample-receipts-verifier==0.5.1
     ```
@@ -19,8 +43,8 @@ description: "Complete CLI reference for ample-receipts-verifier: installation, 
     pip install "ample-receipts-verifier[export]==0.5.1"
     ```
   </Tab>
-  <Tab title="Service host (ample CLI)">
-    On hosts where `ample-receipts-service` (`0.7.42`) is installed, the exact same verifier is already available as `ample verify ...` (and `ample reveal ...` as an alias for `reveal-call`).
+  <Tab title="Service host (ample CLI, 0.8.0)">
+    On hosts where `ample-receipts-service` (`0.8.0`) is installed, the exact same verifier is already available as `ample verify ...` (and `ample reveal ...` as an alias for `reveal-call`), and `auditor-kit/` ships inside `ample-receipts-service-0.8.0.tar.gz`.
   </Tab>
 </Tabs>
 

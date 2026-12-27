@@ -6,7 +6,7 @@ description: "Generate static rootless Kubernetes YAML manifests via helm templa
 If your cluster policy requires static, git-reviewed Kubernetes YAML instead of live Helm releases, you have two options:
 
 1. **Recommended — `helm template` from the Helm v3 chart:** Renders static YAML with prebuilt signed images (`registry.ample.isrm.ai`), **Ample Console**, **Proxy**, **Model Proof** hooks, and **External Secrets Operator** support — with zero custom image builds.
-2. **Advanced — `deploy/receipts-k8s/` manifest renderer:** A standalone Python manifest renderer shipped in the Ample enterprise/source distribution (not bundled inside the standard `ample-receipts-service-0.7.42.tar.gz` customer tarball) for teams building custom container images from a service wheel.
+2. **Advanced — `deploy/receipts-k8s/` manifest renderer:** A standalone Python manifest renderer shipped in the Ample enterprise/source distribution (not bundled inside the standard `ample-receipts-service-0.8.0.tar.gz` customer tarball) for teams building custom container images from a service wheel.
 
 ## Recommended: static YAML via `helm template`
 
@@ -30,22 +30,22 @@ kubectl apply -R -f ./rendered-yaml
 ## Source / enterprise renderer (`deploy/receipts-k8s/`)
 
 <Note>
-  `deploy/receipts-k8s/` is included in the Ample source/enterprise distribution rather than inside the standard `ample-receipts-service-0.7.42.tar.gz` tarball. It renders the core Receipts API, Anchor Supervisor, Bootstrap Job, optional in-cluster PostgreSQL, Gateway API `HTTPRoute`, and `NetworkPolicy` (without Console or Proxy). For Console + Proxy + prebuilt signed images, use `helm template` above.
+  `deploy/receipts-k8s/` is included in the Ample source/enterprise distribution rather than inside the standard `ample-receipts-service-0.8.0.tar.gz` tarball. It renders the core Receipts API, Anchor Supervisor, Bootstrap Job, optional in-cluster PostgreSQL, Gateway API `HTTPRoute`, and `NetworkPolicy` (without Console or Proxy). For Console + Proxy + prebuilt signed images, use `helm template` above.
 </Note>
 
 ### 1. Build and push the rootless service image
 
-Assemble a hash-verified build context from an unpacked `ample-receipts-service-0.7.42` bundle, build the image, push it to your private registry, and record its immutable `@sha256:<digest>` in `k8s-values.toml`:
+Assemble a hash-verified build context from an unpacked `ample-receipts-service-0.8.0` bundle, build the image, push it to your private registry, and record its immutable `@sha256:<digest>` in `k8s-values.toml`:
 
 ```bash
 ./deploy/receipts-k8s/receipts-k8s build-context \
-  --bundle-dir ./ample-receipts-service-0.7.42 \
+  --bundle-dir ./ample-receipts-service-0.8.0 \
   --base-image python:3.12-slim@sha256:<VERIFIED_PYTHON_BASE_DIGEST> \
-  --tag registry.example.com/ample-receipts-service:0.7.42 \
+  --tag registry.example.com/ample-receipts-service:0.8.0 \
   --out ./build-ctx
 
-docker build -f ./build-ctx/Containerfile -t registry.example.com/ample-receipts-service:0.7.42 ./build-ctx
-docker push registry.example.com/ample-receipts-service:0.7.42
+docker build -f ./build-ctx/Containerfile -t registry.example.com/ample-receipts-service:0.8.0 ./build-ctx
+docker push registry.example.com/ample-receipts-service:0.8.0
 ```
 
 ### 2. Generate tenant secrets and apply Kubernetes Secrets

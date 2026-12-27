@@ -31,18 +31,18 @@ Need Kubernetes, GCP, or a side-by-side platform comparison first? See [Deployme
 
         <InstallCommand />
 
-        `install.sh` verifies ISRM Labs' pinned OpenSSH signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`) and `SHA256SUMS.sig` fail-closed before unpacking anything, ensures Python `3.12` and PostgreSQL `16`, installs `ample-receipts-service` (`0.7.42`), protects your license and pull token (`0600`), opens the append-only ledger, starts local services, and launches interactive **`ample setup`**.
+        `install.sh` verifies ISRM Labs' pinned OpenSSH signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`) and `SHA256SUMS.sig` fail-closed before unpacking anything, ensures Python `3.12` and PostgreSQL `16`, installs `ample-receipts-service` (`0.8.0`), protects your license and pull token (`0600`), opens the append-only ledger, starts local services, and launches interactive **`ample setup`**.
       </Tab>
 
       <Tab title="Docker Compose (Linux / macOS / CI)">
-        Download `ample-docker-kit-0.7.42.tar.gz`, `SHA256SUMS`, `SHA256SUMS.sig`, and `release-signing-key.pub` (see the exact catalog snippet in [Pull tokens & private downloads](/portal/downloads-and-tokens)), then verify the signature **before** unpacking and launch the interactive wizard:
+        Download `ample-docker-kit-0.8.0.tar.gz`, `SHA256SUMS`, `SHA256SUMS.sig`, and `release-signing-key.pub` (see the exact catalog snippet in [Pull tokens & private downloads](/portal/downloads-and-tokens)), then verify the signature **before** unpacking and launch the interactive wizard:
 
         ```bash
         ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
-        tar -xzf ample-docker-kit-0.7.42.tar.gz
-        cmp -s SHA256SUMS ample-docker-kit-0.7.42/SHA256SUMS
-        sh ample-docker-kit-0.7.42/check-release.sh ample-docker-kit-0.7.42 ./release-signing-key.pub ./SHA256SUMS.sig
-        cd ample-docker-kit-0.7.42
+        tar -xzf ample-docker-kit-0.8.0.tar.gz
+        cmp -s SHA256SUMS ample-docker-kit-0.8.0/SHA256SUMS
+        sh ample-docker-kit-0.8.0/check-release.sh ample-docker-kit-0.8.0 ./release-signing-key.pub ./SHA256SUMS.sig
+        cd ample-docker-kit-0.8.0
         bash setup.sh
         ```
 
@@ -104,7 +104,7 @@ To capture calls directly in Python (Apache-2.0) and verify an exported receipt 
 
 <Steps>
   <Step title="Install the Apache-2.0 client SDK and offline verifier">
-    Both packages require Python `3.12+` and are published on PyPI at **`0.5.1`** today (a matching client wheel will be bundled starting in `service-v0.7.43+`; `receipts-proxy` `0.7.42` already handles native OpenAI, Anthropic, Vertex AI, and Gemini capture out of the box). Include `[httpx2]` when wrapping the official `openai` or `anthropic` Python SDKs.
+    Both packages require Python `3.12+` and are published on PyPI at **`0.5.1`** today. For the current **`0.8.0`** builds (adding native Vertex/Gemini SDK capture and the pre-built `auditor-kit/`), install `ample_receipts_client-0.8.0-py3-none-any.whl` bundled inside `service-v0.8.0` and `ample_receipts_verifier-0.8.0-py3-none-any.whl` from [`releases.ample.isrm.ai` (`verifier-v0.8.0`)](/verification/offline-verifier) — `receipts-proxy` `0.8.0` also handles native OpenAI, Anthropic, Vertex AI, and Gemini capture out of the box. Include `[httpx2]` when wrapping the official `openai` or `anthropic` Python SDKs.
 
     <CodeGroup>
     ```bash pip (OpenAI / Anthropic SDK support)

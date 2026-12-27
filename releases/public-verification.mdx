@@ -14,17 +14,22 @@ Always compare these pinned values against your written agreement with ISRM Labs
 - **Public key SHA-256 (`release-signing-key.pub`):** `948e8ec764eaa263c94a6ef2a064842b734f666b0554f9a351eb56af348f6543`
 - **Check script SHA-256 (`check-release.sh`):** `2035947b71b507f61b7355a0cfef6ab35d69a6d44548206431b8d3e2ccc68f0f`
 
-## 02 Verify a signed verifier release archive (`v0.5.1`)
+## 02 Verify signed public archives on `releases.ample.isrm.ai`
 
-Always verify the SHA-256 digests of **both** `release-signing-key.pub` and `check-release.sh` **before** unpacking any archive or executing `check-release.sh`.
+Always verify the SHA-256 digests of **both** `release-signing-key.pub` and `check-release.sh` plus the detached `SHA256SUMS.sig` signature **before** unpacking any archive or executing `check-release.sh`.
 
-1. Download the release signing key, verification script, archive, and detached signature:
+### Offline Verifier & Auditor Kit (`verifier-v0.8.0`, Apache-2.0)
+
+`verifier-v0.8.0` contains `ample_receipts_verifier-0.8.0-py3-none-any.whl` and the ready-to-run `auditor-kit/` sample bundles.
+
+1. Download the release signing key, verification script, archive, checksums, and detached signature:
 
 ```bash
 curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
 curl -fsSLO https://releases.ample.isrm.ai/check-release.sh
-curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.5.1/ample-receipts-verifier-0.5.1.tar.gz
-curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.5.1/SHA256SUMS.sig
+curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/ample-receipts-verifier-0.8.0.tar.gz
+curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS
+curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS.sig
 ```
 
 2. Verify the exact SHA-256 digests of `release-signing-key.pub` and `check-release.sh` before running anything:
@@ -50,11 +55,13 @@ Expected output:
 256 SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U ample-release-2026 (ED25519)
 ```
 
-4. Only after steps 2 and 3 pass, unpack the archive into a clean directory and run `check-release.sh` to verify the SSHSIG signature and every file's SHA-256 digest:
+4. Verify `SHA256SUMS.sig` with `ssh-keygen -Y verify` **before** unpacking, then unpack into a clean directory, confirm the inner `SHA256SUMS` matches, and run `check-release.sh` to verify every file's SHA-256 digest:
 
 ```bash
-tar -xzf ample-receipts-verifier-0.5.1.tar.gz
-sh check-release.sh ample-receipts-verifier-0.5.1 release-signing-key.pub SHA256SUMS.sig
+ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
+tar -xzf ample-receipts-verifier-0.8.0.tar.gz
+cmp -s SHA256SUMS ample-receipts-verifier-0.8.0/SHA256SUMS
+sh check-release.sh ample-receipts-verifier-0.8.0 release-signing-key.pub SHA256SUMS.sig
 ```
 
 Expected output (must end with `OK:`):
@@ -63,14 +70,34 @@ Expected output (must end with `OK:`):
 signature: Good "ample-release" signature for ample-release with ED25519 key SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U
 SHA256SUMS: sha256 <64-hex>
 files: the <N> files SHA256SUMS lists match it, and nothing else is there
-OK: ample-receipts-verifier-0.5.1 is the release SHA256SUMS describes, signed by ample-release
+OK: ample-receipts-verifier-0.8.0 is the release SHA256SUMS describes, signed by ample-release
 ```
 
-## 03 Verify PyPI wheels (`ample-receipts-verifier` and `ample-receipts-client`, `0.5.1`)
+Install the verified `0.8.0` wheel offline with `pip install --no-index --no-deps ./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl` (and run `./ample-receipts-verifier-0.8.0/auditor-kit/run-audit.sh /tmp/ample-audit-out` for the 2-minute sample audit).
 
-### `ample-receipts-verifier` (`0.5.1`)
+### TypeScript Edge Client (`edge-client-v0.1.0`, Apache-2.0)
 
-The `ample-receipts-verifier` (`0.5.1`) wheel on PyPI is byte-identical to the signed verifier release archive. You can use the `SHA256SUMS` file already verified inside `./ample-receipts-verifier-0.5.1/SHA256SUMS` from Section 02, or download `SHA256SUMS` standalone and verify its `SSHSIG` signature directly:
+The single-file TypeScript Edge SDK (`ample-receipts-edge-0.1.0.tar.gz`, containing `ample-receipts-edge.mjs`, `ample-receipts-edge.d.mts`, and `ample-ts-init.mjs`) is verified against the exact same pinned `release-signing-key.pub` and `check-release.sh`:
+
+```bash
+curl -fsSLO https://releases.ample.isrm.ai/releases/edge-client-v0.1.0/ample-receipts-edge-0.1.0.tar.gz
+curl -fsSLO https://releases.ample.isrm.ai/releases/edge-client-v0.1.0/SHA256SUMS
+curl -fsSLO https://releases.ample.isrm.ai/releases/edge-client-v0.1.0/SHA256SUMS.sig
+ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
+tar -xzf ample-receipts-edge-0.1.0.tar.gz
+cmp -s SHA256SUMS ample-receipts-edge-0.1.0/SHA256SUMS
+sh check-release.sh ample-receipts-edge-0.1.0 release-signing-key.pub SHA256SUMS.sig
+```
+
+Expected final line: `OK: ample-receipts-edge-0.1.0 is the release SHA256SUMS describes, signed by ample-release`. See [TypeScript & Edge Client SDK](/sdk/typescript-edge-client).
+
+## 03 Verify PyPI wheels (`0.5.1` on PyPI vs. `0.8.0` signed bundles)
+
+Public PyPI currently publishes `ample-receipts-verifier==0.5.1` and `ample-receipts-client==0.5.1`. Current **`0.8.0`** wheels ship directly inside the signed release archives (`ample_receipts_verifier-0.8.0-py3-none-any.whl` in `verifier-v0.8.0` on `releases.ample.isrm.ai` and `service-v0.8.0` on `downloads.ample.isrm.ai`; `ample_receipts_client-0.8.0-py3-none-any.whl` in `service-v0.8.0` on `downloads.ample.isrm.ai`).
+
+### `ample-receipts-verifier` (`0.5.1` on PyPI)
+
+The `ample-receipts-verifier` (`0.5.1`) wheel on PyPI is byte-identical to the signed `verifier-v0.5.1` release archive. Download `verifier-v0.5.1/SHA256SUMS` and `SHA256SUMS.sig`, verify the `SSHSIG` signature against your pinned `release-signing-key.pub`, and verify the wheel before installing offline:
 
 ```bash
 curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.5.1/SHA256SUMS
@@ -86,7 +113,7 @@ grep "ample_receipts_verifier-0.5.1-py3-none-any.whl" SHA256SUMS | shasum -a 256
 pip install --no-index --no-deps ./ample_receipts_verifier-0.5.1-py3-none-any.whl
 ```
 
-### `ample-receipts-client` (`0.5.1`)
+### `ample-receipts-client` (`0.5.1` on PyPI)
 
 `ample-receipts-client` (`0.5.1`) is published on PyPI as both a wheel (`ample_receipts_client-0.5.1-py3-none-any.whl`) and source distribution. Verify PyPI's published SHA-256 digest (and use `pip install --require-hashes` with your pinned requirements file) before installing into production environments:
 
@@ -127,9 +154,9 @@ cosign verify-blob --key ./cosign.pub --bundle ./oci-digests.json.bundle ./oci-d
 
 ## 05 Public vs. licensed distributions
 
-- **Public (Apache-2.0, `v0.5.1`):** `ample-receipts-verifier` (`0.5.1` on PyPI and `https://releases.ample.isrm.ai`) and `ample-receipts-client` (`0.5.1` on PyPI).
-- **TypeScript Edge bundle (Apache-2.0, `v0.1.0`):** The single-file TypeScript Edge archive (`ample-receipts-edge-0.1.0.tar.gz`) is currently provided via ISRM Labs onboarding and customer release assets (or built from `sdk/typescript` via `npm run pack:edge`) rather than public npm or `releases.ample.isrm.ai`.
-- **Proprietary (`v0.7.42`, `LicenseRef-Ample-Proprietary`):** `ample-receipts-service` (Linux `x86_64` tarballs and native macOS Apple Silicon `ample-receipts-service-0.7.42-macos-arm64.tar.gz`), `receipts-proxy`, Ample Console, built-in Model Proof launchers, and deployment kits. These are distributed via `https://downloads.ample.isrm.ai` under written agreement with ISRM Labs AB and verified offline against the exact same `release-signing-key.pub` and `check-release.sh` shown in Section 02.
+- **Public signed archives on `releases.ample.isrm.ai` (Apache-2.0):** `ample-receipts-verifier` (**`verifier-v0.8.0`**, including `ample_receipts_verifier-0.8.0-py3-none-any.whl` and `auditor-kit/`) and the single-file TypeScript Edge bundle (**`edge-client-v0.1.0`**, `ample-receipts-edge-0.1.0.tar.gz`). Both are publicly downloadable with no pull token and verified with `release-signing-key.pub` and `check-release.sh`.
+- **Public PyPI (`v0.5.1`, Apache-2.0):** `ample-receipts-verifier==0.5.1` and `ample-receipts-client==0.5.1`. (Current `0.8.0` wheels ship directly inside `verifier-v0.8.0` on `releases.ample.isrm.ai` and `service-v0.8.0` on `downloads.ample.isrm.ai`.)
+- **Proprietary (`v0.8.0`, `LicenseRef-Ample-Proprietary`):** `ample-receipts-service` (Linux `x86_64` `ample-receipts-service-0.8.0.tar.gz` and native macOS Apple Silicon `ample-receipts-service-0.8.0-macos-arm64.tar.gz` — both bundling `ample_receipts_client-0.8.0-py3-none-any.whl` and `auditor-kit/`), `receipts-proxy`, Ample Console, built-in Model Proof launchers, and deployment kits. These are distributed via `https://downloads.ample.isrm.ai` under written agreement with ISRM Labs AB and verified offline against the exact same `release-signing-key.pub` and `check-release.sh` shown in Section 02.
 
 <Note>
   **`downloads.ample.isrm.ai` is API-only:** Opening `https://downloads.ample.isrm.ai` directly in a web browser returns `404`. Generate a revocable Bearer pull token in `portal.isrm.ai` and download via `install.sh`, `ample update`, or authenticated `curl`. See [Downloads & pull tokens](/portal/downloads-and-tokens).

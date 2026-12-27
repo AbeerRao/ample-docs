@@ -12,7 +12,7 @@ Ample's self-hosted service **never phones home** to the portal. You use the por
 | Domain | Purpose | Access |
 |---|---|---|
 | [`portal.isrm.ai`](https://portal.isrm.ai) | **Customer Portal** — manage licenses, pull tokens, usage reports, billing, and team roles | Browser login (passwordless email link) |
-| [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) | **Public releases** — `install.sh`, pinned release signing key (`release-signing-key.pub`), and open-source verifier artifacts | Public (no token required) |
+| [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) | **Public releases** — `install.sh`, `check-release.sh`, pinned release signing key (`release-signing-key.pub`), `verifier-v0.8.0` (with `auditor-kit/`), and `edge-client-v0.1.0` | Public (no token required) |
 | `downloads.ample.isrm.ai` | **Private commercial artifacts** — signed `service-` kits and `docker-kit` tarballs | **API-only** (`404` in a browser); requires `Authorization: Bearer <PULL_TOKEN>` |
 | `registry.ample.isrm.ai` | **Private container registry** — signed multi-arch service, proxy, and optional `llama-toploc` Docker images | `docker login registry.ample.isrm.ai -u ample` with your pull token |
 | [`ample.isrm.ai/docs`](https://ample.isrm.ai/docs) | **Documentation** — guides, deployment kits, CLI/API reference, and specifications | Public |

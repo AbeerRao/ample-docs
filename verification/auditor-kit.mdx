@@ -16,11 +16,11 @@ description: "Run a zero-network verification of intact and 1-byte tampered call
 
 ## Install the offline verifier
 
-The standalone verifier (`ample-receipts-verifier`, Apache-2.0) has **zero third-party runtime dependencies** and makes zero network requests. Install it from PyPI (or use `ample verify` directly on hosts where `ample-receipts-service` is installed):
+The standalone verifier (`ample-receipts-verifier`, Apache-2.0) has **zero third-party runtime dependencies** and makes zero network requests.
 
-```bash
-pip install ample-receipts-verifier==0.5.1
-```
+- **Current signed release (`0.8.0`, recommended — includes `auditor-kit/`):** Download and verify `verifier-v0.8.0` from [`https://releases.ample.isrm.ai/releases/verifier-v0.8.0/`](https://releases.ample.isrm.ai/releases/verifier-v0.8.0/) (see Option B below) and install `./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl` offline.
+- **Public PyPI (`0.5.1`):** Install directly via `pip install ample-receipts-verifier==0.5.1`.
+- **Service hosts (`0.8.0`):** On hosts where `ample-receipts-service` (`0.8.0`) is installed, the exact same verifier is already available as `ample verify ...` (and `auditor-kit/` ships inside `ample-receipts-service-0.8.0.tar.gz`).
 
 ## Option A: Verify a real bundle exported from your Ample install (runnable today)
 
@@ -58,7 +58,7 @@ Export a zero-plaintext `ample-receipt-bundle-v1` directly from your running Amp
 
 ### 2. Verify offline and write an HTML report
 
-Run `ample verify bundle` (or `python3 -I -B -m ample_replay.verify bundle` on an air-gapped auditor workstation with `ample-receipts-verifier==0.5.1`):
+Run `ample verify bundle` (or `python3 -I -B -m ample_replay.verify bundle` on an air-gapped auditor workstation with `ample-receipts-verifier` `0.8.0` from `releases.ample.isrm.ai` or `0.5.1` from PyPI):
 
 ```bash
 mkdir -p /tmp/ample-audit-out
@@ -69,13 +69,38 @@ python3 -I -B -m ample_replay.verify bundle ./my-bundle \
 
 To raise verified receipts from `C2` to `C3`/`C4` and check client signatures and held acknowledgements, pass your out-of-band `--client-keys ./client-keys.json`, `--held-acks ./held-acks.jsonl`, `--check-anchors --tsa-cert ./tsa-cert.der`, `--genesis-pin ./genesis-pin.json`, and `--bucket-listing ./bucket-listing`. See [Offline verifier and HTML report](/verification/offline-verifier) for the full subcommand and flag reference.
 
-## Option B: Pre-built intact/tampered sample kit
+## Option B: Pre-built intact/tampered sample kit (self-serve via `releases.ample.isrm.ai`)
 
 <Note>
-  **Availability:** Neither `ample-receipts-verifier==0.5.1` nor `service-v0.7.42` ships the `auditor-kit/` sample fixtures yet. The synthetic fixture package (`bundle-intact/`, `bundle-tampered/`, `agent-run-reveal/`, and demo trust anchors) will be bundled starting in upcoming `verifier` / `service` release tarballs and is available today at `docs/auditor-kit/` in a repository checkout. Every key, certificate, and salt in the sample kit is synthetic — in a real audit, always obtain trust anchors out of band.
+  **100% self-serve today:** The pre-built `auditor-kit/` fixtures (`bundle-intact/`, `bundle-tampered/`, `agent-run-reveal/`, `run-audit.sh`, and demo trust anchors) ship directly inside the public signed **`verifier-v0.8.0`** archive at [`https://releases.ample.isrm.ai/releases/verifier-v0.8.0/`](https://releases.ample.isrm.ai/releases/verifier-v0.8.0/) (no pull token required) **and** inside commercial **`ample-receipts-service-0.8.0.tar.gz`** bundles on `downloads.ample.isrm.ai`. Every key, certificate, and salt in the sample kit is synthetic — in a real audit, always obtain trust anchors out of band.
 </Note>
 
-### What is in the sample kit
+### 1. Download and verify `verifier-v0.8.0` before unpacking
+
+Fetch the pinned release signing key, `check-release.sh`, the `0.8.0` verifier archive, `SHA256SUMS`, and `SHA256SUMS.sig`:
+
+```bash
+curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
+curl -fsSLO https://releases.ample.isrm.ai/check-release.sh
+curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/ample-receipts-verifier-0.8.0.tar.gz
+curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS
+curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS.sig
+```
+
+Verify the SHA-256 digests of `release-signing-key.pub` and `check-release.sh` plus the detached `SSHSIG` signature **before** unpacking, then run `check-release.sh`:
+
+```bash
+printf '%s  %s\n%s  %s\n' \
+  '948e8ec764eaa263c94a6ef2a064842b734f666b0554f9a351eb56af348f6543' 'release-signing-key.pub' \
+  '2035947b71b507f61b7355a0cfef6ab35d69a6d44548206431b8d3e2ccc68f0f' 'check-release.sh' \
+  | shasum -a 256 -c -
+ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
+tar -xzf ample-receipts-verifier-0.8.0.tar.gz
+cmp -s SHA256SUMS ample-receipts-verifier-0.8.0/SHA256SUMS
+sh check-release.sh ample-receipts-verifier-0.8.0 release-signing-key.pub SHA256SUMS.sig
+```
+
+### 2. What is in the sample kit
 
 Two key terms you will see throughout verification:
 - **`held-acks` (`held-acks.jsonl`):** Service acknowledgements saved locally by the customer's client at call time, used to prove the ledger did not silently drop or rewrite acknowledged receipts.
@@ -89,11 +114,13 @@ Two key terms you will see throughout verification:
 | `ledger-keys.json`, `client-keys.json`, `tsa-cert.der`, `held-acks.jsonl`, `genesis-pin.json` | Out-of-band pinned auditor trust anchors and held service acknowledgements. |
 | `run-audit.sh` | One-command offline verification script generating all three HTML audit reports. |
 
-### Run the sample kit
+### 3. Install the `0.8.0` wheel and run the sample kit
 
-From the `auditor-kit` directory (from an upcoming release tarball or `docs/auditor-kit/` in the repository), run:
+Install the verified `0.8.0` verifier wheel offline from the unpacked archive (or run directly on a host where `ample verify` / `ample-receipts-service` `0.8.0` is already installed), then execute `run-audit.sh`:
 
 ```bash
+pip install --no-index --no-deps ./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl
+cd ample-receipts-verifier-0.8.0/auditor-kit
 ./run-audit.sh /tmp/ample-audit-out
 ```
 
