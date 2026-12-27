@@ -1,21 +1,29 @@
 ---
 title: "Architecture overview"
-description: "System layers, G1 through G5 glossary, canonical encoding, and how capture, anchoring, verification, and model proof fit together."
+description: "System layers, G1 through G5 design pillars, canonical encoding, and how capture, anchoring, verification, and model proof fit together."
 ---
 
-Ample is split into decoupled layers so no single component has to be trusted blindly: the client holds secrets and plaintext, the service appends hash-chained commitments, external anchors bound time and prevent silent rewrites, and an offline open-source verifier checks every signature and digest independently.
+Ample is split into decoupled layers so no single component has to be trusted blindly: your client or capture proxy holds private keys and prompt text, the receipts service appends hash-chained commitments to an append-only, tamper-evident PostgreSQL ledger, independent external anchors bound time and prevent silent rewrites, and an offline open-source verifier checks every signature and digest with zero network access.
+
+## Key terms in plain English
+
+- **Ed25519:** A fast, modern public-key digital signature algorithm used to sign receipts, ledger links, licenses, and model load records so tampering with even one byte breaks verification.
+- **JCS (JSON Canonicalization Scheme, RFC 8785):** A deterministic way of formatting JSON objects so two different machines always produce the exact same bytes and cryptographic hash.
+- **RFC 3161 TSA (Time-Stamp Authority):** An independent third-party notary (such as DigiCert) that cryptographically stamps a 32-byte ledger digest with a verifiable UTC time, preventing silent backdating.
+- **WORM (Write-Once-Read-Many) storage:** Object storage configured with S3 Object Lock in `COMPLIANCE` mode so checkpoint files cannot be overwritten or deleted — even by an administrator — until the retention period expires.
+- **TOPLOC:** A cryptographic hidden-state activation proof method used on supported self-hosted open-weight engines to verify which model weights produced a response.
 
 ## Core design pillars (`G1`–`G5`)
 
-Ample specifications use five shorthand labels (`G1`–`G5`) that appear throughout CLI help, specs, and audits:
+Ample specifications use five shorthand labels (`G1`–`G5`) across CLI help, specs, and audit reports:
 
 | Code | Name | Meaning |
 |---|---|---|
 | **G1** | Claim ladder (`C1`–`C4`, `NONE`) | The verifier never prints a bare pass; every call receipt receives an explicit level from `NONE` to `C4` based on which independent trust anchors were verified. |
-| **G2** | Write-once object-store anchor | Anchor destination backed by S3/MinIO versioning + Object Lock in `COMPLIANCE` mode (`C4` when owned independently of the operator). |
-| **G3** | Durable-before-delivery hold | Optional client-side hold (`hold=True`, `hold_deadline_ms=250` in `1..10000` ms) that waits for the statement to be durably written to SQLite before delivering the response to application code (fails open, records `HELD`, `MISSED`, or `OFF`). |
+| **G2** | Write-once object-store anchor | Checkpoint storage backed by S3-compatible versioning and Object Lock in `COMPLIANCE` mode (`C4` when owned independently of the ledger operator). |
+| **G3** | Durable-before-delivery hold | Optional client-side hold (`hold=True`, `hold_deadline_ms=250` in `1..10000` ms) that waits for the statement to be durably written to local SQLite spool storage before returning the response to application code (fails open and records `HELD`, `MISSED`, or `OFF`). |
 | **G4** | Declared-loss statements | When a spool cannot record or submit a call (`NOT_SPOOLED`, `SPOOL_DAMAGED`, `REFUSED_BY_SERVICE`), the client emits a signed `DECLARED_LOSS` statement rather than leaving an unexplained sequence gap. |
-| **G5** | Opt-in local encrypted vault | Client-side AES-256-GCM encrypted store (`Vault`) for keeping `request_body` and `response_body` bytes locally for later selective reveal. Off by default. |
+| **G5** | Opt-in local encrypted vault | Client-side AES-256-GCM encrypted store (`Vault`) for keeping `request_body` and `response_body` bytes on the client host for later selective reveal. Off by default. |
 
 ## Data and trust boundaries
 
@@ -33,7 +41,7 @@ flowchart TB
 
   subgraph Operator["Receipts operator boundary (zero plaintext + ledger.key)"]
     API["ample-receipts-service (Bearer auth)"]
-    DB[("PostgreSQL 16 ledger_events / receipts / ledger_signatures")]
+    DB[("PostgreSQL 16 (append-only, tamper-evident ledger)")]
     Worker["Anchor worker"]
     API --> DB
     DB --> Worker
@@ -59,16 +67,16 @@ flowchart TB
 
 ## Canonical serialization and signing
 
-Ample avoids parser-differential bugs by fixing two deterministic encodings:
+Ample prevents parser-differential bugs by fixing two deterministic encodings:
 
-- **`ample-canon-v1` (length-prefixed canonical envelope):** Used for canonical receipts on the ledger (`receipts.jsonl` and `receipt.txt`). Every key and byte string carries an explicit byte length so two different structures can never collide.
-- **Fenced RFC 8785 JSON Canonicalization Scheme (JCS):** Used for all service HTTP JSON responses, signed call statements, JSON part commitments (`SHA-256("ample-trace-commitment-v1\0" || salt || JCS(...))`), offline licenses (`ample.license.v1`), and monthly usage reports (`ample.usage-report.v1`).
-- **RFC 9162 Merkle Tree Hash (`rfc9162-sha256`):** Each call statement rolls all committed part digests into a single `root` digest in fixed part order.
-- **Ed25519 with RFC 8032 weak-key rejection:** Used across client keys, ledger keys, host weights keys, and license signing keys, with strict domain separation prefixes per artifact type.
+- **Length-prefixed canonical envelope (`ample-canon-v1`):** Used for canonical receipts stored on the ledger. Every key and byte string carries an explicit length prefix so two different structures can never hash to the same value.
+- **Fenced RFC 8785 JSON Canonicalization Scheme (JCS):** Used for service HTTP JSON responses, signed call statements, JSON part commitments, offline licenses (`ample.license.v1`), and monthly usage reports (`ample.usage-report.v1`).
+- **RFC 9162 Merkle Tree Hash (`rfc9162-sha256`):** Each call statement folds all committed part digests in fixed order into a single `root` digest.
+- **Ed25519 with weak-key rejection:** Used across client keys, ledger keys, host weights keys, and license signing keys, with distinct domain-separation tags for every artifact type.
 
-## Self-hosted model-proof extension
+## Optional self-hosted model-proof add-on
 
-Call receipts alone (`C1`–`C4`) intentionally make **no weights claim** (see [Guarantees and limits](/architecture/guarantees-and-limits)). For self-hosted open-weight inference (**vLLM**, **SGLang**, **Unsloth**, **Apple Silicon MLX (`mlx-lm`)**, **llama.cpp (`llama-server`)**, **Ollama** [`C5-Lite`], and **Splash** [`C5-Lite`]), Ample adds a detached `C5` model-proof layer supporting `.safetensors`, `.gguf`, OCI/Ollama blobs, and Splash weight directories:
+Call receipts (`C1`–`C4`) prove the call log and intentionally make **no claim about model weights** (see [Guarantees and limits](/architecture/guarantees-and-limits)). For self-hosted open-weight inference (**vLLM**, **SGLang**, **Unsloth**, **Apple Silicon MLX**, **llama.cpp**, **Ollama** [`C5-Lite`], and **Splash** [`C5-Lite`]), Ample offers an optional detached `C5` / `C5-Lite` model-proof add-on supporting `.safetensors`, `.gguf`, OCI/Ollama blobs, and Splash weight directories:
 
 ```mermaid
 flowchart LR
@@ -82,4 +90,4 @@ flowchart LR
   LP --> Join
 ```
 
-See [Inference servers & selection guide](/deployment/inference-servers) to pick the right runtime and [Model proof](/verification/model-proof) for exact commands, key boundaries, and verification workflows.
+See [Inference servers & selection guide](/deployment/inference-servers) to pick the right runtime and [Model proof](/verification/model-proof) for verification workflows and key boundaries.

@@ -1,11 +1,11 @@
 ---
 title: "Auditor write-once bucket (C4)"
-description: "Set up an independent S3 or MinIO Object Lock COMPLIANCE bucket, run bucket-check, and fetch an auditor bucket listing for C4 verification."
+description: "Configure an S3 or MinIO Object Lock COMPLIANCE bucket, run bucket-check with JSON config, and capture an auditor bucket listing for C4."
 ---
 
 Level `C4` proves that a checkpoint covering a call receipt existed in write-once object storage so a later rewrite by the operator alone is exposed.
 
-## 01 Mandatory requirements for `C4`
+## Mandatory requirements for `C4`
 
 For a bucket to qualify for `C4` verification:
 
@@ -16,7 +16,7 @@ For a bucket to qualify for `C4` verification:
 5. **Explicit denies:** Bucket policy must explicitly deny delete, retention bypass, policy modification, Object Lock configuration changes, versioning suspension, lifecycle deletion, and ACL edits for the writer role.
 6. **Zero bucket findings:** Any bucket finding anywhere in `--bucket-listing` blocks `C4` for the run.
 
-## 02 Independent vs. operator/customer-owned storage
+## Independent vs. operator/customer-owned storage
 
 `C4` protects against the operator rewriting history **only when someone other than the operator owns the bucket** (the auditor or a third party):
 
@@ -24,45 +24,110 @@ For a bucket to qualify for `C4` verification:
 - **Operator-owned / customer-owned storage:** When the operator (or self-hosting customer) owns the bucket, it is labelled accordingly and does **not** bind that owner alone (they can point an auditor at another bucket/prefix or delete checkpoints once retention expires).
 - The verifier cannot determine bucket ownership from a listing alone — ownership comes from the bucket declaration and the auditor's independent knowledge.
 
-## 03 Running `bucket-check` and capturing `--bucket-listing`
+## Anchor service JSON configuration (`ample-receipts-anchor-service-v1`)
 
-The auditor runs `bucket-check` using their **own read-only credentials** (never accepting a listing prepared by the operator or bundled inside an export):
+`bucket-check` reads the anchor service's closed-schema JSON configuration file (`schema: "ample-receipts-anchor-service-v1"`). Passing a `.toml` file or unknown keys is refused. Credentials are never placed in this file — `bucket-check` uses standard AWS / `botocore` environment variables, shared profiles, or instance/container roles.
+
+Create a minimal `/etc/ample-receipts/auditor-bucket.json` (or copy the host's anchor config — `bucket-check` only accesses `destinations.bucket`, so paths such as `trusted_keys_file`, `signing_key_file`, `certs`, and `state_dir` do not need to exist on the auditor's workstation, though they must still be absolute paths):
+
+```json
+{
+  "schema": "ample-receipts-anchor-service-v1",
+  "issuer": "receipts.example-deployment",
+  "database": {
+    "dsn_env": "AMPLE_RECEIPTS_LEDGER_DATABASE_URL",
+    "expected_database": "tenant_ledger"
+  },
+  "trusted_keys_file": "/etc/ample-receipts/trusted-keys.json",
+  "signing_key_file": "/etc/ample-receipts/ledger-key.json",
+  "destinations": {
+    "tsa": {
+      "url": "https://tsa.example/stamp",
+      "certs": ["/etc/ample-receipts/tsa.der"],
+      "declared_by": "compliance-officer"
+    },
+    "bucket": {
+      "bucket": "ledger-anchors",
+      "prefix": "ledger/tenant_ledger/",
+      "retention_days": 2557,
+      "declared_by": "independent-auditor",
+      "region": "eu-north-1"
+    }
+  },
+  "cadence": {
+    "every_receipts": 1000,
+    "every_seconds": 3600
+  },
+  "poll_seconds": 60,
+  "overdue_after_seconds": 900,
+  "state_dir": "/var/lib/ample-receipts/anchor"
+}
+```
+
+*(For MinIO or non-AWS S3 endpoints, add `"endpoint_url": "https://minio.internal:9000"` inside `destinations.bucket`. `destinations.bucket` always requires `destinations.tsa` because bucket uploads ride beside TSA checkpoints.)*
+
+## Running `bucket-check` and capturing `--bucket-listing`
+
+<Note>
+  **Package note:** `ample_receipts.anchor_service` (and `ample bucket-check`) ships inside **`ample-receipts-service`** (which includes `botocore` for S3 API access), **not** in the zero-dependency offline `ample-receipts-verifier` package. Auditors who want zero dependencies on their offline verification machine can either run `bucket-check --listing-out` on an online collection host or assemble the `ample-bucket-listing-v1` directory with raw `aws s3api` commands, then move the directory offline for `ample_replay.verify bundle`.
+</Note>
+
+The auditor runs `bucket-check` using their **own read-only credentials** and an **absolute `--config` path** (never accepting a listing prepared by the operator or bundled inside an export):
 
 <Tabs>
-  <Tab title="Python module">
+  <Tab title="Read-only check & listing export">
     ```bash
-    # Verify versioning, COMPLIANCE Object Lock, retention >= declared, and export listing
     python -m ample_receipts.anchor_service bucket-check \
-      --config ./auditor-bucket.toml \
+      --config /etc/ample-receipts/auditor-bucket.json \
       --listing-out ./bucket-listing
-
-    # Optional active write/delete/overwrite refusal probe (against a dedicated probe prefix)
-    python -m ample_receipts.anchor_service bucket-check \
-      --config ./auditor-bucket.toml \
-      --probe --probe-prefix _ample-probe/
     ```
   </Tab>
-  <Tab title="VM receipts-kit wrapper">
+  <Tab title="Active write/delete/overwrite probe">
+    ```bash
+    python -m ample_receipts.anchor_service bucket-check \
+      --config /etc/ample-receipts/auditor-bucket.json \
+      --probe \
+      --probe-prefix _ample-probe/
+    ```
+  </Tab>
+  <Tab title="Host CLI / VM receipts-kit wrapper">
+    ```bash
+    ample bucket-check --probe
+    ```
+
+    On Ubuntu VM `receipts-kit` deployments:
+
     ```bash
     sudo receipts-kit bucket-check --probe
     ```
   </Tab>
 </Tabs>
 
-Exit codes: `0` (`ALL PASS`), `1` (`FAILED: ...`), `2` (usage or `REFUSED`, for example `--listing-out` already exists or `--probe-prefix` passed without `--probe`).
+Exit codes: `0` (`ALL PASS`), `1` (`FAILED: ...`), `2` (usage error or `REFUSED`, for example a relative `--config` path, an existing `--listing-out` directory, or `--probe-prefix` passed without `--probe`).
 
-## 04 Expected `--bucket-listing` directory layout (`ample-bucket-listing-v1`)
+## Expected `--bucket-listing` directory layout (`ample-bucket-listing-v1`)
 
 Whether produced by `bucket-check --listing-out` or assembled with raw `aws s3api` commands, `--bucket-listing DIR` contains:
 
 ```text
 bucket-listing/
-├── declared.json                       # listing_rule: "ample-bucket-listing-v1", owner & retention_days
+├── declared.json                       # exact 4-key bucket declaration (ample-bucket-listing-v1)
 ├── versioning.json                     # GetBucketVersioning output
 ├── object-lock.json                    # GetObjectLockConfiguration output (COMPLIANCE)
 ├── versions.json                       # ListObjectVersions output
 ├── retention/<url-encoded-vid>.json    # GetObjectRetention per version
 └── objects/<url-encoded-vid>           # Downloaded checkpoint object bytes
+```
+
+`declared.json` is a closed 4-field JSON object (extra fields are refused with `BUCKET_LISTING_UNUSABLE`):
+
+```json
+{
+  "listing_rule": "ample-bucket-listing-v1",
+  "bucket": "ledger-anchors",
+  "prefix": "ledger/tenant_ledger/",
+  "retention_days": 2557
+}
 ```
 
 Pass `--bucket-listing ./bucket-listing` to `ample_replay.verify bundle` (alongside `--keys`, `--client-keys`, `--held-acks`, `--check-anchors --tsa-cert`, and `--genesis-pin`) to verify receipts up to **`C4`**.

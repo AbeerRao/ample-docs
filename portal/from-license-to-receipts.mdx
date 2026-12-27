@@ -1,127 +1,136 @@
 ---
 title: "From signed license to first verified receipt"
-description: "Complete Day-1 runbook bridging portal.isrm.ai, 1-line install.sh + ample setup, out-of-the-box C2/C3/C4/C5-Lite proofs, automatic agent harness wiring, and offline verification."
+description: "Complete Day-1 runbook bridging portal.isrm.ai, self-hosted installation, out-of-the-box C2–C4 call-log proofs (plus optional C5 model proof), and offline verification."
 ---
 
-Once you have signed in to [`portal.isrm.ai`](https://portal.isrm.ai), follow this end-to-end sequence to go from a fresh organization to live multi-badge cryptographic receipts (`[C2] [C3 · TSA] [C4 · WORM] [C5-Lite · Load]` / `[C5 · Model Proof]`) and an offline HTML audit report.
+import InstallCommand from '/snippets/install-command.mdx';
+
+Once you have signed in to [`portal.isrm.ai`](https://portal.isrm.ai), follow this end-to-end sequence to go from a fresh organization to live tamper-evident receipts (`[C2] [C3 · TSA] [C4 · WORM]`, plus optional `[C5-Lite]` / `[C5]` model-weight proofs) and an offline HTML audit report.
 
 ```mermaid
 flowchart LR
-  Portal["1. Ample Portal<br/>(portal.isrm.ai)"] -->|"Download ample-license.json + create pull token"| Inst["2. 1-Line install.sh<br/>(SSHSIG verified)"]
-  Inst -->|"Launches interactive ample setup"| Setup["3. Service + Engine + Harnesses<br/>(C2 + C3 TSA + C4 WORM + C5/C5-Lite)"]
+  Portal["1. Ample Portal<br/>(portal.isrm.ai)"] -->|"Download ample-license.json + create pull token"| Inst["2. Verified Installer or Docker Kit<br/>(SSHSIG verified)"]
+  Inst -->|"Launches interactive setup"| Setup["3. Service + Engine + Harnesses<br/>(C2 + C3 TSA + C4 WORM + optional C5)"]
   Setup -->|"Auto-threaded Agent Runs"| Console["4. Ample Console<br/>(127.0.0.1:8081)"]
   Setup -->|"Export bundle"| Ver["5. Offline Verifier<br/>(ample-receipts-verifier)"]
   Ver -->|"Verdict + HTML report"| Audit["Auditor Handover"]
 ```
 
-## 01 Understand the three credentials
+## Understand the three credentials
 
-Before starting, keep these three distinct items straight:
+Before starting, keep these three items distinct:
 
 | Item | Where it comes from | What it does |
 |---|---|---|
-| **Signed License** (`ample-license.json`) | Tab `01 Overview & License` | Offline Ed25519 file mounted into `ample-receipts-service`. Verified locally against ISRM Labs' embedded production licensing public keys with zero outbound phone-home checks. |
-| **Pull Token** (`ample_dl_v1_...`) | Tab `02 Downloads & Tokens` | Bearer token used by `install.sh`, `curl`, or CI to download signed commercial release tarballs and Helm charts from `downloads.ample.isrm.ai`. |
-| **Client API Key & Keys** (`client.key`, `salt.key`, `api.token`) | Generated locally on your deployed host | Authenticates your application or `receipts-proxy` to your own `ample-receipts-service` and keeps prompt/answer plaintext strictly inside your boundary. |
+| **Signed License** (`ample-license.json`) | Portal **01 Overview & License** | Offline Ed25519 file mounted into `ample-receipts-service`. Verified locally against ISRM Labs' embedded production licensing public keys with zero outbound phone-home checks. |
+| **Pull Token** (`ample_dl_v1_...`) | Portal **02 Downloads & Tokens** | Bearer token used by `install.sh`, `curl`, `docker login registry.ample.isrm.ai`, or CI to download signed commercial release tarballs, Docker kits, and container images. |
+| **Client Keys & API Token** (`client.key`, `salt.key`, `api.token`) | Generated locally on your deployed host | Authenticates your application or `receipts-proxy` to your own `ample-receipts-service` and keeps prompt/answer plaintext strictly inside your boundary. |
 
-## 02 Step-by-step Day-1 runbook
+## Day-1 runbook
 
 <Steps>
-  <Step title="Download ample-license.json and create your install command">
-    1. If your organization does not yet have an active license, open **Tab `04 Billing & Team`**, choose a plan, and complete Stripe Checkout.
-    2. On **Tab `01 Overview & License`**, click **Download** next to your active license. It saves directly as `~/Downloads/ample-license.json` (`ample-receipts-service 0.7.42` embeds ISRM Labs' production `Key A` and `Key B` public keys, so it verifies offline automatically).
-    3. Click **Create install command** in the **Install Ample** card. The portal mints a 90-day pull token (`ample_dl_v1_...`), displays its exact expiry date, and gives you a complete ready-to-paste install command with your token already filled in. Copy it immediately (secrets are hash-only and shown once).
+  <Step title="Download ample-license.json and create your pull token">
+    1. If your organization does not yet have an active license, open **04 Billing & Team** in [`portal.isrm.ai`](https://portal.isrm.ai), choose a plan, and complete Stripe Checkout.
+    2. On **01 Overview & License**, click **Download** next to your active license. It saves as `~/Downloads/ample-license.json` (`ample-receipts-service 0.7.42` embeds ISRM Labs' production licensing public keys and verifies offline automatically).
+    3. Click **Create install command** in the **Install Ample** card. The portal mints a 90-day pull token (`ample_dl_v1_...`), displays its exact expiry date, and gives you a ready-to-paste command. Copy it immediately (secrets are shown once).
   </Step>
 
-  <Step title="Install and configure Ample in one command">
-    Choose your target platform:
+  <Step title="Install and configure Ample">
+    Choose your target platform (see [Quickstart](/quickstart) and [Deployment overview](/deployment/overview) for port maps and platform details):
 
     <Tabs>
-      <Tab title="macOS Apple Silicon & Ubuntu Linux (1-Line Quick Install)">
-        Run the comment-free 1-line installer directly in interactive `zsh` or `bash` (replace `<PULL_TOKEN>` with your pull token):
+      <Tab title="macOS Apple Silicon & Ubuntu Linux (1-line installer)">
+        Run the signed 1-line installer directly in interactive `zsh` or `bash` (replace `<PULL_TOKEN>` with your pull token):
+
+        <InstallCommand />
+
+        `install.sh` verifies ISRM Labs' pinned OpenSSH signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`) and `SHA256SUMS.sig` fail-closed before installing `service-v0.7.42`, mounts your license (`0600`), initializes PostgreSQL and the append-only ledger, starts services, and launches interactive `ample setup`.
+
+        During **`ample setup`**, you configure your inference engine (`Splash`, `MLX`, `llama.cpp`, `Ollama`, `vLLM`, `SGLang`, `Unsloth`, or hosted APIs), optional agent harness wiring (always creating `*.ample.bak` backups first; revert anytime with `ample setup --undo-harnesses`), `C3` RFC 3161 TSA, `C4` WORM anchoring (AWS S3 or an S3-compatible `COMPLIANCE` Object Lock bucket such as Wasabi, Backblaze B2, or off-host MinIO; or local MinIO WORM on `127.0.0.1:9000` for single-host testing only), and your Ample Console admin at `http://127.0.0.1:8081`.
+      </Tab>
+
+      <Tab title="Docker Compose">
+        Download and verify `ample-docker-kit-0.7.42.tar.gz` using the catalog snippet in [Pull tokens & private downloads](/portal/downloads-and-tokens), then run the interactive setup wizard inside the extracted folder:
 
         ```bash
-        curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
+        bash setup.sh
         ```
 
-        `install.sh` pins ISRM Labs' OpenSSH signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the latest `service-v0.7.42` bundle for your OS/architecture (`-macos-arm64.tar.gz` on Apple Silicon or `.tar.gz` on Ubuntu `x86_64`), verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, installs the kit, mounts your license (`0600`), initializes PostgreSQL + keys + ledger, starts services, and launches interactive `ample setup`.
-
-        During interactive **`ample setup`**, you pick:
-        - **Inference engine:** auto-discovered local **Splash**, **Apple MLX**, **llama.cpp**, **Ollama**, **vLLM**, **SGLang**, **Unsloth**, or **Hosted APIs**.
-        - **Agent harnesses:** auto-detected **`pi`**, **`splash pi`** (automatically configures Ample Proxy on `127.0.0.1:8000` and Splash on `127.0.0.1:8082` so `splash pi` never fights `models.json`), **Claude Code**, **Codex CLI** (`/v1/responses`), **Hermes**, **Cursor**, **Aider**, **OpenCode**, and **Cline/Roo** — always writing a `*.ample.bak` backup first (`ample setup --undo-harnesses` reverts cleanly).
-        - **Proof levels out of the box:** `C2` signed ledger, `C3` RFC 3161 TSA (DigiCert default, FreeTSA, or custom URL), `C4` WORM anchoring (AWS S3/R2 Object Lock `COMPLIANCE` bucket, or local MinIO WORM `127.0.0.1:9000` for single-host evaluation — off-host S3/R2 is required for root-compromise isolation), and `C5`/`C5-Lite` model proofs.
-        - **Ample Console admin:** creates your local admin account and verifies `/readyz` + initial anchor pass.
+        See [Docker Compose](/deployment/docker-compose) for headless `configure.sh`, optional `C5` / `C5-Lite` overrides, and production hardening.
       </Tab>
+
       <Tab title="Kubernetes (Helm v3)">
-        Create the license Secret in your namespace, override placeholder image digests with verified release digests, and enable license mounting in Helm:
+        Unpack the verified `ample-receipts-0.7.42.tgz` chart from your release bundle, create the license Secret in your namespace, set verified image digests, and install with `values-pilot.yaml` (zero extra CRDs required) or `values-production.yaml`:
 
         ```bash
         kubectl -n ample-receipts create secret generic ample-receipts-license \
           --from-file=ample-license.json=./ample-license.json \
           --dry-run=client -o yaml | kubectl apply -f -
 
-        helm upgrade --install ample ./deploy/charts/ample-receipts \
+        helm upgrade --install ample ./ample-receipts \
           --namespace ample-receipts --create-namespace \
-          -f ./deploy/charts/ample-receipts/examples/values-production.yaml \
+          -f ./ample-receipts/examples/values-pilot.yaml \
+          --set imagePullSecrets[0].name=regcred \
           --set image.digest=sha256:REPLACE_WITH_SERVICE_DIGEST \
-          --set proxy.image.digest=sha256:REPLACE_WITH_PROXY_DIGEST \
+          --set postgresql.inCluster.image.digest=sha256:REPLACE_WITH_POSTGRES_DIGEST \
           --set license.enabled=true \
           --set license.required=true \
           --set license.secretName=ample-receipts-license \
-          --atomic --timeout 5m
+          --wait --wait-for-jobs --timeout 5m
         ```
 
-        Full Helm instructions, PostgreSQL/CNPG TLS, MinIO `C4`, and OpenBao ESO profiles are in [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm).
+        Full Helm prerequisites (`regcred`, `cosign verify`), PostgreSQL/CNPG TLS, and production profiles (`values-production.yaml`) are in [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm).
       </Tab>
-      <Tab title="Air-gapped / manual verification (Ubuntu or macOS)">
-        For security teams that prefer explicit step-by-step verification before running the kit installer, expand the **Air-gapped / manual verification** accordion in **Tab `01`** or **Tab `02`** of [`portal.isrm.ai`](https://portal.isrm.ai), or follow the manual `curl` + `ssh-keygen -Y verify` + `check-release.sh` steps in [Pull tokens & private downloads](/portal/downloads-and-tokens), [macOS Apple Silicon (arm64)](/deployment/macos), or [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit).
+
+      <Tab title="Air-gapped / manual verification">
+        For security teams that prefer step-by-step verification before running any installer, follow the manual `curl`, `ssh-keygen -Y verify`, and `check-release.sh` walkthrough in [Pull tokens & private downloads](/portal/downloads-and-tokens), [macOS Apple Silicon](/deployment/macos), or [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit).
       </Tab>
     </Tabs>
+
     <Note>
-      **Strict zero-plaintext / commitments-only mode (EU/GDPR & high-confidentiality teams):** Fresh local, Console, Docker, and Helm installs enable the optional customer-local history store (`call_payloads`, `call_blobs`, `call_payload_blobs`) by default. To keep PostgreSQL strictly commitments-only so `POST /v1/history/payloads` returns `404` and zero prompt, email, or response text is stored on the service, set `AMPLE_HISTORY_STORE_PAYLOADS=false` (Docker Compose `.env` / native `receipts.env` and `console.env`), `[history] store_payloads = false` (`customer.toml`), `history.storePayloads: false` (Helm), and pass `--no-store-history` (or set `RECEIPTS_PROXY_STORE_HISTORY=false` in `proxy.env`) on `receipts-proxy`. See [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr).
+      **Strictly zero-plaintext / commitments-only mode:** Fresh local, Console, Docker, and Helm installs enable the optional customer-local history store by default. To keep PostgreSQL strictly commitments-only (`POST /v1/history/payloads` returns `404`), set `AMPLE_HISTORY_STORE_PAYLOADS=false` (or `history.storePayloads: false` in Helm / `[history] store_payloads = false` in Ubuntu `customer.toml`) and `--no-store-history` (`RECEIPTS_PROXY_STORE_HISTORY=false`) on `receipts-proxy`. See [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr).
     </Note>
   </Step>
 
   <Step title="Send traffic and inspect live proofs in Ample Console">
-    Once `ample setup` prints your active proof levels and Console URL (`http://127.0.0.1:8081`):
+    Once setup prints your active proof levels and Console URL (`http://127.0.0.1:8081`):
 
-    - **Wired agent harnesses (zero code changes):** Run **`pi`**, **`splash pi`**, **Claude Code**, **Codex CLI** (`/v1/responses`), **Hermes**, **Cursor**, or **Aider**. `receipts-proxy` automatically threads multi-turn runs and nested subagents (`Declared` via `X-Ample-Run-Id` or `Inferred` via conversation prefix & task matching) and extracts structured reasoning, tool calls, and tool results into searchable history.
-    - **In-process Python SDK:** Install `ample-receipts-client[httpx2]>=0.7.42`, run `ample-receipts init`, and wrap `OpenAI` / `Anthropic` / `httpx` (including native Google Vertex AI / Gemini REST `GENERATE_CONTENT`) inside `with ar.setup(dir="./receipts", statement_version=2)`. See [Python Client SDK](/sdk/python-client).
-    - **TypeScript & Edge SDK:** Drop the single-file `ample-receipts-edge.mjs` + `ample-receipts-edge.d.mts` bundle (or local `.tgz` tarball built from `sdk/typescript/`) into Cloudflare Workers (`workerd`, zero `nodejs_compat`), Deno, Vercel Edge, or Lovable `runner.server.ts`, run `ample-ts-init` once, and call `recordTurn()` with zero-plaintext in-memory hashing (`storePayload` defaults to `false`). See [TypeScript & Edge Client SDK](/sdk/typescript-edge-client).
-    - **Console verification:** Open `http://127.0.0.1:8081` to view compact multi-badge rows (`[C2] [C3 · TSA] [C4 · WORM] [C5-Lite · Load]` / `[C5 · Model Proof]`), nested subagent timelines, and structured Reasoning / Tool Calls / Tool Results cards. See [Self-hosted Console & Searchable History](/deployment/console-and-history).
+    - **Capture Proxy Sidecar (zero code changes):** Point any OpenAI- or Anthropic-compatible client or wired agent harness (`pi`, `splash pi`, Claude Code, Codex CLI, Hermes, Cursor, Aider, OpenCode) at `http://127.0.0.1:8080/v1` (or `:8000` if `splash pi` port-swap is active). `receipts-proxy` automatically threads multi-turn agent runs and nested subagents. See [Capture Proxy Sidecar](/sdk/proxy-sidecar).
+    - **In-process Python SDK (Apache-2.0):** Install `ample-receipts-client[httpx2]==0.5.1` from PyPI (or the bundled `0.7.42` wheel inside your `service-v0.7.42` release archive), initialize with `ample-receipts init`, and wrap `OpenAI`, `Anthropic`, or `httpx` (including Google Vertex AI / Gemini REST `GENERATE_CONTENT`). See [Python Client SDK](/sdk/python-client).
+    - **TypeScript & Edge Client SDK:** Use the zero-dependency Edge bundle (`ample-receipts-edge.mjs`) in Cloudflare Workers, Deno, Vercel Edge, or Node/serverless runtimes with in-memory zero-plaintext hashing (`storePayload` defaults to `false`). See [TypeScript & Edge Client SDK](/sdk/typescript-edge-client).
+    - **Inspect in Ample Console:** Open `http://127.0.0.1:8081` to view compact multi-badge rows (`[C2] [C3 · TSA] [C4 · WORM]` and optional `[C5-Lite]` / `[C5]`), nested agent timelines, and structured reasoning or tool cards. See [Self-hosted Console & Searchable History](/deployment/console-and-history).
   </Step>
 
   <Step title="Export a bundle and verify it offline">
-    Export public handover files from the client (`ample-receipts handover`) and the ledger bundle from the service (or from **Tab `03 Audit & Export`** in Ample Console), then run the Apache-2.0 offline verifier with zero network access:
+    Export public handover files from the client (`ample-receipts handover`) and export a ledger bundle ZIP from **Audit & Export** in Ample Console (`http://127.0.0.1:8081`), then run the Apache-2.0 offline verifier with zero network access.
+
+    Install from PyPI (`0.5.1`) or use the `0.7.42` wheel bundled inside your `service-v0.7.42` release archive:
 
     ```bash
-    pip install "ample-receipts-verifier>=0.7.42"
+    pip install ample-receipts-verifier==0.5.1
     python -I -B -m ample_replay.verify bundle ./bundle \
       --keys ./for-auditor/ledger-keys.json \
       --client-keys ./for-auditor/client-keys.json \
       --held-acks ./for-auditor/held-acks.jsonl \
       --check-anchors --tsa-cert ./tsa-root.der \
+      --bucket-listing ./bucket-listing \
       --report ./audit-report.html
     ```
 
-    Open `./audit-report.html` offline in any browser to inspect your tamper-evident verdict (`C1`–`C4`) and multi-badge proof rows. See [Quickstart](/quickstart) and [Offline Verifier](/verification/offline-verifier) for selective reveals and agent-run verification.
+    Omit `--bucket-listing ./bucket-listing` to verify up to `C1`–`C3` without a `C4` auditor bucket listing. Open `./audit-report.html` offline in any browser to inspect your tamper-evident verdict (`C1`–`C4`) and multi-badge proof rows. See [Offline Verifier](/verification/offline-verifier) for selective reveals and agent-run verification.
   </Step>
 </Steps>
 
-## 03 Step 2: Runtime Attestation API & verdict commitments
+## Runtime Attestation API & verdict commitments
 
-Once Day-1 receipt capture is live, external control rooms, policy engines, or approval gateways can verify receipts in real time and bind policy decisions directly to ledger receipts — all strictly **zero-plaintext**:
-
-1. **Synchronous receipt verification (`GET /v1/attestation/verify`):** Query by `statement_id`, `receipt_id`, or `run_id` (+ optional `step`) to confirm observed `c2_verified`, `anchor_recorded`, `model_proof_tier`, ledger head, and any already-bound verdict summaries (`trust_anchor: false`; never claims out-of-band `C3`/`C4`).
-2. **Live attestation stream (`GET /v1/attestation/feed` and `GET /v1/attestation/events`):** Subscribe to the real-time zero-plaintext SSE stream (`event: snapshot|receipt|verdict`) or cursor-poll (`?after_seq=`) backed by PostgreSQL `LISTEN/NOTIFY`.
-3. **Policy verdict commitment (`POST /v1/attestation/verdicts` / `GET /v1/attestation/verdicts`):** Commit additive `ample-verdict-commitment-v1` records (`ALLOW`, `DENY`, or `ESCALATE` with `policy_id`, `policy_version`, `verdict_source_id`, and `verdict_payload_sha256`) bound to the receipt/step and optionally exported to `verdicts.jsonl` for offline verification.
+Once receipt capture is live, external policy engines, control rooms, or approval gateways can query receipt state in real time and bind zero-plaintext policy verdicts (`ALLOW`, `DENY`, `ESCALATE`) to ledger receipts via `/v1/attestation/verify`, `/v1/attestation/feed`, `/v1/attestation/events`, and `/v1/attestation/verdicts`.
 
 See [Service HTTP API](/api/service-endpoints) for exact query parameters, payload schemas, and authentication rules.
 
-## 04 Ongoing operations after Day 1
+## Ongoing operations after Day 1
 
-- **Renewals:** When your Stripe subscription or annual license chunk renews, Ample Portal automatically mints a fresh signed `ample-license.json` and emails your organization's `Owner` and `Billing` contacts with a direct link to download it. Replace the mounted file before the grace window ends.
-- **Updates & operations:** Run `ample update` to upgrade in place while keeping your keys, license, receipts, and warm inference engine untouched. See [Updating, operating & uninstalling](/deployment/update-and-uninstall).
-- **Re-running or reverting setup:** Re-run `ample setup` anytime to change engines, add harnesses, or switch from local MinIO WORM to an off-host AWS S3/R2 Object Lock bucket. Run `ample setup --undo-harnesses` to restore all backed-up harness configuration files.
-- **Usage reporting (optional / air-gapped):** Generate a zero-plaintext monthly summary with `ample usage-report generate`, register your 64-hex Ed25519 public key in **Tab `03 Usage Reports`**, and drag-and-drop the JSON file. See [Air-gapped monthly usage reporting](/deployment/usage-reporting).
-- **Team access:** Invite colleagues in **Tab `04 Billing & Team`** with least-privilege roles (`Viewer`, `Billing`, `Admin`, `Owner`). See [Billing, team roles & FAQ](/portal/billing-team-and-roles).
+- **Renewals:** When your Stripe subscription or annual license renews, Ample Portal mints a fresh signed `ample-license.json` and emails your `Owner` and `Billing` contacts. Replace the mounted file before the grace window ends.
+- **Updates & operations:** Run `ample update` to upgrade in place while preserving your keys, license, receipts, and inference engine. See [Updating, operating & uninstalling](/deployment/update-and-uninstall).
+- **Re-running or reverting setup:** Re-run `ample setup` anytime to switch engines, add harnesses, or move from local MinIO WORM to an off-host AWS S3 Object Lock bucket. Run `ample setup --undo-harnesses` to restore backed-up harness configs.
+- **Usage reporting (optional / air-gapped):** Generate a zero-plaintext monthly summary with `ample usage-report generate`, register your Ed25519 reporting public key in Portal **03 Usage Reports**, and upload the JSON file. See [Air-gapped monthly usage reporting](/deployment/usage-reporting).
+- **Team access:** Invite colleagues in Portal **04 Billing & Team** with least-privilege roles (`Viewer`, `Billing`, `Admin`, `Owner`). See [Billing, team roles & FAQ](/portal/billing-team-and-roles).

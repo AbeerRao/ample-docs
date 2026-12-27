@@ -1,44 +1,46 @@
 ---
 title: "Pull tokens & private release downloads"
-description: "1-line verified quick install, scoped pull tokens in portal.isrm.ai, manual downloads.ample.isrm.ai/v1/catalog verification, and token lifecycle management."
+description: "1-line verified quick install, scoped pull tokens in portal.isrm.ai, Docker Compose kit downloads, API-only catalog verification, and token lifecycle management."
 ---
 
-Commercial Ample distributions (`ample-receipts-service`, self-hosted Console, built-in Model Proof startup hook, deployment kits, and proxy sidecar) are served from **`https://downloads.ample.isrm.ai`** using short-lived, revocable pull tokens created in **Tab `02 Downloads & Tokens`** of [`portal.isrm.ai`](https://portal.isrm.ai).
+import InstallCommand from '/snippets/install-command.mdx';
 
-*(Apache-2.0 packages — `ample-receipts-client` and `ample-receipts-verifier` — remain publicly available on PyPI and [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) without a pull token.)*
+Commercial Ample distributions (`ample-receipts-service`, self-hosted Console, built-in Model Proof startup hook, standalone `ample-docker-kit`, deployment kits, and capture proxy sidecar) are served from **`https://downloads.ample.isrm.ai`** — and container images from **`registry.ample.isrm.ai`** — using short-lived, revocable pull tokens created in **02 Downloads & Tokens** of [`portal.isrm.ai`](https://portal.isrm.ai).
 
-## 01 1-Line Quick Install (recommended)
+<Note>
+  **`downloads.ample.isrm.ai` is an API-only endpoint.** Opening `https://downloads.ample.isrm.ai` directly in a web browser returns `404`. Access it via `install.sh`, `curl`, or CI with `Authorization: Bearer <PULL_TOKEN>`. *(Apache-2.0 packages — `ample-receipts-client` and `ample-receipts-verifier` — remain publicly available on PyPI at `0.5.1` and at [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) without a pull token.)*
+</Note>
 
-On **Tab `01 Overview & License`** in [`portal.isrm.ai`](https://portal.isrm.ai), click **Create install command** to mint a pull token and copy a complete command with your real token already filled in:
+## 1-Line Quick Install (recommended)
 
-```bash
-curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
-```
+On **01 Overview & License** in [`portal.isrm.ai`](https://portal.isrm.ai), click **Create install command** to mint a pull token and copy a complete command with your real token already filled in:
 
-`install.sh` pins ISRM Labs' OpenSSH release signing public key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), queries `/v1/catalog` for the latest `service-v0.7.42` bundle matching your host OS/architecture, verifies `SHA256SUMS.sig` with `ssh-keygen -Y verify` and `check-release.sh` fail-closed before executing any installer, mounts `--license` (`0600`), initializes PostgreSQL and local services, and launches interactive `ample setup`.
+<InstallCommand />
 
-For air-gapped environments or explicit step-by-step verification, open the collapsible **Air-gapped / manual verification** accordion in the portal or use the manual commands in Sections `04` and `05` below.
+`install.sh` pins ISRM Labs' OpenSSH release signing public key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), queries `/v1/catalog` for the latest `service-v0.7.42` bundle matching your OS and architecture, verifies `SHA256SUMS.sig` with `ssh-keygen -Y verify` and `check-release.sh` fail-closed before executing any installer, mounts `--license` (`0600`), initializes PostgreSQL and local services, and launches interactive `ample setup`.
 
-## 02 Prefix scopes by license tier
+For Docker Compose, air-gapped environments, or explicit step-by-step verification, expand the manual download and verification walkthrough below.
+
+## Prefix scopes by license tier
 
 Every pull token inherits the artifact prefixes allowed by your active signed license:
 
 | Plan tier | Allowed artifact prefixes | Included distributions |
 |---|---|---|
-| `Pilot` | `service-`, `plugin-` | `ample-receipts-service` (with built-in Model Proof `model-proof/ample_model_proof_hook-*.whl` & self-hosted Console), `C4` WORM anchoring, Helm chart, Kubernetes kit, Ubuntu VM kit (`receipts-kit`), native macOS Apple Silicon (`arm64`) kit (`macos-arm64.tar.gz`), proxy sidecar |
-| `Pro` | `service-`, `plugin-` | All `service-` artifacts including built-in Model Proof, `C4` WORM anchoring, and self-hosted Console (up to `5` tenants, `2` HA replicas) |
-| `Enterprise` | `service-`, `plugin-` | All `service-` artifacts including built-in Model Proof, `C4` WORM anchoring, and self-hosted Console (up to `100` tenants, `10` HA replicas, S3 blobs, Native OIDC/SSO, Key A) |
-| `Partner` | `service-`, `plugin-` | All `service-` and legacy `plugin-` artifacts (up to `25` tenants, `5` HA replicas) |
+| `Pilot` | `service-`, `plugin-` | `ample-receipts-service` (with built-in Model Proof & self-hosted Console), `C4` WORM anchoring, standalone Docker Compose kit (`ample-docker-kit`), Helm chart, Kubernetes kit, Ubuntu VM kit (`receipts-kit`), native macOS Apple Silicon (`arm64`) kit, capture proxy sidecar |
+| `Pro` | `service-`, `plugin-` | All `service-` and `docker-kit` artifacts including built-in Model Proof, `C4` WORM anchoring, and self-hosted Console (up to `5` tenants, `2` HA replicas) |
+| `Enterprise` | `service-`, `plugin-` | All `service-` and `docker-kit` artifacts including built-in Model Proof, `C4` WORM anchoring, and self-hosted Console (up to `100` tenants, `10` HA replicas, S3 blob storage, native OIDC/SSO) |
+| `Partner` | `service-`, `plugin-` | All `service-`, `docker-kit`, and legacy `plugin-` artifacts (up to `25` tenants, `5` HA replicas) |
 
 <Note>
-  Model Proof is **bundled directly inside the `service-` release tarball** (under `model-proof/ample_model_proof_hook-*.whl`) across all four tiers — no separate plugin download is needed. The `plugin-` prefix remains allowed across all tiers during transition for existing `plugin-v0.3.1` pull scripts.
+  Model Proof is **bundled directly inside the `service-` release tarball** (and available via `registry.ample.isrm.ai` for Docker Compose) across all four tiers — no separate plugin purchase is needed. The `plugin-` prefix remains allowed during transition for existing pull scripts.
 </Note>
 
 Requests for an artifact outside your token's allowed prefixes return `403 Forbidden`.
 
-## 03 Creating a pull token
+## Creating a pull token
 
-1. Sign in to [`portal.isrm.ai`](https://portal.isrm.ai) as an `Owner` or `Admin` and open **Tab `02 Downloads & Tokens`**.
+1. Sign in to [`portal.isrm.ai`](https://portal.isrm.ai) as an `Owner` or `Admin` and open **02 Downloads & Tokens**.
 2. Fill in:
    - **Label:** human-readable identifier (for example `ci-prod-eu-north` or `vm-upgrade-2026-q4`).
    - **System scope (optional):** bind the token to a specific registered customer system or leave it organization-wide.
@@ -49,70 +51,90 @@ Requests for an artifact outside your token's allowed prefixes return `403 Forbi
   Pull token secrets are displayed **exactly once**. The portal stores only a one-way cryptographic hash. If a token is lost, revoke it and create a replacement.
 </Warning>
 
-## 04 Manual catalog query and artifact download
+## Downloading the Docker Compose kit (`ample-docker-kit-0.7.42.tar.gz`)
 
-`downloads.ample.isrm.ai` exposes two authenticated endpoints (all require `Authorization: Bearer <token>`):
-
-- `GET /v1/catalog` — returns JSON listing available releases and file keys you are authorized to access.
-- `GET /v1/artifacts/<key>` — streams the release tarball, `SHA256SUMS`, or `SHA256SUMS.sig` (supports HTTP `Range` and `If-Range` / ETag integrity checks).
-
-Export your pull token and inspect the catalog:
+To fetch and cryptographically verify the latest standalone Docker Compose kit (`kind == "docker-kit"`, currently `ample-docker-kit-0.7.42.tar.gz`) directly from `downloads.ample.isrm.ai`:
 
 ```bash
 export AMPLE_PULL_TOKEN="ample_dl_v1_REPLACE_WITH_TOKEN"
-curl -fsSL \
-  -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
-  https://downloads.ample.isrm.ai/v1/catalog | jq .
-```
-
-Download the `v0.7.42` tarball, `SHA256SUMS`, and `SHA256SUMS.sig` for your host platform:
-
-<Tabs>
-  <Tab title="macOS Apple Silicon (arm64)">
-    ```bash
-    REL="service-v0.7.42-macos-arm64"
-    FILE="ample-receipts-service-0.7.42-macos-arm64.tar.gz"
-    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
-      "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
-    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
-      "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS" -o SHA256SUMS
-    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
-      "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS.sig" -o SHA256SUMS.sig
-    ```
-  </Tab>
-  <Tab title="Ubuntu 24.04 Linux (x86_64)">
-    ```bash
-    REL="service-v0.7.42"
-    FILE="ample-receipts-service-0.7.42.tar.gz"
-    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
-      "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
-    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
-      "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS" -o SHA256SUMS
-    curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" \
-      "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS.sig" -o SHA256SUMS.sig
-    ```
-  </Tab>
-</Tabs>
-
-## 05 Verifying release signatures before installing
-
-Always fetch ISRM Labs' pinned release signing key (`allowed_signers` format), verify the detached OpenSSH `SSHSIG` signature over `SHA256SUMS` (principal and namespace `ample-release`), unpack, confirm the inner `SHA256SUMS` matches, and run `check-release.sh` (must end with `OK`):
-
-```bash
+CATALOG_JSON="$(curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" https://downloads.ample.isrm.ai/v1/catalog)"
+KIT_KEY="$(printf '%s' "${CATALOG_JSON}" | jq -r '[.releases[] | select(.kind == "docker-kit" or ((.tag // "") | startswith("service-docker-kit-"))) | .files[].key | select(endswith(".tar.gz"))] | first // empty')"
+REL_PREFIX="${KIT_KEY%/*}"
+KIT_FILE="$(basename "${KIT_KEY}")"
+BUNDLE_DIR="${KIT_FILE%.tar.gz}"
+curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${KIT_KEY}" -o "${KIT_FILE}"
+curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL_PREFIX}/SHA256SUMS" -o SHA256SUMS
+curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL_PREFIX}/SHA256SUMS.sig" -o SHA256SUMS.sig
 curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
-ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release \
-  -s SHA256SUMS.sig < SHA256SUMS
-BUNDLE_DIR="${FILE%.tar.gz}"
-tar -xzf "${FILE}"
+ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
+tar -xzf "${KIT_FILE}"
 cmp -s SHA256SUMS "${BUNDLE_DIR}/SHA256SUMS"
 sh "${BUNDLE_DIR}/check-release.sh" "${BUNDLE_DIR}" ./release-signing-key.pub ./SHA256SUMS.sig
+cd "${BUNDLE_DIR}"
+bash setup.sh
 ```
 
-See [Public release verification](/releases/public-verification) for the pinned release signing public key fingerprint and out-of-band verification steps.
+For container registry authentication in CI or headless deployments:
 
-## 06 Rotation, revocation, and download audit logs
+```bash
+printf '%s\n' "${AMPLE_PULL_TOKEN}" | docker login registry.ample.isrm.ai -u ample --password-stdin
+```
 
-- **Revoke a single token:** Click **Revoke** next to any active token in **Tab `02 Downloads & Tokens`**. Revocation takes effect immediately on the next request to `downloads.ample.isrm.ai`.
-- **Emergency revoke all:** Click **Revoke all tokens** at the top of Tab `02` (requires a fresh `< 15 minute` session).
-- **Recent downloads table:** Displays timestamp, token ID, artifact key, HTTP method/status, bytes transferred, and Cloudflare edge colocation code (`colo`) for authenticated requests so your security team can spot unexpected locations or spikes.
+## Air-gapped / manual catalog query & signature verification
+
+<Accordion title="Manual curl download and OpenSSH SSHSIG verification (macOS & Ubuntu)">
+  `downloads.ample.isrm.ai` exposes two authenticated endpoints (all require `Authorization: Bearer <token>`):
+
+  - `GET /v1/catalog` — returns JSON listing available releases and file keys you are authorized to access.
+  - `GET /v1/artifacts/<key>` — streams the release tarball, `SHA256SUMS`, or `SHA256SUMS.sig` (supports HTTP `Range` and `If-Range` / ETag integrity checks).
+
+  Export your pull token and inspect the catalog:
+
+  ```bash
+  export AMPLE_PULL_TOKEN="ample_dl_v1_REPLACE_WITH_TOKEN"
+  curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" https://downloads.ample.isrm.ai/v1/catalog | jq .
+  ```
+
+  Download the `v0.7.42` tarball, `SHA256SUMS`, and `SHA256SUMS.sig` for your platform:
+
+  <Tabs>
+    <Tab title="macOS Apple Silicon (arm64)">
+      ```bash
+      REL="service-v0.7.42-macos-arm64"
+      FILE="ample-receipts-service-0.7.42-macos-arm64.tar.gz"
+      curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
+      curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS" -o SHA256SUMS
+      curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS.sig" -o SHA256SUMS.sig
+      ```
+    </Tab>
+    <Tab title="Ubuntu 24.04 Linux (x86_64)">
+      ```bash
+      REL="service-v0.7.42"
+      FILE="ample-receipts-service-0.7.42.tar.gz"
+      curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
+      curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS" -o SHA256SUMS
+      curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS.sig" -o SHA256SUMS.sig
+      ```
+    </Tab>
+  </Tabs>
+
+  Verify the detached OpenSSH `SSHSIG` signature over `SHA256SUMS` (principal and namespace `ample-release`), unpack, confirm the inner `SHA256SUMS` matches, and run `check-release.sh` (must end with `OK`):
+
+  ```bash
+  curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
+  ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
+  BUNDLE_DIR="${FILE%.tar.gz}"
+  tar -xzf "${FILE}"
+  cmp -s SHA256SUMS "${BUNDLE_DIR}/SHA256SUMS"
+  sh "${BUNDLE_DIR}/check-release.sh" "${BUNDLE_DIR}" ./release-signing-key.pub ./SHA256SUMS.sig
+  ```
+
+  See [Public release verification](/releases/public-verification) for the pinned release signing key fingerprint and out-of-band verification steps.
+</Accordion>
+
+## Rotation, revocation, and download audit logs
+
+- **Revoke a single token:** Click **Revoke** next to any active token in **02 Downloads & Tokens**. Revocation takes effect immediately on the next request to `downloads.ample.isrm.ai` or `registry.ample.isrm.ai`.
+- **Emergency revoke all:** Click **Revoke all tokens** at the top of **02 Downloads & Tokens** (requires a fresh `< 15 minute` session).
+- **Recent downloads table:** Displays timestamp, token ID, artifact key, HTTP method/status, bytes transferred, and edge region for authenticated requests so your security team can spot unexpected locations or spikes.
 - **Automatic suspension:** Pull tokens continue working during Stripe payment retries (`Past Due`) and dispute inquiries, but are automatically revoked if an organization transitions to `Unpaid`, `Disputed`, `Suspended`, or `Canceled`.

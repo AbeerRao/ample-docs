@@ -1,0 +1,52 @@
+---
+title: "Choose your deployment path"
+description: "Compare all five self-hosted Ample deployment options across macOS, Ubuntu Linux, Docker Compose, GCP, and Kubernetes."
+---
+
+Every Ample deployment runs **100% inside your own infrastructure** — keeping your tamper-evident ledger, signing keys, PostgreSQL 16 database, and optional searchable history strictly under your control with zero inference traffic sent to ISRM Labs.
+
+Use the matrix below to choose the single deployment path that matches your operating system and operational model.
+
+<Warning>
+  **Pick ONE layout per host.** Do not mix the 1-line `install.sh` layout (`ample` CLI under `/opt/ample` or `~/Library/Application Support/Ample`) with the manual Ubuntu `receipts-kit` layout (`sudo receipts-kit` CLI under `/etc/ample-receipts`) on the same machine. They use different service units, directories, and license paths.
+</Warning>
+
+## Deployment path comparison
+
+| Deployment path | OS / platform | Best for | CLI used | License file path | Upgrade command |
+|---|---|---|---|---|---|
+| **[macOS 1-Line (`install.sh`)](/deployment/macos)** | macOS 13+ Apple Silicon (`arm64`) | Local workstations, Metal GPU inference (MLX, llama.cpp, Ollama, Splash), fastest setup | `ample` / `ample-ctl` | `~/Library/Application Support/Ample/etc/license.json` (`0600`) | `ample update` |
+| **[Ubuntu 1-Line (`install.sh`)](/deployment/ubuntu-vm-kit)** | Ubuntu 24.04 LTS (`x86_64`) | Fastest single-host Linux VM setup with interactive engine and agent harness wiring | `ample` | `/opt/ample/etc/license.json` (`0600`) | `sudo ample update` |
+| **[Docker Compose Kit](/deployment/docker-compose)** | Linux (`amd64` / `arm64`), macOS (Docker Desktop / OrbStack), Windows (WSL 2) | Portable rootless containers, GCE/AWS/Azure VMs, Intel Macs, other Linux distros, CI/CD | `ample` (`./ample`) / `docker compose` | `.env` (`AMPLE_LICENSE_B64`) or `docker-compose.secrets.yml` -> `/var/lib/ample/etc/license.json` (`0600`) | `ample update` (or `docker compose pull && docker compose up -d`) |
+| **[Ubuntu systemd kit (`receipts-kit`)](/deployment/ubuntu-vm-kit)** | Ubuntu 24.04 LTS (`x86_64`) | Hardened native VMs with declarative `customer.toml`, `nginx` TLS, CMS encrypted backups, and `systemd` | `sudo receipts-kit` | `/etc/ample-receipts/license/ample-license.json` (`0440`) | `sudo receipts-kit upgrade <unpacked-dir>` |
+| **[Kubernetes (Helm v3)](/deployment/kubernetes-helm)** | Kubernetes `>= 1.26` (EKS, GKE, AKS, on-prem) | Production multi-replica HA clusters, External Secrets Operator, CloudNativePG / Cloud SQL, GitOps | `helm` / `kubectl` | Kubernetes Secret (`ample-receipts-license`) mounted at `/etc/ample-receipts/license/ample-license.json` (`0440`) | `helm upgrade --install ... --wait-for-jobs` |
+
+<Note>
+  **Windows, Intel (`x86_64`) Macs, and non-Ubuntu Linux distros (Debian, RHEL, Rocky, Amazon Linux):** Native binary installers target macOS Apple Silicon (`arm64`) and Ubuntu 24.04 (`x86_64`). On Windows (via WSL 2 + Docker Desktop), Intel Macs, or any other Linux distribution, use the **[Docker Compose Kit](/deployment/docker-compose)**, which ships multi-arch (`linux/amd64` and `linux/arm64`) rootless container images.
+</Note>
+
+## Cloud & specialized guides
+
+<CardGroup cols={2}>
+  <Card title="Docker Compose Kit" icon="docker" href="/deployment/docker-compose">
+    Rootless multi-arch containers (`postgres`, `ample-receipts`, `ample-console`, `ample-proxy`, `ample-anchor`) with interactive `bash setup.sh` and `C4`/`C5` overrides.
+  </Card>
+  <Card title="Google Cloud Platform (GCE & GKE)" icon="cloud" href="/deployment/gcp">
+    GCE VM disk + IAP + reverse-proxy checklist, GKE + Helm integration, honest GCS vs. S3 Object Lock guidance, and why Cloud Run is not supported.
+  </Card>
+  <Card title="Inference servers & Model Proof" icon="microchip" href="/deployment/inference-servers">
+    Compare vLLM, SGLang, Unsloth, Apple MLX, llama.cpp, Ollama, Splash, and hosted APIs across `C1`–`C5`.
+  </Card>
+  <Card title="Kubernetes (raw manifest kit)" icon="cubes" href="/deployment/kubernetes-raw-kit">
+    Static YAML generation via `helm template` (recommended) or the source-level `receipts-k8s` manifest renderer.
+  </Card>
+</CardGroup>
+
+## Before you deploy
+
+Regardless of which path you pick, have two items ready from [`portal.isrm.ai`](https://portal.isrm.ai):
+
+1. **Signed offline license (`ample-license.json`):** Download from **Overview & License** in the Customer Portal.
+2. **Pull token (`ample_dl_v1_...`):** Create a scoped download/registry token in **Downloads & Tokens** (used for private tarball downloads from `downloads.ample.isrm.ai` and container image pulls from `registry.ample.isrm.ai`).
+
+See [From signed license to first verified receipt](/portal/from-license-to-receipts) if you have not generated these yet.

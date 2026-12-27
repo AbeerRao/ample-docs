@@ -1,0 +1,216 @@
+---
+title: "Docker Compose Kit"
+description: "Run the self-hosted, rootless Ample stack on any Docker host with ample-docker-kit-0.7.42.tar.gz, interactive setup.sh, C3/C4 anchoring, and Model Proof overrides."
+---
+
+The **Ample Docker Compose Kit** (`ample-docker-kit-0.7.42.tar.gz`) runs the complete self-hosted Ample stack with Docker Compose v2 on Linux (`amd64`/`arm64`), macOS (Docker Desktop or OrbStack), and Windows (WSL 2):
+
+- **`postgres`:** PostgreSQL 16 ledger database (internal network only, no host port).
+- **`ample-init`:** One-shot idempotent bootstrapper that generates keys, runs database migrations, creates the least-privilege runtime database role (`ample_service`), installs your license, seeds the initial Console admin, and writes the anchoring config.
+- **`ample-receipts`:** Receipts ingestion and ledger service (internal port `:8480`, no host port by default).
+- **`ample-console`:** Self-hosted Console web UI and audit API (loopback `127.0.0.1:8081` by default).
+- **`ample-proxy`:** OpenAI-compatible capture proxy (loopback `127.0.0.1:8080` by default).
+- **`ample-anchor`:** External RFC 3161 TSA (`C3`) and S3 Object Lock WORM (`C4`) checkpoint supervisor.
+
+Every Ample container runs rootless (`uid/gid 10001`) with a read-only root filesystem, all Linux capabilities dropped, and `no-new-privileges`.
+
+## Prerequisites
+
+- **Docker Engine + Docker Compose v2** (`docker compose version`)
+- **Python 3** (standard library only, used by `setup.sh` and the `./ample` helper CLI; no `pip` installs required)
+- **Signed offline license** (`ample-license.json`) downloaded from **Overview & License** in [`portal.isrm.ai`](https://portal.isrm.ai)
+- **Customer Portal pull token** (`ample_dl_v1_...`) created in **Downloads & Tokens** in [`portal.isrm.ai`](https://portal.isrm.ai)
+
+## Download and verify before unpacking
+
+Query the private catalog at `downloads.ample.isrm.ai` (`kind == "docker-kit"`), download the tarball alongside `SHA256SUMS` and `SHA256SUMS.sig`, and verify the detached OpenSSH signature **before** extracting anything:
+
+```bash
+export AMPLE_PULL_TOKEN="<YOUR_PORTAL_PULL_TOKEN>"
+CATALOG_JSON="$(curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" https://downloads.ample.isrm.ai/v1/catalog)"
+KIT_KEY="$(printf '%s' "${CATALOG_JSON}" | python3 -c '
+import json, sys
+for rel in json.load(sys.stdin).get("releases", []):
+    if rel.get("kind") == "docker-kit" or str(rel.get("tag", "")).startswith("service-docker-kit-"):
+        for f in rel.get("files", []):
+            if str(f.get("key", "")).endswith(".tar.gz"):
+                print(f["key"])
+                raise SystemExit(0)
+')"
+REL_PREFIX="${KIT_KEY%/*}"
+KIT_FILE="$(basename "${KIT_KEY}")"
+BUNDLE_DIR="${KIT_FILE%.tar.gz}"
+
+curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${KIT_KEY}" -o "${KIT_FILE}"
+curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL_PREFIX}/SHA256SUMS" -o SHA256SUMS
+curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL_PREFIX}/SHA256SUMS.sig" -o SHA256SUMS.sig
+curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
+
+ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release \
+  -s SHA256SUMS.sig < SHA256SUMS
+
+tar -xzf "${KIT_FILE}"
+cmp -s SHA256SUMS "${BUNDLE_DIR}/SHA256SUMS"
+sh "${BUNDLE_DIR}/check-release.sh" "${BUNDLE_DIR}" ./release-signing-key.pub ./SHA256SUMS.sig
+cd "${BUNDLE_DIR}"
+```
+
+Stop immediately if signature or checksum verification fails.
+
+## Authenticate and configure
+
+Log in to the private Ample container registry with your Portal pull token:
+
+```bash
+echo "<YOUR_PORTAL_PULL_TOKEN>" | docker login registry.ample.isrm.ai -u ample --password-stdin
+```
+
+Then choose either the interactive wizard or headless configuration:
+
+<Tabs>
+  <Tab title="Interactive wizard (recommended)">
+    Run `bash setup.sh` inside `ample-docker-kit-0.7.42/`. It validates and base64-encodes `ample-license.json`, generates `$`-free database and Console passwords into `.env` (`0600`), lets you select your inference engine / Model Proof override and `C4` WORM bucket, links the `ample` CLI onto your `PATH`, and pulls/starts the stack:
+
+    ```bash
+    bash setup.sh
+    ```
+  </Tab>
+  <Tab title="Headless / CI (configure.sh)">
+    For non-interactive hosts, Terraform, or CI pipelines, generate `.env` (`0600`) with `configure.sh`, then start Compose:
+
+    ```bash
+    bash configure.sh --license /path/to/ample-license.json --auto-password
+    docker compose pull
+    docker compose up -d
+    ```
+
+    If configuring `.env` manually (`cp .env.example .env && chmod 600 .env`), set four required values:
+    - `POSTGRES_PASSWORD` (superuser password; only `postgres` and `ample-init` see it)
+    - `AMPLE_DB_APP_PASSWORD` (ASCII runtime login password for `ample_service`; must differ from `POSTGRES_PASSWORD`)
+    - `AMPLE_CONSOLE_ADMIN_PASSWORD` (at least 12 characters for `AMPLE_CONSOLE_ADMIN_EMAIL`)
+    - One license source: `AMPLE_LICENSE_B64`, `AMPLE_LICENSE_JSON`, or `AMPLE_LICENSE_SOURCE_FILE`
+  </Tab>
+  <Tab title="File-based secrets (docker-compose.secrets.yml)">
+    To keep passwords and credentials out of `.env`, place secret files in `./secrets/` owned by `10001:10001` (`chmod 0400`) and leave the matching plain variables empty in `.env`:
+
+    ```bash
+    mkdir -p secrets && chmod 700 secrets
+    openssl rand -base64 32 | tr -d '\n' > secrets/postgres_password.txt
+    openssl rand -base64 32 | tr -d '\n' > secrets/db_app_password.txt
+    printf '%s' 'replace-with-strong-admin-password' > secrets/console_admin_password.txt
+    sudo chown 10001:10001 secrets/*.txt && sudo chmod 0400 secrets/*.txt
+    docker compose -f docker-compose.yml -f docker-compose.secrets.yml up -d
+    ```
+
+    Optional secrets (`AWS_ACCESS_KEY_ID_FILE`, `AWS_SECRET_ACCESS_KEY_FILE`, `AMPLE_LICENSE_B64_FILE`, `AMPLE_LICENSE_JSON_FILE`) can be uncommented in `docker-compose.secrets.yml`.
+  </Tab>
+</Tabs>
+
+## Verify default ports and health
+
+The proxy binds to `127.0.0.1:8080` and the Console binds to `127.0.0.1:8081` by default:
+
+```bash
+./ample status
+./ample doctor
+curl -fsS http://127.0.0.1:8080/healthz
+curl -fsS http://127.0.0.1:8081/healthz
+```
+
+Point any OpenAI-compatible client at `http://127.0.0.1:8080/v1`, and open the Console at `http://127.0.0.1:8081`.
+
+<Note>
+  **Connecting to an inference engine on a Linux host:** On macOS/Windows Docker Desktop, `host.docker.internal` reaches host loopback automatically. On Linux, `host.docker.internal` resolves to the Docker bridge gateway (typically `172.17.0.1`). Bind your host engine to the bridge gateway (for example `OLLAMA_HOST=172.17.0.1:11434`) and restrict the port to `172.16.0.0/12` — never bind an unauthenticated engine to `0.0.0.0`.
+</Note>
+
+## Commitments-only mode and payload TTL
+
+By default, fresh Docker Compose installs store searchable prompt/answer history locally in PostgreSQL (`AMPLE_HISTORY_STORE_PAYLOADS=true`) with unlimited retention.
+
+- **Strict zero-plaintext commitments-only mode:** Set `AMPLE_HISTORY_STORE_PAYLOADS=false` in `.env` and recreate the stack (`docker compose up -d`). `POST /v1/history/payloads` returns `404` and only salted cryptographic commitments enter the ledger.
+- **Automatic payload expiration (TTL):** Set `AMPLE_HISTORY_PAYLOAD_TTL_DAYS=90` (any whole number `1..36500`) in `.env`. `ample-console` automatically purges expired inline payloads and unreferenced `>256 KiB` blobs while leaving the tamper-evident ledger intact.
+
+## C3 TSA, C4 WORM, and optional Compose overrides
+
+### C3 RFC 3161 time-stamp authority
+
+`AMPLE_TSA_MODE` defaults to `digicert` (`http://timestamp.digicert.com`). Other values are `freetsa`, `custom` (with `AMPLE_TSA_URL`), or `skip` (for air-gapped hosts without external timestamping).
+
+For verified first-contact pinning (`verified=true`), inspect the TSA certificate before first boot and set `AMPLE_TSA_CERT_SHA256=<64-hex-sha256>` in `.env`:
+
+```bash
+docker compose run --rm --no-deps --entrypoint /opt/ample/venv/bin/python ample-init \
+  -m ample_receipts.anchor_service tsa-pin \
+  --url http://timestamp.digicert.com \
+  --out /tmp/digicert-tsa.der
+```
+
+### C4 off-host S3 Object Lock vs. local pipeline test
+
+For real production `C4`, configure an off-host **AWS S3**, **Wasabi**, **Backblaze B2**, or separate-host **MinIO** bucket with S3 Versioning and Object Lock in `COMPLIANCE` mode (Cloudflare R2 and GCS XML interoperability do not support S3 Object Lock APIs):
+
+```dotenv
+AMPLE_C4_MODE=s3
+AMPLE_S3_BUCKET=my-ample-worm-anchors
+AMPLE_S3_REGION=us-east-1
+AMPLE_S3_ENDPOINT=
+AMPLE_S3_RETENTION_DAYS=30
+AWS_ACCESS_KEY_ID=<writer-access-key>
+AWS_SECRET_ACCESS_KEY=<writer-secret-key>
+```
+
+Validate your bucket before go-live (`--probe` writes one locked test object and confirms delete and retention-shortening are refused):
+
+```bash
+./ample bucket-check --probe
+```
+
+<Warning>
+  **`docker-compose.local-worm.yml` is a pipeline test only — not production `C4`.** It starts a single-host MinIO container on the same Docker host so you can test the `C4` upload pipeline locally. Because anyone with host Docker access can remove the container volume, use an off-host `COMPLIANCE` Object Lock bucket for real `C4` evidence. Do not put `AMPLE_C4_MODE=minio` in `.env`; the override file sets it automatically.
+</Warning>
+
+### Optional override files (`COMPOSE_FILE`)
+
+Add overrides via `-f` (or set a colon-separated `COMPOSE_FILE` in `.env`, which `setup.sh` writes automatically):
+
+| Override file | Purpose |
+|---|---|
+| `docker-compose.secrets.yml` | Mount passwords, license, and AWS credentials as `0400` Docker secret files instead of `.env` values. |
+| `docker-compose.gguf-c5.yml` | Containerized Full-`C5` TOPLOC `llama-server` (`ample-llama-toploc:0.7.42-cpu`, `linux/amd64`). |
+| `docker-compose.gguf-c5.nvidia.yml` | Adds NVIDIA CUDA image (`:0.7.42-cuda`) and GPU reservation on top of `docker-compose.gguf-c5.yml`. |
+| `docker-compose.byo-c5-lite.yml` | Operator-signed `C5-Lite` load records for any host engine (`llama.cpp`, Ollama, vLLM, SGLang, MLX, Splash) from a read-only weights mount. |
+| `docker-compose.ollama-c5-lite.yml` | Operator-signed `C5-Lite` load records for models loaded in a host Ollama daemon (`/api/ps`). |
+| `docker-compose.local-worm.yml` | Single-host MinIO Object Lock for local `C4` pipeline testing only (not independent `C4`). |
+
+## Exposing Console or proxy behind a TLS reverse proxy
+
+Keep `AMPLE_PROXY_BIND=127.0.0.1:8080` and `AMPLE_CONSOLE_BIND=127.0.0.1:8081` on loopback. Both speak plain HTTP, and `ample-proxy` has no built-in login.
+
+Terminate TLS in front with nginx, Caddy, or Traefik (adding authentication before exposing `ample-proxy`), and set these two Console settings in `.env` so `__Host-` secure session cookies and CSRF origin checks work over HTTPS:
+
+```dotenv
+AMPLE_CONSOLE_SECURE_COOKIES=true
+AMPLE_CONSOLE_ALLOWED_ORIGINS=https://console.example.com
+```
+
+`ample-init` refuses non-loopback binds unless `AMPLE_ALLOW_LAN_BIND=true` is explicitly set (not recommended on untrusted networks because Docker published ports bypass `ufw` and `firewalld`).
+
+## Day-2 operations, upgrades, and uninstall
+
+The bundled `./ample` CLI (symlinked onto `PATH` by `setup.sh`) manages the stack from any directory:
+
+| Command | Purpose |
+|---|---|
+| `./ample status [--json]` | Show the Proof Ladder (`C2 -> C3 -> C4 -> C5`), container health, and Console/Proxy URLs. |
+| `./ample doctor [--probe] [--json]` | Check Compose health, `.env` permissions, license expiry, `/readyz`, C3 TSA pin, C4 WORM, and trust boundaries. |
+| `./ample bucket-check [--probe]` | Run `bucket-check` inside `ample-anchor`. |
+| `./ample logs [service] [-f] [-n 80]` | Inspect or follow container logs. |
+| `./ample start` / `stop` / `restart` | Manage the Compose stack honoring `COMPOSE_FILE`. |
+| `./ample update` | Pull updated images (with transient-timeout retry) and recreate the stack; `ample-init` applies migrations without touching keys or valid licenses. |
+| `./ample uninstall [--keep-volumes]` | Stop the stack, restore backed-up `*.ample.bak` harness configs, and remove the `ample` PATH symlink. |
+
+For production change control, pin `AMPLE_SERVICE_IMAGE` and `AMPLE_PROXY_IMAGE` in `.env` by verified immutable `@sha256:<digest>` rather than mutable tags, and back up `ample_pgdata` (`pg_dump`) together with the three encrypted key volumes (`ample_keys_ledger`, `ample_keys_proxy`, `ample_keys_host`) before upgrading.
+
+<Warning>
+  **Never run `docker compose down -v` on a production stack.** Removing volumes permanently deletes your PostgreSQL ledger and signing keys (`ample_keys_ledger`, `ample_keys_proxy`, `ample_keys_host`).
+</Warning>

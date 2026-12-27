@@ -1,6 +1,6 @@
 ---
 title: "Self-hosted model proof"
-description: "Verify which model weights served an individual call across vLLM, SGLang, Unsloth, Apple Silicon MLX (mlx-lm), llama.cpp (llama-server), Ollama, and Splash via SignedLoadRecord, TOPLOC proofs, tamper drills, calibrated logprobs, and detached call_join."
+description: "Verify which model weights served each call across vLLM, SGLang, Unsloth, Apple Silicon MLX, llama.cpp, Ollama, and Splash."
 ---
 
 <div className="ample-hero">
@@ -9,131 +9,132 @@ description: "Verify which model weights served an individual call across vLLM, 
     <div className="ample-hero-label">04 &nbsp; Model identity verification</div>
     <div className="ample-hero-title">Binding each call to the loaded weights</div>
     <p className="ample-hero-lead">
-      A call receipt alone records only the upstream reported_model string. On self-hosted open-weight inference, Ample adds startup opened-weight load records, runtime swap refusal, TOPLOC activation proofs, calibrated per-token logprobs rescoring, and a detached cryptographic join.
+      A call receipt alone records only the upstream reported_model string. On self-hosted open-weight inference, Ample binds each call to signed weight load records, activation proofs, calibrated logprobs, and a detached cryptographic join.
     </p>
   </div>
 </div>
 
+### How Model Proof works in plain English
+
+1. **Standard call receipts (`C1`–`C4`)** prove what request and response were sent, but only record whatever `model` string the server claimed.
+2. **`C5-Lite` (weight attestation)** proves *which weight files* the inference server loaded at startup via an Ed25519-signed `LoadRecord` plus live process and deterministic canary checks — supported on **llama.cpp**, **Ollama**, **Splash**, and BYO loopback engines.
+3. **Full `C5` (weight + execution proof)** adds per-call **TOPLOC** activation commitments proving *those exact loaded weights actually generated the output tokens* — supported natively on **vLLM**, **SGLang**, **Unsloth**, **Apple Silicon MLX (`mlx-lm`)**, and patched **llama.cpp**.
+4. **Detached `call_join` (`ample-call-join-v1`)** cryptographically binds the call receipt to the host's `LoadRecord`, weights manifest, and execution proofs without modifying v1/v2 call statement schemas.
+
 <Note>
-  **Built-in across all 4 tiers (`Pilot`, `Pro`, `Enterprise`, `Partner`):** Model Proof is bundled directly into the `service-` release (`ample-receipts-service` + `model-proof/ample_model_proof_hook-*.whl` + optional `model-proof/llama-cpp/` TOPLOC patch) — no separate plugin download is required. Supports full `C5` on **vLLM**, **SGLang**, **Unsloth**, and **Apple Silicon MLX (`mlx-lm`)**, plus `C5-Lite` on **llama.cpp (`llama-server`, with optional C++ TOPLOC patch)**, **Ollama**, and **Splash**. Flip a single toggle (`modelProof.enabled: true` + `modelProof.engine` in Helm, `[model_proof] enabled = true` in `receipts-kit`, or `--model-proof` on `receipts-proxy`) to activate it. See [Inference servers & selection guide](/deployment/inference-servers) to compare all 7 runtimes.
+  **Built-in across all 4 tiers (`Pilot`, `Pro`, `Enterprise`, `Partner`):** Model Proof is bundled directly into the `service-` release (`ample-receipts-service` + `model-proof/ample_model_proof_hook-*.whl` + optional `model-proof/llama-cpp/` TOPLOC patch). Enable it via `modelProof.enabled: true` + `modelProof.engine` in Helm, `[model_proof] enabled = true` in `receipts-kit`, or `--model-proof` on `receipts-proxy`. See [Inference servers & selection guide](/deployment/inference-servers) to compare all 7 runtimes.
 </Note>
 
-## 01 Hosted APIs vs. self-hosted open-weight inference
+<Warning>
+  **Splash proxy configuration (`RECEIPTS_PROXY_MODEL_PROOF=false`):** Stock **Splash** rejects OpenAI `logprobs: true` requests with `HTTP 400`. When fronting Splash with `receipts-proxy`, keep **`RECEIPTS_PROXY_MODEL_PROOF=false`** (omit `--model-proof`) while leaving **`RECEIPTS_PROXY_LOAD_RECORD_DIR`** configured and launching Splash with `ample-splash launch`. Splash still achieves full **`C5-Lite`** weight attestation (`SignedLoadRecord`, DFlash 2 draft-model attestation, and deterministic `ample-splash canary` checks) without injecting `logprobs`.
+</Warning>
 
-| Verification layer | Hosted closed-weight API (OpenAI, Anthropic) | Full `C5` `.safetensors` (vLLM, SGLang, Unsloth, Apple MLX `mlx-lm`) | `C5-Lite` / Optional `C5` `.gguf` (`llama.cpp` / `llama-server`) | `C5-Lite` (Ollama, Splash) |
+## Hosted APIs vs. self-hosted open-weight inference
+
+| Verification layer | Hosted closed-weight API (OpenAI, Anthropic, Vertex) | Full `C5` `.safetensors` (vLLM, SGLang, Unsloth, Apple MLX `mlx-lm`) | `C5-Lite` / Optional `C5` `.gguf` (`llama.cpp` / `llama-server`) | `C5-Lite` (Ollama, Splash) |
 |---|---|---|---|---|
-| Call receipt (`C1`–`C4`) | Supported | Supported | Supported | Supported (`receipts-proxy` supports `/v1/chat/completions`, `/v1/messages`, `/api/chat`, and `/api/generate` as `OPAQUE` receipts and forwards `X-Ample-Statement-Id` + `X-Ample-Call-Id`) |
-| Agent tool-use and browser audit (`v2` + `P2`) | Supported | Supported | Supported | Supported |
-| Model identifier & weight attestation (`C5` / `C5-Lite`) | Unauthenticated `model` string only | Exact `.safetensors` (+ LoRA adapters) opened (`SignedLoadRecord`) checked against `ample-weights-fingerprint-v1` + runtime swap / mutation refusal | Exact `.gguf` files (single/multi-shard, pinned `--mmproj`) hashed & sealed by `ample-llama-server launch` + unsafe flag & post-seal mutation refusal | **Ollama:** streaming SHA-256 of all OCI blobs + GGUF header check + `/api/ps` single-model check (`mode: "ollama"`, `proof_tier: "c5-lite"`). **Splash:** recursive weight hashing + fail-closed DFlash 2 draft-model attestation (`mode: "splash"`, `HF_HUB_OFFLINE=1`). |
-| Per-call TOPLOC activation proofs (`C5`) | Not possible | Native final-norm capture (`AMPLE_TOPLOC_CAPTURE=on`; hooked HTTP server capture on MLX via `ample-mlx-server launch`) | Optional C++ `ggml_eval_callback` patch (`ample-toploc-hook.patch` pinned to `e1c548b`, verified via `/props`) + HMAC-authenticated `ample-llama-server ingest-toploc` (`--parallel 1`) | **Ollama & stock Splash:** `C5-Lite` only (no per-call TOPLOC activation hook; `ample-splash` refuses `AMPLE_TOPLOC_CAPTURE=on` unless an authenticated upstream hook is present). |
-| Per-token `logprobs` & canaries | Absent or unverifiable without reference weights | Proxy top-k logprobs / Unsloth & MLX pre-sampling logprobs + `OpenAICompatibleEngine` / `UnslothCanaryEngine` / `MlxEngine` canaries | `receipts-proxy --model-proof` + native `LlamaCppEngine` (`/tokenize`, `/completion`, `/props`) canaries & `llama_completion` logprobs | Deterministic `temperature=0` canaries (`ample-ollama canary` with pinned sampling params, `ample-splash canary` over OpenAI or Anthropic) + Proxy logprobs when returned |
-| Reasoning / chain-of-thought | Hidden, summarized, or provider-encrypted | Raw `reasoning_content` / `reasoning` / `<think>` hash-committed for selective reveal | Raw `reasoning_content` / `<think>` hash-committed for selective reveal | Raw `reasoning_content` / `reasoning` / `<think>` hash-committed for selective reveal |
+| Call receipt (`C1`–`C4`) | Supported | Supported | Supported | Supported (`receipts-proxy` captures `/v1/chat/completions`, `/v1/messages`, `/api/chat`, and `/api/generate` and forwards `X-Ample-Statement-Id` + `X-Ample-Call-Id`) |
+| Agent tool-use audit (`v2` + tool-execution records) | Supported | Supported | Supported | Supported |
+| Weight attestation (`C5` / `C5-Lite`) | Unauthenticated `model` string only | Exact `.safetensors` (+ LoRA adapters) sealed in `SignedLoadRecord` against `ample-weights-fingerprint-v1` + runtime swap refusal | Exact `.gguf` files (single/multi-shard, pinned `--mmproj`) sealed by `ample-llama-server launch` + unsafe flag & mutation refusal | **Ollama:** streaming SHA-256 of OCI blobs + GGUF header + `/api/ps` single-model check (`proof_tier: "c5-lite"`). **Splash:** recursive weight hashing + fail-closed DFlash 2 draft-model attestation (`HF_HUB_OFFLINE=1`). |
+| Per-call TOPLOC activation proofs (`C5`) | Not possible | Native final-norm capture (`AMPLE_TOPLOC_CAPTURE=on`; hooked HTTP capture on MLX via `ample-mlx-server launch`) | Optional C++ `ggml_eval_callback` patch (`ample-toploc-hook.patch` pinned to `e1c548b`, `--parallel 1`) + HMAC-authenticated `ingest-toploc` | **Ollama & stock Splash:** `C5-Lite` only (`ample-splash` refuses `AMPLE_TOPLOC_CAPTURE=on` unless an authenticated upstream hook is present). |
+| Per-token `logprobs` & canaries | Absent or unverifiable without reference weights | Proxy top-k logprobs / Unsloth & MLX pre-sampling logprobs + engine canaries | `receipts-proxy --model-proof` + native `LlamaCppEngine` canaries & `llama_completion` logprobs | Deterministic `temperature=0` canaries (`ample-ollama canary`, `ample-splash canary`); keep `RECEIPTS_PROXY_MODEL_PROOF=false` on Splash (rejects `logprobs: true` with `400`). |
+| Reasoning / chain-of-thought | Hidden, summarized, or provider-encrypted | Raw `reasoning_content` / `reasoning` / `<think>` hash-committed for selective reveal | Raw `reasoning_content` / `<think>` hash-committed for selective reveal | Raw `reasoning_content` / `thinking` / `<think>` hash-committed for selective reveal |
 
 <Tip>
-  Need step-by-step setup commands for **Apple Silicon MLX (`mlx-lm`)**, **Unsloth**, **llama.cpp (`llama-server`)**, **Ollama**, or **Splash**? Jump directly to [Inference servers & selection guide](/deployment/inference-servers).
+  Need step-by-step launcher walkthroughs for **Apple Silicon MLX**, **Unsloth**, **llama.cpp**, **Ollama**, or **Splash**? See [Inference servers & selection guide](/deployment/inference-servers).
 </Tip>
 
-## 02 Startup weights manifest, `SignedLoadRecord`, and offline check
+## Startup weights manifest, `SignedLoadRecord`, and offline check
 
-1. **Generate the host signing keypair and compute the offline weights manifest (use absolute paths for all manifests and keys):**
-   ```bash
-   # Generate a host Ed25519 signing key + pinned public host-keys file (packaged CLI)
-   python -m ample_receipts.keys generate --out /etc/ample/keys/host-weights.key
-   python -m ample_receipts.keys public \
-     --key-file /etc/ample/keys/host-weights.key \
-     --out /etc/ample/keys/host-keys.json
+### 1. Generate the host signing keypair
 
-   # For .safetensors models (vLLM, SGLang, Unsloth):
-   ample verify fingerprint /data/models/my-model --out /var/lib/ample/manifests/weights-manifest.json
-
-   # For Apple Silicon MLX (mlx-lm) models (+ optional LoRA --adapter-path):
-   ample-mlx-server fingerprint --model /data/models/mlx-model --out /var/lib/ample/manifests/mlx-manifest.json
-
-   # For .gguf models (llama.cpp / llama-server):
-   ample-llama-server fingerprint --model /data/models/model.gguf --out /var/lib/ample/manifests/gguf-manifest.json
-
-   # For Ollama OCI/GGUF models (C5-Lite):
-   ample-ollama fingerprint --model qwen2.5:0.5b --models-dir /var/lib/ollama/models --sign --key-file /etc/ample/keys/host-weights.key --out /var/lib/ample/manifests/ollama-manifest.json
-
-   # For Splash models (+ optional DFlash 2 --draft-model-dir):
-   ample-splash fingerprint --model-dir /data/models/splash-model --sign --key-file /etc/ample/keys/host-weights.key --out /var/lib/ample/manifests/splash-manifest.json
-   ```
-2. **Enable built-in Model Proof at engine startup:**
-   - **Helm:** Set `--set modelProof.enabled=true --set modelProof.engine=<engine>` (`"sglang"`, `"vllm"`, `"unsloth"`, `"llama.cpp"`, `"ollama"`, `"mlx"`, or `"splash"`). For Apple Silicon native engines (`mlx`, `splash`) fronted by a K8s proxy/Console, also pass `--set modelProof.hybridMetadataOnly=true` so Linux K8s hook patches are skipped while `AMPLE_MODEL_PROOF_ENGINE` and proxy `--model-proof` are propagated cleanly.
-   - **Ubuntu VM (`receipts-kit`):** Set `[model_proof] enabled = true` in `customer.toml` and install **both** `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl` into your inference engine venv (`sudo receipts-kit model-proof-env` prints the exact command and environment).
-   - **Direct launchers & Apple Silicon Metal:** Register `unsloth_plugin.register()` / `mlx_plugin.register()`, or launch via `ample-mlx-server launch`, `ample-llama-server launch`, `ample-ollama launch`, or `ample-splash launch`. See [Inference servers & selection guide](/deployment/inference-servers) and [macOS Apple Silicon (arm64)](/deployment/macos).
-   - Records every weight file actually opened or pinned by the serving process (`weights_opened`, `outside`) into an Ed25519-signed `ample-model-load-record-v1` (`SignedLoadRecord`) signed by the **host/pod key** (`--host-keys`), and refuses post-seal weight or adapter mutations fail-closed.
-3. **Verify weights manifests and tamper resistance offline:**
-   ```bash
-   # Re-check local model directory against its pinned manifest (exit 0=MATCH, 1=MISMATCH, 2=REFUSED)
-   ample verify weights \
-     --receipt /var/lib/ample/receipts/receipt-01.json \
-     --manifest /var/lib/ample/manifests/weights-manifest.json \
-     --dir /data/models/my-model
-   ```
-   Flipping a single byte in any weight shard causes both manifest verification (`MISMATCH`) and engine startup sealing (`REFUSED`) to fail closed.
-
-## 03 Calibrated per-token `logprobs` rescoring (`ample model-proof logprobs`)
-
-Enabling `receipts-proxy --model-proof` (or explicitly passing `--inject-logprobs --top-logprobs 5 --capture-reasoning --logprobs-vault-dir ...`) records `logprobs_commitment` in call statement **labels** (preserving unmodified v1/v2 statement schemas), forwards both `X-Ample-Statement-Id` and `X-Ample-Call-Id`, captures reasoning proofs, and writes micro-nat `ample-proxy-logprobs-export-v1` files. When `RECEIPTS_PROXY_LOAD_RECORD_DIR` and `RECEIPTS_PROXY_CALL_RECORDS_DIR` are configured, verified `SignedLoadRecord` and TOPLOC evidence joins surface in **Tab `04 Trust & Settings`** and the conversation drawer of the [self-hosted Ample Console](/deployment/console-and-history) (proxy-reported `logprobs_commitment` alone is never mislabeled as a verified `SignedLoadRecord`).
+Use absolute paths for all keys and manifests:
 
 ```bash
-# 1. Convert proxy export to a signed logprobs call record
-ample model-proof logprobs convert-proxy-export \
-  --export /var/lib/ample/lp-vault/<UUID>.logprobs-vault.json \
-  --fingerprint <MANIFEST_ROOT_HEX64> \
-  --prompt-token-ids @/var/lib/ample/prompts/prompt-ids.json \
-  --cached-tokens 0 \
-  --signing-key /etc/ample/keys/host-weights.key \
-  --out /var/lib/ample/lp-records/call-01.json
-
-# 2. Calibrate tolerance policy from honest reference calls (MoE outlier ppm supported up to 200000; <=4 tokens always enforces 0 outliers)
-ample model-proof logprobs calibrate \
-  --records-dir /var/lib/ample/cal-records \
-  --host-keys /etc/ample/keys/host-keys.json \
-  --fingerprint <MANIFEST_ROOT_HEX64> \
-  --max-outlier-fraction-ppm 100000 \
-  --backend openai-echo --backend-dialect openai_echo \
-  --base-url http://reference-server:8000 --model primary \
-  --api-key-file /etc/ample/keys/ref-api.token \
-  --out /var/lib/ample/manifests/logprobs-policy.json
-
-# 3. Verify audited calls against reference weights (0=MATCH, 1=MISMATCH, 2=REFUSED)
-ample model-proof logprobs verify \
-  --records /var/lib/ample/audit-records \
-  --policy /var/lib/ample/manifests/logprobs-policy.json \
-  --host-keys /etc/ample/keys/host-keys.json \
-  --fingerprint <MANIFEST_ROOT_HEX64> \
-  --backend openai-echo --backend-dialect openai_echo \
-  --base-url http://reference-server:8000 --model primary \
-  --api-key-file /etc/ample/keys/ref-api.token
+python -m ample_receipts.keys generate --out /etc/ample/keys/model-proof-host.key
+python -m ample_receipts.keys public \
+  --key-file /etc/ample/keys/model-proof-host.key \
+  --out /etc/ample/keys/model-proof-host-keys.json
 ```
 
-Findings emitted on mismatch: `POSITION_OVER_THRESHOLD`, `OUTLIER_OVER_HARD_CAP`, `CALL_MEAN_OVER_THRESHOLD`, `BATCH_NLL_Z_OVER_THRESHOLD`, `TOKEN_OUT_OF_VOCAB`.
+### 2. Compute the offline weights manifest
 
-## 04 Detached cryptographic join (`ample model-proof join`)
+<Tabs>
+  <Tab title="vLLM / SGLang / Unsloth (.safetensors)">
+    ```bash
+    ample verify fingerprint /data/models/my-model --out /var/lib/ample/manifests/weights-manifest.json
+    ```
+  </Tab>
+  <Tab title="Apple Silicon MLX">
+    ```bash
+    ample-mlx-server fingerprint --model /data/models/mlx-model --out /var/lib/ample/manifests/mlx-manifest.json
+    ```
+  </Tab>
+  <Tab title="llama.cpp (.gguf)">
+    ```bash
+    ample-llama-server fingerprint --model /data/models/model.gguf --out /var/lib/ample/manifests/gguf-manifest.json
+    ```
+  </Tab>
+  <Tab title="Ollama (C5-Lite)">
+    ```bash
+    ample-ollama fingerprint --model qwen2.5:0.5b --models-dir /var/lib/ollama/models --sign --key-file /etc/ample/keys/model-proof-host.key --out /var/lib/ample/manifests/ollama-manifest.json
+    ```
+  </Tab>
+  <Tab title="Splash (C5-Lite)">
+    ```bash
+    ample-splash fingerprint --model-dir /data/models/splash-model --sign --key-file /etc/ample/keys/model-proof-host.key --out /var/lib/ample/manifests/splash-manifest.json
+    ```
+  </Tab>
+</Tabs>
 
-`call_join` (`ample-call-join-v1`) binds the call receipt to the weights and execution proofs (supporting `.safetensors`, `.gguf`, Ollama, and Splash manifests as well as `ample-toploc-call-v1` and `ample-toploc-call-cached-v1`) using **two distinct keys**:
+### 3. Enable Model Proof at engine startup
+
+- **Helm:** Set `--set modelProof.enabled=true --set modelProof.engine=<engine>` (`"sglang"`, `"vllm"`, `"unsloth"`, `"llama.cpp"`, `"ollama"`, `"mlx"`, or `"splash"`). For Apple Silicon native engines (`mlx`, `splash`) fronted by a K8s proxy/Console, also pass `--set modelProof.hybridMetadataOnly=true` (and keep `RECEIPTS_PROXY_MODEL_PROOF=false` for Splash).
+- **Ubuntu VM (`receipts-kit`):** Set `[model_proof] enabled = true` in `customer.toml` and install **both** `ample_receipts_service-*.whl` and `model-proof/ample_model_proof_hook-*.whl` into your inference engine venv (`sudo receipts-kit model-proof-env` prints the exact environment).
+- **Direct launchers & macOS Metal:** Register `unsloth_plugin.register()` / `mlx_plugin.register()`, or launch via `ample-mlx-server launch`, `ample-llama-server launch`, `ample-ollama launch`, or `ample-splash launch`.
+
+Startup sealing records every weight file opened or pinned by the serving process into an Ed25519-signed `ample-model-load-record-v1` (`SignedLoadRecord`) signed by `--host-keys`, and refuses post-seal weight or adapter mutations fail-closed.
+
+### 4. Verify weights manifests offline
+
+Re-check a local model directory against its pinned manifest (`0=MATCH`, `1=MISMATCH`, `2=REFUSED`):
+
+```bash
+ample verify weights \
+  --receipt /var/lib/ample/receipts/receipt-01.json \
+  --manifest /var/lib/ample/manifests/weights-manifest.json \
+  --dir /data/models/my-model
+```
+
+Flipping a single byte in any weight shard causes both manifest verification (`MISMATCH`) and engine startup sealing (`REFUSED`) to fail closed.
+
+## Detached cryptographic join (`ample model-proof join`)
+
+`call_join` (`ample-call-join-v1`) binds a call statement to the weights manifest and execution proofs (supporting `.safetensors`, `.gguf`, Ollama, and Splash manifests plus `ample-toploc-call-v1` and `ample-toploc-call-cached-v1`) using **two distinct keys**:
 - **Client key** (`--signing-key` / `--client-keys`): signs `statement` and `join_signature`.
 - **Host/pod key** (`--host-keys`): signs host-attested artifacts (`load_record`, optional `call_proof` [`TOPLOC_V1`/`TOPLOC_CACHED_V1`], and host-attested `logprobs_record` / `reasoning_proof`). All host-attested records must share the same pod `key_id` (`POD_KEY_MISMATCH` otherwise).
 
+Build the detached join (`0` written, `2` refused):
+
 ```bash
-# Build detached join (exit 0 written, 2 refused)
 ample model-proof join build \
   --statement /var/lib/ample/statements/call-statement.json \
   --signing-key /etc/ample/keys/client.key \
-  --host-keys /etc/ample/keys/host-keys.json \
+  --host-keys /etc/ample/keys/model-proof-host-keys.json \
   --load-record /var/lib/ample/load-records/load-record.json \
   --weights-manifest /var/lib/ample/manifests/weights-manifest.json \
   --logprobs-record /var/lib/ample/lp-records/call-01.json \
   --reasoning-proof /var/lib/ample/reas-proofs/<UUID>.reasoning-proof.json \
   --out /var/lib/ample/joins/call-join.json
+```
 
-# Verify offline (exit 0=MATCH, 1=MISMATCH, 2=REFUSED)
+Verify offline (`0=MATCH`, `1=MISMATCH`, `2=REFUSED`):
+
+```bash
 ample model-proof join verify \
   --join /var/lib/ample/joins/call-join.json \
   --client-keys /etc/ample/keys/client-public-keys.json \
-  --host-keys /etc/ample/keys/host-keys.json \
+  --host-keys /etc/ample/keys/model-proof-host-keys.json \
   --statement /var/lib/ample/statements/call-statement.json \
   --load-record /var/lib/ample/load-records/load-record.json \
   --weights-manifest /var/lib/ample/manifests/weights-manifest.json \
@@ -141,16 +142,63 @@ ample model-proof join verify \
   --reasoning-proof /var/lib/ample/reas-proofs/<UUID>.reasoning-proof.json
 ```
 
-## 05 `C5-Lite` live process weight verification (`v0.7.42`)
+## Deep dive: live process checks & calibrated `logprobs` rescoring
 
-For unpatched BYO inference engines (`llama-server`, `vLLM`, `SGLang`, `Ollama`), `receipts-proxy`'s `ByoModelAttester` hardens `C5-Lite` against post-seal backend swaps:
+<Accordion title="C5-Lite live process weight verification (Linux /proc/<pid>/maps & BYO engines)">
+  For unpatched BYO inference engines (`llama-server`, `vLLM`, `SGLang`, `Ollama`), `receipts-proxy`'s `ByoModelAttester` hardens `C5-Lite` against post-seal backend swaps:
 
-- **Linux `/proc/<pid>/maps` + `/proc/<pid>/fd` verification:** Because engines such as `llama-server` use `mmap`-then-`close` (leaving `0` open GGUF file descriptors in `/proc/<pid>/fd` while keeping the weight shards mapped in virtual memory), `ByoModelAttester` inspects `/proc/<pid>/maps` (including child runner processes) and verifies matching non-deleted `(st_dev, st_ino)` entries. A decoy server with zero mapped weight files is rejected.
-- **PID-change & inode-swap invalidation:** Each attested `LoadRecord` tracks `(path, size, mtime_ns, st_ino, st_dev)` plus `engine_pid` and `proc_maps_verified`. On engine restart, PID change, `os.replace()` inode swap, or unmapped weights, the stale `LoadRecord` is immediately invalidated and re-attested rather than reused across restarts.
-- **Graceful non-Linux / container fallback:** On macOS or inside containers without host PID namespace visibility, `ByoModelAttester` falls back to `(path, size, mtime_ns, st_ino, st_dev)` tracking and honestly records `proc_maps_verified="false"`.
-- **Authenticated upstream probes:** When `AMPLE_UPSTREAM_API_KEY` / `RECEIPTS_PROXY_UPSTREAM_API_KEY` is set, `ByoModelAttester` attaches `Authorization: Bearer <key>` on `/v1/models` and `/api/tags` probes without ever logging the secret.
+  - **Linux `/proc/<pid>/maps` + `/proc/<pid>/fd` verification:** Because engines such as `llama-server` use `mmap`-then-`close` (leaving `0` open GGUF file descriptors in `/proc/<pid>/fd` while keeping the weight shards mapped in virtual memory), `ByoModelAttester` inspects `/proc/<pid>/maps` (including child runner processes) and verifies matching non-deleted `(st_dev, st_ino)` entries. A decoy server with zero mapped weight files is rejected.
+  - **PID-change & inode-swap invalidation:** Each attested `LoadRecord` tracks `(path, size, mtime_ns, st_ino, st_dev)` plus `engine_pid` and `proc_maps_verified`. On engine restart, PID change, `os.replace()` inode swap, or unmapped weights, the stale `LoadRecord` is immediately invalidated and re-attested rather than reused across restarts.
+  - **Non-Linux / container fallback:** On macOS or inside containers without host PID namespace visibility, `ByoModelAttester` falls back to `(path, size, mtime_ns, st_ino, st_dev)` tracking and records `proc_maps_verified="false"`.
+  - **Authenticated upstream probes:** When `AMPLE_UPSTREAM_API_KEY` / `RECEIPTS_PROXY_UPSTREAM_API_KEY` is set, `ByoModelAttester` attaches `Authorization: Bearer <key>` on `/v1/models` and `/api/tags` probes without logging the secret.
+</Accordion>
 
-## 06 Honest architectural limits
+<Accordion title="Calibrated per-token logprobs rescoring (ample model-proof logprobs)">
+  On engines that support OpenAI `logprobs: true` (vLLM, SGLang, Unsloth, MLX, llama.cpp, Ollama — **not** Splash), enabling `receipts-proxy --model-proof` records `logprobs_commitment` in call statement labels, forwards `X-Ample-Statement-Id` and `X-Ample-Call-Id`, captures reasoning proofs, and writes micro-nat `ample-proxy-logprobs-export-v1` files. When `RECEIPTS_PROXY_LOAD_RECORD_DIR` and `RECEIPTS_PROXY_CALL_RECORDS_DIR` are configured, verified `SignedLoadRecord` and TOPLOC joins surface in **Tab `04 Trust & Settings`** and the conversation drawer of the [self-hosted Ample Console](/deployment/console-and-history).
+
+  **Step 1 — Convert a proxy export to a signed logprobs call record:**
+
+  ```bash
+  ample model-proof logprobs convert-proxy-export \
+    --export /var/lib/ample/lp-vault/<UUID>.logprobs-vault.json \
+    --fingerprint <MANIFEST_ROOT_HEX64> \
+    --prompt-token-ids @/var/lib/ample/prompts/prompt-ids.json \
+    --cached-tokens 0 \
+    --signing-key /etc/ample/keys/model-proof-host.key \
+    --out /var/lib/ample/lp-records/call-01.json
+  ```
+
+  **Step 2 — Calibrate tolerance policy from honest reference calls** (MoE outlier ppm supported up to `200000`; `<= 4` tokens always enforces `0` outliers):
+
+  ```bash
+  ample model-proof logprobs calibrate \
+    --records-dir /var/lib/ample/cal-records \
+    --host-keys /etc/ample/keys/model-proof-host-keys.json \
+    --fingerprint <MANIFEST_ROOT_HEX64> \
+    --max-outlier-fraction-ppm 100000 \
+    --backend openai-echo --backend-dialect openai_echo \
+    --base-url http://reference-server:8000 --model primary \
+    --api-key-file /etc/ample/keys/ref-api.token \
+    --out /var/lib/ample/manifests/logprobs-policy.json
+  ```
+
+  **Step 3 — Verify audited calls against reference weights (`0=MATCH`, `1=MISMATCH`, `2=REFUSED`):**
+
+  ```bash
+  ample model-proof logprobs verify \
+    --records /var/lib/ample/audit-records \
+    --policy /var/lib/ample/manifests/logprobs-policy.json \
+    --host-keys /etc/ample/keys/model-proof-host-keys.json \
+    --fingerprint <MANIFEST_ROOT_HEX64> \
+    --backend openai-echo --backend-dialect openai_echo \
+    --base-url http://reference-server:8000 --model primary \
+    --api-key-file /etc/ample/keys/ref-api.token
+  ```
+
+  Findings emitted on mismatch: `POSITION_OVER_THRESHOLD`, `OUTLIER_OVER_HARD_CAP`, `CALL_MEAN_OVER_THRESHOLD`, `BATCH_NLL_Z_OVER_THRESHOLD`, `TOKEN_OUT_OF_VOCAB`.
+</Accordion>
+
+## Honest architectural limits
 
 <Warning>
   Operators and auditors must understand where cryptographic proof stops and where host/network isolation takes over:

@@ -1,87 +1,161 @@
 ---
 title: "CLI reference"
-description: "Complete command reference for the unified ample CLI (including interactive ample setup), ample-receipts client CLI, ample-receipts-service CLI, ample-ctl, and license/usage utilities."
+description: "Complete command reference for the unified ample CLI, Docker Compose Kit CLI, ample-receipts Python SDK CLI, ample-receipts-service operator utilities, and packaged Model Proof launchers."
 ---
 
-Ample provides focused CLIs for each role — auditors, application developers, Kubernetes operators, and service administrators.
+Ample provides focused CLIs matched to your deployment method and role — operators, application developers, and offline auditors.
 
-## 01 Unified `ample` CLI and packaged Model Proof launchers
+## Which CLI should I use?
 
-Packaged in `ample-receipts-service` (`0.7.42`) and `model-proof/ample_model_proof_hook-*.whl` (`ample` is stdlib-only at import time with lazy subcommand dispatch):
-
-| Command | Delegates to | Purpose |
+| Environment or role | Command to run | Where to learn more |
 |---|---|---|
-| `ample status [--json]` | `ample/ops_cli.py` | Displays active Proof Ladder (`C2 → C3 → C4 → C5/C5-Lite`), license status, chain readiness, and every running Ample service (`running` / `starting` / `stopped`). |
-| `ample doctor [--json]` | `ample/ops_cli.py` (native) / `deploy/docker/ample` (Docker Kit) | Runs end-to-end health, compliance, and security diagnostics covering keys, license, PostgreSQL, ledger readiness, proxy upstream, TSA/WORM anchoring, wired harnesses, **Trust Boundary** file/same-UID warnings, and **Engine Lockdown** (`401`/`403`) probing. |
-| `ample open` | `ample/ops_cli.py` | Opens the self-hosted Ample Console (`http://127.0.0.1:8081/console`) in your default browser. |
-| `ample logs [service] [-f] [-n N]` | `ample/ops_cli.py` | Streams or tails logs for `receipts`, `console`, `proxy`, `anchor`, `minio`, or `engine`. |
-| `ample start \| stop \| restart` | `ample/ops_cli.py` | Starts, stops, or restarts Ample services (`--keep-engine` preserves a running inference server during restarts). |
-| `ample update [--force] [--with-setup]` | `ample/ops_cli.py` | Downloads and verifies the latest signed `service-v*` release using your saved pull token, runs DB migrations, and restarts services while preserving keys, license, receipts, and warm engines. |
-| `ample uninstall [--purge-data] [--drop-db]` | `ample/ops_cli.py` | Stops Ample services, restores `*.ample.bak` harness configs, and removes Ample runtime files while **preserving** keys, license, and receipts by default (pass `--purge-data` to delete `<prefix>` completely). |
-| `ample setup [flags]` | `ample/setup_wizard.py` | Interactive 5-step setup wizard (BYO-engine-first or managed engine, automatic harness wiring with `*.ample.bak` backups, `C3` TSA, `C4` WORM S3/R2 or local MinIO, Console admin, and health check). |
-| `ample version [--json]` | `ample/cli.py` | Prints `service`, `verifier`, and `client` component versions. |
-| `ample verify <subcmd> ...` | `ample_replay.verify` | Runs `bundle`, `reveal-call`, `agent-run`, `genesis-pin`, `fingerprint`, `weights`, or `export`. |
-| `ample reveal ...` | `ample_replay.verify reveal-call` | Convenience alias for verifying a selectively revealed call receipt part. |
-| `ample model-proof logprobs ...` | `ample.evidence.model_proof.logprobs_call` | `convert-proxy-export`, `calibrate`, and `verify` per-token logprobs. |
-| `ample model-proof join ...` | `ample.evidence.model_proof.call_join` | `build` and `verify` detached 6-artifact `ample-call-join-v1` proofs. |
-| `ample-mlx-server <fingerprint\|launch\|canary>` | `ample.evidence.model_proof.mlx_plugin` | Fail-closed Apple Silicon MLX (`mlx-lm`) launcher (`LoadRecord`, `mode: "mlx"`, `HF_HUB_OFFLINE=1`), LoRA `--adapter-path` hashing, hooked HTTP `MlxCallCapture` TOPLOC, and `MlxEngine` canaries. |
-| `ample-llama-server <launch\|fingerprint\|ingest-toploc>` | `ample.evidence.model_proof.llama_cpp_plugin` | Fail-closed `llama-server` launcher (`C5-Lite` GGUF `LoadRecord`), offline GGUF manifest fingerprinting, and optional HMAC-authenticated C++ TOPLOC sidecar ingestion. |
-| `ample-ollama <fingerprint\|launch\|canary\|verify-running>` | `ample.evidence.model_proof.ollama_plugin` | Fail-closed Ollama `C5-Lite` CLI: streaming SHA-256 OCI/GGUF blob verification, managed or `--attach` `LoadRecord`, single-model `/api/ps` digest check (requires `--host-keys`), and deterministic `seed`/`temperature=0` canaries. |
-| `ample-splash <fingerprint\|launch\|canary>` | `ample.evidence.model_proof.splash_plugin` | Fail-closed Splash (Inco AI) `C5-Lite` CLI: recursive weight + DFlash 2 draft-model attestation, automatic Hugging Face Hub cache zero-copy staging (`cp -cL` on macOS / hardlinks on Linux), automatic `--model-dir` + `--offline` passthrough, `/v1/models` verification, and OpenAI/Anthropic canaries. |
-| `ample k8s ...` | `deploy/receipts-k8s/cli.py` | `build-context`, `init-secrets`, and `render` for raw Kubernetes manifests (exits `2` outside a source checkout). |
-| `ample usage-report <generate\|verify> ...` | `ample_receipts.usage_report` | Generates and verifies air-gapped zero-plaintext monthly usage reports (`ample.usage-report.v1`). |
-| `ample console-user <add\|list\|set-role\|disable\|enable\|reset-password>` | `ample_receipts.console.cli` | Manages local self-hosted Ample Console user accounts. |
+| **macOS / Ubuntu (`install.sh`)** | `ample` | [Quickstart](/quickstart), [macOS Apple Silicon](/deployment/macos) |
+| **Docker Compose Kit** | `./ample` inside the kit directory (or symlinked `ample`) | [Docker Compose](/deployment/docker-compose) |
+| **Ubuntu VM (`receipts-kit`)** | `sudo receipts-kit` | [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit) |
+| **Python SDK app developer** | `ample-receipts` | [Python SDK](/sdk/python-client) |
+| **Offline auditor** | `ample verify` or `python3 -I -B -m ample_replay.verify` | [Offline verifier](/verification/offline-verifier) |
 
-### `ample setup` scriptable flags
+## 01 Unified `ample` CLI and Model Proof launchers
+
+Packaged in `ample-receipts-service` (`0.7.42`) and the Model Proof wheel (`ample_model_proof_hook-*.whl`):
+
+| Command | Purpose |
+|---|---|
+| `ample status [--json]` | Displays the active Proof Ladder (`C2 → C3 → C4 → C5/C5-Lite`), license status, ledger readiness, and every Ample service (`running`, `starting`, or `stopped`). |
+| `ample doctor [--json]` | Runs end-to-end health, compliance, and security diagnostics covering keys, offline license, PostgreSQL, ledger readiness, capture proxy upstream, TSA/WORM anchoring, wired harnesses, Trust Boundary checks, and Engine Lockdown (`401`/`403`) probing. |
+| `ample open` | Opens the self-hosted Ample Console (`http://127.0.0.1:8081/console`) in your default browser. |
+| `ample logs [service] [-f] [-n N]` | Streams or tails logs for `receipts`, `console`, `proxy`, `anchor`, `minio`, or `engine`. |
+| `ample start \| stop \| restart` | Starts, stops, or restarts Ample services (`--keep-engine` preserves a running inference server during restarts). |
+| `ample update [--force] [--with-setup]` | Downloads and verifies the latest signed `service-v*` release using your saved pull token, runs database migrations, and restarts services while preserving keys, license, receipts, and running engines. See [Update & uninstall](/deployment/update-and-uninstall). |
+| `ample uninstall [--purge-data] [--drop-db]` | Stops Ample services, restores `*.ample.bak` agent harness configs, and removes Ample runtime files while **preserving** keys, license, and receipts by default (pass `--purge-data` to delete the installation directory completely). |
+| `ample setup [flags]` | Interactive 5-step setup wizard: BYO-engine or managed engine, automatic agent harness wiring with `*.ample.bak` backups, `C3` TSA, `C4` WORM S3 / S3-compatible Object Lock or local MinIO/RustFS, Console admin bootstrap, and health check. |
+| `ample version [--json]` | Prints installed `service`, `verifier`, and `client` component versions. |
+| `ample bucket-check [--probe] [--listing-out DIR]` | Verifies `C4` WORM S3 / S3-compatible Object Lock (`COMPLIANCE`) retention and optionally exports an auditor bucket listing. See [Auditor bucket verification](/verification/auditor-bucket). |
+| [`ample verify <subcmd>`](/verification/offline-verifier) | Offline tamper-evident verification for `bundle`, `reveal-call`, `agent-run`, `genesis-pin`, `fingerprint`, `weights`, and `export`. |
+| [`ample reveal <args>`](/verification/offline-verifier) | Convenience alias for `ample verify reveal-call` to verify one selectively revealed call receipt part. |
+| [`ample model-proof logprobs <subcmd>`](/verification/model-proof) | Converts proxy exports (`convert-proxy-export`), calibrates thresholds (`calibrate`), and verifies per-token logprobs (`verify`). |
+| [`ample model-proof join <subcmd>`](/verification/model-proof) | Builds (`build`) and offline-verifies (`verify`) detached `ample-call-join-v1` proofs linking a call receipt to model-proof evidence. |
+| [`ample usage-report <generate\|verify>`](/deployment/usage-reporting) | Generates and offline-verifies air-gapped, zero-plaintext monthly usage reports (`ample.usage-report.v1`). |
+| [`ample console-user <subcmd>`](/deployment/console-and-history) | Manages local self-hosted Ample Console accounts (`add`, `list`, `set-role`, `disable`, `enable`, `reset-password`). |
+| [`ample-mlx-server <fingerprint\|launch\|canary>`](/verification/model-proof) | Fail-closed Apple Silicon MLX inference launcher that hashes weights (and optional LoRA adapters), emits a signed startup `LoadRecord`, captures per-call activation proofs, and runs deterministic canary checks. |
+| [`ample-llama-server <launch\|fingerprint\|ingest-toploc>`](/verification/model-proof) | Fail-closed `llama.cpp` launcher that hashes GGUF model files, records a signed `C5-Lite` `LoadRecord`, and ingests optional per-call TOPLOC sidecars for `C5`. |
+| [`ample-ollama <fingerprint\|launch\|canary\|verify-running>`](/verification/model-proof) | Fail-closed Ollama `C5-Lite` wrapper that verifies on-disk model blobs via SHA-256, writes a signed `LoadRecord`, checks the running model digest, and runs deterministic canary checks. |
+| [`ample-splash <fingerprint\|launch\|canary>`](/verification/model-proof) | Fail-closed Splash (Inco AI) `C5-Lite` launcher that hashes model weights (and optional draft model weights), stages Hugging Face caches cleanly, enforces offline loading, and runs canary checks. |
+
+Check live service health and Proof Ladder coverage, or run a full offline bundle check:
+
+```bash
+ample status
+ample doctor --json
+```
+
+Verify an exported audit bundle offline with pinned keys:
+
+```bash
+ample verify bundle ./audit-bundle --ledger-keys ./ledger-public.json --client-keys ./client-keys.json
+```
+
+### `ample setup` scriptable flags (`install.sh` / native CLI)
 
 | Flag | Purpose |
 |---|---|
-| `--prefix <dir>` | Override Ample installation root (macOS default `~/Library/Application Support/Ample`) |
-| `--engine <name>` | Select inference engine (`splash`, `mlx`, `llama.cpp`, `ollama`, `vllm`, `sglang`, `unsloth`, `hosted`) |
-| `--engine-mode <byo\|managed>` | `byo` (default — keep running your own engine normally) or `managed` (Ample supervises the inference engine with model-proof wrappers) |
-| `--model-dir <path>` | Local model directory (HF Hub caches auto-staged for Splash) |
-| `--draft-model-dir <path>` | Optional DFlash 2 draft model directory for Splash |
-| `--harness <name>` | Repeatable agent harness target (`pi`, `splash-pi`, `claude-code`, `codex`, `hermes`, `cursor`, `aider`, `opencode`, `cline`) |
-| `--tsa <preset\|url>` | `C3` RFC 3161 TSA (`digicert` default, `freetsa`, or custom URL) |
-| `--c4-mode <mode>` | `C4` WORM anchoring mode: `s3` (AWS S3 / R2 Object Lock), `minio` (local single-host WORM MinIO), or `skip` |
-| `--s3-bucket`, `--s3-region`, `--s3-endpoint` | Target bucket, region, and optional custom S3/R2 endpoint for `--c4-mode s3` |
-| `--admin-email`, `--admin-password-env` | Non-interactive Ample Console admin user bootstrap |
-| `--yes`, `--dry-run` | Non-interactive defaults or dry-run preview without writing files |
-| `--undo-harnesses` | Restore all backed-up (`*.ample.bak`) agent harness configs cleanly |
-| `--upstream-api-key`, `--[no-]lockdown-engine` | *(Docker Kit `setup.py`)* Configure or auto-generate `AMPLE_UPSTREAM_API_KEY` so `receipts-proxy` authenticates to the inference server and direct calls receive `401` |
+| `--prefix <dir>` | Override the Ample installation root (macOS default: `~/Library/Application Support/Ample`; Linux default: `~/.local/ample`). |
+| `--engine <name>` | Select the inference engine (`splash`, `mlx`, `llama.cpp`, `ollama`, `vllm`, `sglang`, `unsloth`, `hosted`). |
+| `--engine-mode <byo\|managed\|endpoint>` | `byo` (default — keep managing your own engine normally), `managed` (Ample supervises the engine with model-proof wrappers), or `endpoint` (custom upstream URL). |
+| `--upstream-url <url>` | Explicit OpenAI-compatible upstream URL when using `--engine-mode byo` or `endpoint`. |
+| `--hosted-provider <name>` | Hosted API provider when `--engine hosted` (default: `openai`). |
+| `--model-dir <path>` | Local model directory, GGUF path, or Ollama model directory. |
+| `--model-name <name>` | Model name or tag (for example, an Ollama model reference or Splash served model ID). |
+| `--draft-model-dir <path>` | Optional speculative draft model directory for Splash. |
+| `--harness <name>` | Repeatable or comma-separated agent harness target (`splash-pi`, `pi`, `claude-code`, `codex`, `hermes`, `cursor`, `aider`, `opencode`, `cline-roo`, `auto`, `none`). |
+| `--install-run-id-hooks` | Generate optional deterministic `X-Ample-Run-Id` hooks for supported harnesses (`pi`, Claude Code). |
+| `--tsa <preset\|url>` | `C3` RFC 3161 TSA (`digicert` default, `freetsa`, `skip`, or a custom `http(s)://` URL). |
+| `--c4-mode <mode>` | `C4` WORM anchoring mode: `s3` (AWS S3 / S3-compatible Object Lock), `minio` (local single-host WORM), or `skip`. |
+| `--s3-bucket`, `--s3-region`, `--s3-endpoint`, `--s3-retention-days` | Target bucket, region, optional custom S3-compatible endpoint, and `COMPLIANCE` retention days for `--c4-mode s3`. |
+| `--admin-email`, `--admin-password-env` | Non-interactive Ample Console admin bootstrap (reads password from the named environment variable). |
+| `--yes` (`-y`), `--dry-run` | Accept defaults non-interactively, or preview the setup plan without writing files. |
+| `--undo-harnesses` (`--undo`) | Restore all backed-up (`*.ample.bak`) agent harness configs cleanly. |
+
+Non-interactive native setup example with DigiCert `C3` timestamping and an S3 `C4` Object Lock bucket:
+
+```bash
+ample setup --engine ollama --engine-mode byo --tsa digicert --c4-mode s3 --s3-bucket ample-worm-prod --s3-region eu-north-1 --yes
+```
+
+### Docker Compose Kit `setup.py` flags
+
+The Docker Compose Kit includes its own `setup.py` bootstrapper alongside `docker-compose.yml` and `./ample`. These flags are specific to `python3 setup.py` inside the Docker Compose Kit (not `ample setup`):
+
+| Flag | Purpose |
+|---|---|
+| `--engine-mode <gguf-c5\|byo-c5-lite\|remote>` | Select containerized GGUF `C5`, host BYO `C5-Lite`, or remote upstream mode. |
+| `--upstream-api-key <secret\|auto>` | Configure or auto-generate `AMPLE_UPSTREAM_API_KEY` so `receipts-proxy` authenticates to the inference server. |
+| `--lockdown-engine` / `--no-lockdown-engine` | Enable or disable upstream Engine Lockdown (auto-enabled for `gguf-c5`, optional for BYO `llama-server`/vLLM so direct unproxied calls receive `401`). |
+| `--gpu` / `--no-gpu` | Enable NVIDIA CUDA override or force CPU mode for `gguf-c5`. |
+| `--force`, `--no-start`, `--out <path>` | Overwrite an existing `.env`, skip `docker compose up`, or write `.env` to a custom path. |
+
+Bootstrap the Docker Compose Kit with auto-generated Engine Lockdown credentials:
+
+```bash
+python3 setup.py --license ./ample-license.json --engine-mode byo-c5-lite --lockdown-engine --upstream-api-key auto
+```
 
 ## 02 Client SDK CLIs (`ample-receipts-client`)
+
+Installed via `pip install ample-receipts-client` for application developers integrating tamper-evident receipts directly into Python workloads. See [Python SDK](/sdk/python-client).
 
 | Command | Purpose |
 |---|---|
 | `ample-receipts init --dir DIR --tenant T --service-url URL --api-key-file FILE --ledger-keys FILE [--ca-file FILE]` | Initializes `receipts.json`, `client.key` (`0600`), and `salt.key` (`0600`). |
-| `ample-receipts status --dir DIR [--offline]` | Reports folder health, spool backlog, and key status. |
+| `ample-receipts status --dir DIR [--offline]` | Reports client directory health, SQLite spool backlog, and key status. |
 | `ample-receipts handover --dir DIR --out DIR2` | Exports public `ledger-keys.json`, `client-keys.json`, and merged `held-acks.jsonl` across both `spool.sqlite` and `tool-spool.sqlite`. |
-| `python -m ample_receipts_client.held_acks --spool FILE [...] --out FILE` | Merges held acks from one or more spools (`0600`, refuses overwrite). |
-| `python -m ample_receipts_client.reveal ...` | Writes a single-part selective reveal folder (`receipt.txt`, `<part>.bin/.json`, `<part>.salt`). |
-| `python -m ample_receipts_client.run_reveal ...` | Writes an `ample-agent-run-manifest-1` or `-2` reveal directory for `agent-run`. |
-| `python -m ample_receipts_client.submit PAIRS ...` | After-the-fact batch submission of v1 statements from JSONL request/response pairs. |
-| `python -m ample_receipts_client.demo <init\|run\|handover> ...` | Self-contained mock demo runner for testing a receipts service end to end. |
+| `python3 -m ample_receipts_client.held_acks --spool FILE [...] --out FILE` | Merges held acknowledgements from one or more SQLite spools (`0600`, refuses to overwrite). |
+| [`python3 -m ample_receipts_client.reveal`](/verification/offline-verifier) | Writes a single-part selective reveal folder (`receipt.txt`, `<part>.bin`/`.json`, `<part>.salt`). |
+| [`python3 -m ample_receipts_client.run_reveal`](/verification/agent-runs) | Writes an `ample-agent-run-manifest-1` or `-2` reveal directory for offline `agent-run` verification. |
+| `python3 -m ample_receipts_client.submit PAIRS ...` | Submits after-the-fact v1 statements from JSONL request/response pairs. |
+| `python3 -m ample_receipts_client.demo <init\|run\|handover> ...` | Self-contained mock demo runner for testing a receipts service end to end. |
+
+Initialize a Python SDK client directory and check its spool status:
+
+```bash
+ample-receipts init --dir ./ample-client --tenant acme-prod --service-url http://127.0.0.1:8480 --api-key-file /run/secrets/tenant.token --ledger-keys ./ledger-public.json
+ample-receipts status --dir ./ample-client
+```
+
+Export an auditor handover directory containing pinned public keys and held acknowledgements:
+
+```bash
+ample-receipts handover --dir ./ample-client --out ./auditor-handover
+```
 
 ## 03 Receipts service & platform CLIs
 
-| Command | Purpose |
-|---|---|
-| `python -m ample_receipts.service <serve\|open\|check\|version> [--live-database]` | Runs FastAPI server (`--host 127.0.0.1 --port 8480`), opens/checks ledger readiness, or prints service/schema version (`--live-database` required on PG port `5432`). |
-| `python -m ample_receipts.keys <generate\|public\|rotate\|api-key\|api-key-revoke>` | Generates Ed25519 signing keys (`0600`) and public key sets (`0644`), rotates ledger keys, and manages unscoped or least-privilege `--scope` tenant API keys. |
-| `python -m ample_receipts.anchor_service tsa-pin ...` | Fetches and pins an RFC 3161 TSA signing certificate (`C3`). |
-| `python -m ample_receipts.anchor_service bucket-check --config FILE [--probe] [--listing-out DIR]` | Verifies `C4` S3/R2/MinIO `COMPLIANCE` Object Lock bucket and exports auditor `--bucket-listing`. |
-| `python -m ample_receipts.history.purge [--ttl-days N] [--dry-run] [--limit N] [--live-database]` | Purges expired searchable history payloads (`created_at < now - TTL`) and unreferenced `>256 KiB` blobs while keeping immutable ledger tables `INTACT` (reads `--ttl-days` or `AMPLE_HISTORY_PAYLOAD_TTL_DAYS`). |
-| `python -m ample_receipts.support bundle --live-database --out FILE [--journal-days 7]` | Produces a zero-secret `0600` JSON diagnostic bundle for support (default `7` days, range `1..90`). |
-| `sudo receipts-kit <subcmd>` | All 25 Ubuntu 24.04 VM kit operational commands. See [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit). |
-| `<prefix>/bin/ample-ctl <subcmd>` | Native macOS Apple Silicon (`arm64`) control wrapper (`version`, `init-keys`, `db-upgrade`, `ledger-open`, `check`, `start`, `stop`, `status`, `anchor {start\|stop\|status\|run-once}`, `engine {start\|stop\|status}`). See [macOS Apple Silicon (arm64)](/deployment/macos). |
-
-## 04 Source-checkout / operator diagnostic tools
-
-*(Available in an Ample source repository checkout; not packaged inside customer service wheels.)*
+<Note>
+  **Why you see `python -I` and `--live-database` in operator commands:**
+  - **`python -I` (isolated mode)** tells Python to ignore user site-packages, the current working directory, and `PYTHONPATH`/`PYTHON*` environment variables so verification and service commands run strictly against the installed release environment.
+  - **`--live-database`** is a built-in safety interlock required whenever `AMPLE_RECEIPTS_DATABASE_URL` resolves to PostgreSQL's default port `5432`. It prevents development or test commands from accidentally touching a production ledger; commercial installers pass it automatically.
+</Note>
 
 | Command | Purpose |
 |---|---|
-| `python -m ops.macos_kernel_smoke [--dry-run\|--live]` | Source-checkout / operator diagnostic tool for Apple Silicon kernel parity (`mlx-lm`, `pytorch-mps`, `llama.cpp`, `splash`, `ollama`; CPU-only `--dry-run` by default). |
-| `python -m ops.license.license_cli <keygen\|mint\|verify\|inspect>` | Source-checkout / ISRM Labs operator utility for offline Ed25519 license keypair generation, minting, verification, and inspection. |
-| `python -m ops.release.macos_bundle --out-dir DIR [--tag TAG] [--dry-run]` | Source-checkout / release-builder tool for producing checksummed `ample-receipts-service-<version>-macos-arm64.tar.gz` bundles on Apple Silicon. |
+| `python -I -m ample_receipts.service <serve\|open\|check\|version> [--live-database]` | Runs the HTTP receipts service (`--host 127.0.0.1 --port 8480`), opens or checks ledger readiness, or prints service and schema versions. |
+| `python -I -m ample_receipts.keys <generate\|public\|rotate\|api-key\|api-key-revoke>` | Generates Ed25519 ledger signing keys (`0600`) and public key sets (`0644`), rotates ledger keys, and manages unscoped or least-privilege `--scope` tenant API keys. See [Security & keys](/deployment/security-and-keys). |
+| [`python -I -m ample_receipts.anchor_service tsa-pin`](/deployment/ubuntu-vm-kit) | Fetches and pins an RFC 3161 TSA signing certificate for `C3` timestamping. |
+| [`python -I -m ample_receipts.anchor_service bucket-check --config FILE [--probe] [--listing-out DIR]`](/verification/auditor-bucket) | Verifies `C4` S3 / S3-compatible Object Lock (`COMPLIANCE`) bucket settings and exports an auditor `--bucket-listing`. |
+| `python -I -m ample_receipts.history.purge [--ttl-days N] [--dry-run] [--limit N] [--live-database]` | Purges expired searchable history payloads (`created_at < now - TTL`) and unreferenced `>256 KiB` blobs while keeping immutable ledger tables `INTACT`. See [Console & history](/deployment/console-and-history). |
+| [`python -I -m ample_receipts.support bundle --live-database --out FILE [--journal-days 7]`](/releases/support-policy) | Produces a zero-secret `0600` JSON diagnostic bundle for support (default `7` days, range `1..90`). |
+| [`sudo receipts-kit <subcmd>`](/deployment/ubuntu-vm-kit) | All 25 Ubuntu 24.04 VM kit operational commands. |
+| [`<prefix>/bin/ample-ctl <subcmd>`](/deployment/macos) | Native macOS Apple Silicon (`arm64`) service control wrapper (`version`, `init-keys`, `db-upgrade`, `ledger-open`, `check`, `start`, `stop`, `status`, `anchor`, `engine`). |
+
+Check ledger readiness and schema version against your live PostgreSQL database:
+
+```bash
+python3 -I -m ample_receipts.service check --live-database
+python3 -I -m ample_receipts.service version --database --live-database
+```
+
+Preview a 90-day searchable history payload TTL purge without modifying rows:
+
+```bash
+python3 -I -m ample_receipts.history.purge --ttl-days 90 --dry-run --live-database
+```

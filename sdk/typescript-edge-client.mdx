@@ -1,63 +1,63 @@
 ---
 title: "TypeScript & Edge Client SDK"
-description: "Zero-plaintext TypeScript client (single-file ample-receipts-edge.mjs bundle & local tarball) for Cloudflare Workers (workerd), Deno, Vercel Edge, Lovable runner.server.ts, and Node.js, with opt-in payload upload, 1x 5xx retry, and Runtime Attestation."
+description: "Zero-plaintext TypeScript client for Cloudflare Workers, Deno, Vercel Edge, Lovable, and Node.js with runtime attestation."
 ---
 
 `@isrm/ample-receipts-client` (`0.1.0`, Apache-2.0) is a zero-plaintext TypeScript client built for serverless and edge runtimes (**Cloudflare Workers / `workerd`**, **Lovable `runner.server.ts`**, **Deno**, **Vercel Edge**, **Supabase Edge Functions**, and **Node.js 20+**).
 
-Its runtime has **zero Node built-ins** and requires **zero `nodejs_compat` flags** — it is verified directly inside real Cloudflare `workerd` (`compatibilityFlags: []`) using only standard Web Crypto (`crypto.subtle`), `fetch`, `TextEncoder`, and `crypto.randomUUID()`, with a single pure-JS cryptographic dependency (`@noble/ed25519`) inlined into the single-file edge bundle.
+Its runtime uses **zero Node built-ins** and requires **zero `nodejs_compat` flags** — it relies solely on standard Web Crypto (`crypto.subtle`), `fetch`, `TextEncoder`, and `crypto.randomUUID()`, with `@noble/ed25519` inlined into the single-file edge bundle.
 
-## 01 Bundle delivery (single-file drop-in or local tarball)
+## Install & bundle delivery
 
-Choose the packaging model that fits your edge runtime (the package is distributed as a deterministic signed/checksummed single-file edge archive or local tarball from `sdk/typescript/`, not via public npm):
+Obtain the signed single-file edge archive (`ample-receipts-edge-0.1.0.tar.gz` and `ample-receipts-edge-0.1.0.tar.gz.sha256`) or the local npm tarball (`isrm-ample-receipts-client-0.1.0.tgz`) from your Ample release artifacts.
 
 <Tabs>
   <Tab title="Single-file edge bundle (Recommended — Workers, Lovable, Deno)">
-    Build the deterministic single-file edge archive from `sdk/typescript/` (contains `ample-receipts-edge.mjs`, byte-identical standalone `ample-receipts-edge.d.ts` & `ample-receipts-edge.d.mts` with zero relative imports and zero Node built-ins, `LICENSE`, `README.md`, and `SHA256SUMS`):
+    Verify the archive checksum, unpack it, and copy `ample-receipts-edge.mjs` plus its standalone type definitions (`ample-receipts-edge.d.mts`) into your project (for example `src/vendor/`):
 
     ```bash
-    cd sdk/typescript
-    npm ci
-    npm run build && npm run bundle:single && npm run pack:edge
-    # Produces dist/ample-receipts-edge-0.1.0.tar.gz and dist/ample-receipts-edge-0.1.0.tar.gz.sha256
+    shasum -a 256 -c ample-receipts-edge-0.1.0.tar.gz.sha256
+    tar -xzf ample-receipts-edge-0.1.0.tar.gz
+    mkdir -p src/vendor
+    cp ample-receipts-edge-0.1.0/ample-receipts-edge.mjs src/vendor/
+    cp ample-receipts-edge-0.1.0/ample-receipts-edge.d.mts src/vendor/
     ```
 
-    Verify the archive checksum (`shasum -a 256 -c dist/ample-receipts-edge-0.1.0.tar.gz.sha256`), unpack it, copy `ample-receipts-edge.mjs` and `ample-receipts-edge.d.mts` into your project (for example `src/vendor/`), and import directly:
+    Import directly with zero bundler configuration:
 
     ```ts
     import { AmpleEdgeClient } from "./vendor/ample-receipts-edge.mjs";
     ```
   </Tab>
   <Tab title="Local npm tarball (Node 20+, monorepos, bundlers)">
-    To install via `package.json` without a public registry dependency, pack a clean local tarball from `sdk/typescript/`:
-
-    ```bash
-    cd sdk/typescript && npm pack
-    # Produces isrm-ample-receipts-client-0.1.0.tgz
-    ```
-
-    Install the local tarball in your application repository:
+    Install the release tarball directly in your application repository:
 
     ```bash
     npm install ./isrm-ample-receipts-client-0.1.0.tgz
     ```
 
-    Import the standard ESM entry point or the self-contained edge entry point:
+    Import the standard ESM entry point (or the self-contained `@isrm/ample-receipts-client/edge` entry point):
 
     ```ts
     import { AmpleEdgeClient, InMemorySequenceStore } from "@isrm/ample-receipts-client";
-    // Or import the self-contained single-file edge bundle directly:
-    // import { AmpleEdgeClient } from "@isrm/ample-receipts-client/edge";
     ```
   </Tab>
 </Tabs>
 
-## 02 One-time key generation & introduction (`ample-ts-init`)
+<Accordion title="Building from source (if you have repository access)">
+  ```bash
+  cd sdk/typescript
+  npm ci
+  npm run build && npm run bundle:single && npm run pack:edge
+  ```
+  This outputs `dist/ample-receipts-edge-0.1.0.tar.gz` and `dist/ample-receipts-edge-0.1.0.tar.gz.sha256`. Run `npm pack` in `sdk/typescript` to build `isrm-ample-receipts-client-0.1.0.tgz`.
+</Accordion>
 
-Generate a dedicated Ed25519 client signing key and 32-byte tenant `SaltKey` once from a trusted admin workstation, introduce the client public key to your `ample-receipts-service`, and store the secrets in your edge runtime's secret manager:
+## One-time key generation & introduction (`ample-ts-init`)
+
+Generate an Ed25519 client signing key and 32-byte tenant `SaltKey` once from a trusted admin workstation, introduce the public key to your `ample-receipts-service`, and store the secrets in your edge runtime's secret manager:
 
 ```bash
-# Preferred: supply the API key via --api-key-file or AMPLE_API_KEY env var
 npx ample-ts-init \
   --tenant acme-eu \
   --service-url https://receipts.internal.example \
@@ -67,32 +67,27 @@ npx ample-ts-init \
 
 What `ample-ts-init` does:
 - Generates a fresh Ed25519 client key pair and 32-byte tenant `SaltKey`.
-- When `--out <dir>` is passed, pre-checks that none of the target files exist, writes all three key files (`client-signing-key.json`, `salt-key.json`, and `client-keys.json`) with `0600` (`O_EXCL | O_NOFOLLOW`, `fsync`) **before** introducing the key, and **suppresses raw `client_private_key` and `salt_key` from stdout** (both default and `--json` output) unless `--print-secrets` is explicitly passed.
-- Sends a signed `ample-call-key-introduction-v1` possession proof to `POST /v1/client-keys/introductions` (skip with `--no-introduce`; add `--json` for machine-readable output; `--service-url` falls back to `AMPLE_SERVICE_URL`, and authentication prefers `--api-key-file <path>` or `AMPLE_API_KEY` over `--api-key`).
-- When `--out` is omitted or `--print-secrets` is explicitly passed, prints the three environment secrets to configure in your edge runtime (`AMPLE_TENANT`, `AMPLE_CLIENT_PRIVATE_KEY`, `AMPLE_SALT_KEY`).
+- With `--out <dir>`, verifies none of the target files exist, writes `client-signing-key.json`, `salt-key.json`, and `client-keys.json` with `0600` permissions (refusing to overwrite existing files or follow symlinks, and flushing safely to disk) **before** introducing the key, and suppresses private/salt secrets from stdout unless `--print-secrets` is passed.
+- Sends a signed `ample-call-key-introduction-v1` possession proof to `POST /v1/client-keys/introductions` (skip with `--no-introduce`; add `--json` for machine-readable output).
+- When `--out` is omitted or `--print-secrets` is passed, prints `AMPLE_TENANT`, `AMPLE_CLIENT_PRIVATE_KEY`, and `AMPLE_SALT_KEY` for your runtime secret manager.
 
 <Warning>
-  **Secret handling:** By default with `--out`, `ample-ts-init` writes `0600` key files without printing private or salt keys to stdout. Passing `--print-secrets` outputs raw `client_private_key` and `salt_key` material — **never run `--print-secrets` in CI logs, shared terminals, or screen shares**, and prefer `--api-key-file` or the `AMPLE_API_KEY` environment variable over `--api-key` so your API token does not appear in process lists or shell history.
+  Never pass `--print-secrets` in CI logs or shared terminals. Always provide your API key via `--api-key-file` or `AMPLE_API_KEY` rather than `--api-key` so tokens never appear in process lists or shell history.
 </Warning>
 
 <Note>
-  **Deployment prerequisites:**
-  1. **HTTPS endpoint for external edge runtimes:** Serverless platforms (Cloudflare Workers, Lovable, Vercel Edge, Deno Deploy) require an **HTTPS TLS-terminating reverse proxy or tunnel** in front of `ample-receipts-service`. `AmpleEdgeClient` enforces `https:` by default (plain `http:` is rejected for non-loopback hosts unless `allowInsecureHttp: true` is explicitly set for local testing) and refuses HTTP redirects fail-closed using `redirect: "manual"` with explicit `3xx` / `opaqueredirect` rejection (compatible with Cloudflare `workerd` without `fetch_redirect_error` so Bearer tokens never leak across redirects).
-  2. **Zero-plaintext by default + optional payload upload:** `recordTurn()` defaults to `storePayload: false` and **never** calls `POST /v1/history/payloads` unless you explicitly opt in per statement or call `uploadHistoryPayload()`. If `ample-receipts-service` runs in commitments-only mode (`AMPLE_HISTORY_STORE_PAYLOADS=false`), `POST /v1/history/payloads` returns `404` and the client reports `{ status: "DISABLED", httpStatus: 404 }` cleanly without losing the `ACKED` receipt.
-  3. **Node-only bootstrap CLI:** `ample-ts-init` (`src/cli.ts`) is **never** imported by the library runtime or `ample-receipts-edge.mjs`. You can also introduce or rotate keys programmatically from any runtime with `await client.introduceClientKey()` and `await client.rotateClientKey(newPrivateKey)`.
+  **Edge prerequisites:** Serverless runtimes require an **HTTPS** endpoint in front of `ample-receipts-service` (`AmpleEdgeClient` rejects non-loopback `http:` unless `allowInsecureHttp: true` is set, and rejects HTTP redirects fail-closed so Bearer tokens never leak). `ample-ts-init` is Node-only and is never bundled into `ample-receipts-edge.mjs`; you can also introduce or rotate keys programmatically with `client.introduceClientKey()` and `client.rotateClientKey(newPrivateKey)`.
 </Note>
 
-## 03 Zero-plaintext in-memory hashing (`recordTurn`) & Cloudflare Workers `ctx.waitUntil`
+## Zero-plaintext hashing (`recordTurn`) & Cloudflare Workers
 
-`recordTurn()` computes all 11 `schema_version: "2"` part commitments (`request_body`, `request_head`, `upstream`, `response_body`, `response_head`, `upstream_request_id`, `parsed_answer`, `reported_model`, `usage`, `tool_calls`, `tool_results`) with per-part HKDF-SHA256 salts **strictly in memory**, folds them into an RFC 9162 Merkle root, and signs the canonical JCS statement with Ed25519.
-
-`POST /v1/statements` **always** stays strictly zero-plaintext regardless of `storePayload`: only the base64url statement and Ed25519 signature ever enter the ledger submission.
+`recordTurn()` computes all 11 `schema_version: "2"` part commitments (`request_body`, `request_head`, `upstream`, `response_body`, `response_head`, `upstream_request_id`, `parsed_answer`, `reported_model`, `usage`, `tool_calls`, `tool_results`) with per-part HKDF-SHA256 salts **strictly in memory**, folds them into an RFC 9162 Merkle root, and signs the canonical statement with Ed25519. Plaintext never enters `POST /v1/statements`.
 
 ```ts
-// Example: Cloudflare Worker (workerd, compatibilityFlags: []) / Lovable / Deno / Vercel Edge
 import { AmpleEdgeClient } from "./vendor/ample-receipts-edge.mjs";
 
 export interface EdgeEnv {
+  OPENAI_API_KEY: string;
   AMPLE_SERVICE_URL: string;
   AMPLE_API_KEY: string;
   AMPLE_TENANT: string;
@@ -100,8 +95,6 @@ export interface EdgeEnv {
   AMPLE_SALT_KEY: string;
 }
 
-// Pass your runtime's secret bindings: Cloudflare Workers `fetch(req, env, ctx)`,
-// Deno `Deno.env.toObject()`, or Node 20+ environment map.
 export function createAmpleClient(env: EdgeEnv) {
   return new AmpleEdgeClient({
     serviceUrl: env.AMPLE_SERVICE_URL,
@@ -110,248 +103,154 @@ export function createAmpleClient(env: EdgeEnv) {
     clientPrivateKey: env.AMPLE_CLIENT_PRIVATE_KEY, // 64-char hex Ed25519 seed
     saltKey: env.AMPLE_SALT_KEY,                    // 64-char hex 32-byte salt key
     defaultLabels: { env: "prod", service: "email-agent" },
-    timeoutMs: 7_000,                               // fits inside Workers' ctx.waitUntil budget
-    captureLimitBytes: 16 * 1024 * 1024,            // default/min 16 MiB (MUST-36)
+    timeoutMs: 7_000,                               // shared budget inside ctx.waitUntil
+    captureLimitBytes: 16 * 1024 * 1024,            // default and minimum 16 MiB
   });
 }
 
-export async function runAgentTurn(
-  ample: AmpleEdgeClient,
-  params: {
-    runId: string;
-    stepIndex: number;
-    upstreamUrl: string;
-    requestBodyText: string; // Exact serialized UTF-8 string/Uint8Array sent on the wire
-    upstreamStatus: number;
-    upstreamHeaders: Headers;
-    responseText: string;
-    toolResultValue?: unknown;
-    storePayload?: boolean;  // Optional per-statement opt-in (default: false)
-  },
-) {
-  // Plaintext prompt, email body, and model reply are hashed in memory before
-  // POST /v1/statements. Tip: pass the exact serialized string/Uint8Array sent
-  // on the wire so future Selective Reveal matches wire bytes byte-for-byte.
-  const result = await ample.recordTurn({
-    request: {
-      method: "POST",
-      url: params.upstreamUrl,
-      headers: { "content-type": "application/json" },
-      body: params.requestBodyText,
-    },
-    response: {
-      status: params.upstreamStatus,
-      headers: params.upstreamHeaders,
-      body: params.responseText,
-    },
-    runId: params.runId,
-    stepIndex: params.stepIndex,
-    storePayload: params.storePayload ?? false,
-    timeoutMs: 7_000, // Shared deadline across attempt 1, 1x 5xx retry, and optional payload upload
-    ...(params.toolResultValue !== undefined
-      ? { toolResults: [{ id: "tool_1", value: params.toolResultValue }] }
-      : {}),
-  });
-
-  if (result.submission.outcome !== "ACKED") {
-    throw new Error(`Receipt submission not ACKED: ${result.submission.outcome}`);
-  }
-
-  return {
-    statementId: result.statementId,
-    receiptId: result.receiptId,
-    statementSha256: result.statementSha256,
-    payloadUpload: result.payloadUpload,
-  };
-}
-
-// Non-blocking Cloudflare Workers pattern using ctx.waitUntil(...)
 export default {
   async fetch(request: Request, env: EdgeEnv, ctx: ExecutionContext): Promise<Response> {
     const ample = createAmpleClient(env);
-    // ... call upstream LLM and build `upstreamResp` ...
+    const upstreamUrl = "https://api.openai.com/v1/chat/completions";
+    const serializedRequestBody = await request.text();
+
+    const upstreamResp = await fetch(upstreamUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${env.OPENAI_API_KEY}`,
+      },
+      body: serializedRequestBody,
+    });
+    const responseBodyText = await upstreamResp.text();
+
+    // Pass the exact serialized request/response strings sent on the wire
+    // so future Selective Reveal matches wire bytes byte-for-byte.
     ctx.waitUntil(
-      runAgentTurn(ample, {
-        runId: "run-42",
-        stepIndex: 1,
-        upstreamUrl: "https://api.openai.com/v1/chat/completions",
-        requestBodyText: serializedRequestBody,
-        upstreamStatus: upstreamResp.status,
-        upstreamHeaders: upstreamResp.headers,
-        responseText: responseBodyText,
-      }).catch((err) => console.error("ample receipt failed", err)),
+      ample
+        .recordTurn({
+          request: {
+            method: "POST",
+            url: upstreamUrl,
+            headers: { "content-type": "application/json" },
+            body: serializedRequestBody,
+          },
+          response: {
+            status: upstreamResp.status,
+            headers: upstreamResp.headers,
+            body: responseBodyText,
+          },
+          runId: "run-42",
+          stepIndex: 1,
+          storePayload: false,
+          timeoutMs: 7_000,
+        })
+        .then((res) => {
+          if (res.submission.outcome !== "ACKED") {
+            console.error(`ample receipt not ACKED: ${res.submission.outcome}`);
+          }
+        })
+        .catch((err) => console.error("ample receipt failed", err)),
     );
-    return new Response(responseBodyText, { status: upstreamResp.status });
+
+    return new Response(responseBodyText, {
+      status: upstreamResp.status,
+      headers: { "content-type": upstreamResp.headers.get("content-type") ?? "application/json" },
+    });
   },
 };
 ```
 
-Key `recordTurn()` capabilities, retries, and client options:
-- **Automatic 1x retry without `SequenceStore` (and with `SequenceStore`):** `recordTurn()` automatically retries `POST /v1/statements` **once** on HTTP `5xx` or transient network/`fetch` errors using the **byte-identical** signed `statement` and `client_signature` (idempotent on the service via `by_hash`) — both in stateless ephemeral isolate mode and when a `SequenceStore` is configured. Client `4xx` errors and already-timed-out requests are never retried.
-- **Shared `timeoutMs` deadline budget:** A single `timeoutMs` budget (client default `10_000` ms, or overridden per call such as `timeoutMs: 7_000` inside Cloudflare Workers' `ctx.waitUntil(...)`) spans attempt 1, the automatic 1x retry, and any optional payload upload so background Workers never overrun execution limits.
-- **Verified in real Cloudflare `workerd`:** Tested directly against real `workerd` Web Crypto + `fetch` (`compatibilityFlags: []`, zero `node:*`, zero `nodejs_compat`), including `redirect: "manual"` with explicit `3xx` / `opaqueredirect` refusal.
-- **Wire-kind classification & `GENERATE_CONTENT` streaming parity (`schema_version: "2"`):** Automatically classifies `CHAT_COMPLETIONS`, `RESPONSES`, `MESSAGES`, native Google Vertex / Gemini `GENERATE_CONTENT` (`:generateContent` / `:streamGenerateContent`), or `OPAQUE` from `request.method` + `request.url` (or accepts an explicit `wireKind`). Full `GENERATE_CONTENT` extraction — including **blocking JSON, `?alt=sse` SSE streams, and default chunked JSON-array streams**, `parsed_answer`, `reported_model`, `usage`, `tool_calls`, and unified MUST-188/189 `tool_results` (`{"id", "sha256"}`) — is supported in `schema_version: "2"` and matches the Python SDK and `receipts-proxy` **byte-for-byte**.
-- **Exact wire-byte matching for Selective Reveal:** Passing the exact serialized request string or `Uint8Array` sent to the upstream provider (rather than a re-serialized object) ensures `request_body` commitments match wire bytes byte-for-byte during future Selective Reveal.
-- **Hardened client options (`AmpleEdgeClientOptions`):** Supports `timeoutMs` (default `10_000` ms across `fetch()` and body read), `captureLimitBytes` (default and minimum `16_777_216` bytes / `16 MiB`; oversized bodies become `NOT_CAPTURED`), and `allowInsecureHttp` (default `false`; requires `https:` for all non-loopback service URLs). Secrets are held in ES2022 `#private` fields and never exposed via `toString()` or `toJSON()`.
-- **Transport failures & HTTP errors:** Pass `response: null` when no HTTP response arrived (`terminal: "TRANSPORT_FAILURE"`, marking response parts `NO_RESPONSE`); HTTP `4xx`/`5xx` statuses automatically record `terminal: "HTTP_ERROR"`.
-- **SDK field overrides:** When using a high-level provider SDK where you already hold parsed fields, pass optional `parsedAnswer`, `reportedModel`, `usage`, `toolCalls`, `toolResults`, `upstreamRequestId`, `claimedTimes`, or `extraCredentialQueryNames`.
-- **Signed run labels:** `runId`, `stepIndex`, and `toolCallId` are formatted and validated via `agentRunLabels` (`labels` are signed inside the statement; never put end-user PII inside `labels`).
+Key `recordTurn()` guarantees:
+- **Automatic 1x idempotent retry:** Retries `POST /v1/statements` once on HTTP `5xx` or transient network errors using the byte-identical signed payload (deduplicated safely by statement hash on the server) within the shared `timeoutMs` budget. Never retries `4xx` errors or already-expired deadlines.
+- **Full provider & streaming parity (`schema_version: "2"`):** Auto-classifies `CHAT_COMPLETIONS`, `RESPONSES`, `MESSAGES`, native Google Vertex / Gemini `GENERATE_CONTENT` (blocking JSON, `?alt=sse`, and chunked JSON-array streams), or `OPAQUE`, including unified `{"id", "sha256"}` `tool_results` matching the Python SDK and `receipts-proxy` byte-for-byte.
+- **Hardened defaults:** Private keys live in ES2022 `#private` fields and are omitted from `toString()` / `toJSON()`. Pass `response: null` on upstream transport failures (`TRANSPORT_FAILURE`); `4xx`/`5xx` statuses record `HTTP_ERROR`. Bodies exceeding `captureLimitBytes` (minimum `16 MiB`) record `NOT_CAPTURED`.
 
-### Opt-in per-statement payload upload & `uploadHistoryPayload()`
+### Opt-in payload upload (`storePayload` / `uploadHistoryPayload`)
 
-By default (`storePayload` omitted or `false`), `recordTurn()` never touches `POST /v1/history/payloads` and `result.payloadUpload` is `undefined`.
+By default (`storePayload: false`), `recordTurn()` never calls `POST /v1/history/payloads`. When searchable Console history is enabled (`AMPLE_HISTORY_STORE_PAYLOADS=true`), either set `storePayload: true` in `recordTurn()` or call `ample.uploadHistoryPayload({ statementId, requestBody, responseBody, ... })` afterward.
 
-When your deployment enables searchable history in Ample Console (`AMPLE_HISTORY_STORE_PAYLOADS=true`) and you want to store plaintext for a specific turn:
+Payload upload **never throws and never loses an `ACKED` receipt**. Inspect `result.payloadUpload?.status`:
 
-1. **Inline opt-in via `recordTurn({ ..., storePayload: true })`:** After `POST /v1/statements` returns `ACKED`, `AmpleEdgeClient` uploads raw base64-encoded bodies (`request_body_b64`, `response_body_b64`), committed JSON parts (`request_head`, `upstream`, `response_head`, `upstream_request_id`, `parsed_answer`, `reported_model`, `usage`, `tool_calls`, `tool_results`), metadata (`labels`, `run_id`, `step_index`, `tool_call_id`), and derived HKDF `part_salts` to `POST /v1/history/payloads`.
-2. **Explicit upload via `client.uploadHistoryPayload(...)`:** Call `uploadHistoryPayload()` separately after a turn is acknowledged (automatically derives HKDF `part_salts` from `saltKey` whenever `partSalts` is omitted):
-
-```ts
-const upload = await ample.uploadHistoryPayload({
-  statementId: turn.statementId,
-  requestBody: serializedRequestBody,
-  responseBody: upstreamResponseText,
-  labels: { env: "prod", service: "email-agent" },
-  runId: "run-email-triage-42",
-  stepIndex: 1,
-  // Optional: requestHead, upstream, responseHead, upstreamRequestId,
-  // parsedAnswer, reportedModel, usage, toolCalls, toolResults,
-  // parentRunId, parentToolCallId, runCorrelation, toolCallId,
-  // reasoning, modelProof, partSalts, timeoutMs
-});
-```
-
-**Fail-safe return contract (`HistoryPayloadUploadResult`):** Payload upload **never throws and never loses an `ACKED` receipt**. Inspect `result.payloadUpload` (or the return value of `uploadHistoryPayload()`):
-
-| `status` | `httpStatus` | Meaning & fields |
+| `status` | `httpStatus` | Meaning |
 |---|---|---|
-| `"STORED"` | `200` | Service verified every part against the sealed ledger commitments and stored the payload (`{ status: "STORED", httpStatus: 200, statementId, verified: true, blobCount?, compression? }`). |
-| `"DISABLED"` | `404` | Target `ample-receipts-service` runs in commitments-only mode (`AMPLE_HISTORY_STORE_PAYLOADS=false`); handled gracefully (`{ status: "DISABLED", httpStatus: 404, statementId, errorToken }`). |
-| `"SKIPPED"` | `null` | Upload was skipped (`{ status: "SKIPPED", httpStatus: null, statementId, reason: "STATEMENT_NOT_ACKED" \| "NO_COMMITTED_PARTS" }`). |
-| `"ERROR"` | `number \| null` | Upload failed (e.g., `403 INSUFFICIENT_SCOPE`, `422 PAYLOAD_COMMITMENT_MISMATCH`, timeout, or network error); the `ACKED` receipt remains valid (`{ status: "ERROR", httpStatus, statementId, errorToken, message }`). |
+| `"STORED"` | `200` | Service verified every part against the sealed ledger commitments and stored the payload. |
+| `"DISABLED"` | `404` | Service is running in commitments-only mode (`AMPLE_HISTORY_STORE_PAYLOADS=false`); handled cleanly. |
+| `"SKIPPED"` | `null` | Skipped because the statement was not `ACKED` or had no committed parts. |
+| `"ERROR"` | `number \| null` | Upload failed (for example `403`, `422`, or network timeout); the `ACKED` receipt remains intact. |
 
-## 04 Ephemeral edge isolates vs. pluggable `SequenceStore`
+## Ephemeral isolates vs. pluggable `SequenceStore`
 
-Serverless and edge runtimes often lack durable local disks for SQLite spools. `AmpleEdgeClient` supports two sequencing modes:
-
-1. **Ephemeral isolate mode (default when `sequenceStore` is omitted):**
-   - Every `recordTurn()` generates a fresh UUIDv4 `instance_id` with `seq: 1` and `prev_statement_sha256: null`.
-   - Safe for stateless Workers, Deno Deploy, Vercel Edge, and Lovable edge functions with zero external state dependencies.
-   - **Trade-off:** Because each invocation is its own single-element instance, a crashed isolate that never calls `POST /v1/statements` leaves no intra-instance sequence hole.
-2. **Contiguous per-instance chains (`SequenceStore`):**
-   - Pass any custom `SequenceStore` backed by Cloudflare Durable Objects / KV, Upstash Redis, PostgreSQL / Supabase, or DynamoDB — or use `InMemorySequenceStore` for long-lived processes and tests:
+- **Ephemeral isolate mode (default):** Every `recordTurn()` creates a fresh UUIDv4 `instance_id` with `seq: 1` and `prev_statement_sha256: null`. Requires zero external state, ideal for stateless Workers and Edge Functions.
+- **Contiguous per-instance chains (`SequenceStore`):** Pass `InMemorySequenceStore` (for long-lived processes/tests) or a custom `SequenceStore` backed by Durable Objects, KV, Redis, or PostgreSQL to maintain continuous per-instance sequence chains across invocations:
 
 ```ts
-import {
-  AmpleEdgeClient,
-  type SequenceStore,
-  type SequenceState,
-} from "@isrm/ample-receipts-client";
+import { AmpleEdgeClient, type SequenceStore, type SequenceState } from "@isrm/ample-receipts-client";
 
-const kvSequenceStore: SequenceStore = {
+const durableSequenceStore: SequenceStore = {
   async next(tenant: string): Promise<SequenceState> {
-    // Load { instanceId, lastSeq, lastSha256 } atomically from your durable store
     const row = await loadSequenceRow(tenant);
-    return {
-      instanceId: row.instanceId,
-      seq: row.lastSeq + 1,
-      prevStatementSha256: row.lastSha256,
-    };
+    return { instanceId: row.instanceId, seq: row.lastSeq + 1, prevStatementSha256: row.lastSha256 };
   },
   async commit(tenant, { instanceId, seq, statementSha256 }) {
     await saveSequenceRow(tenant, { instanceId, lastSeq: seq, lastSha256: statementSha256 });
   },
 };
-
-const ample = new AmpleEdgeClient({
-  serviceUrl: env.AMPLE_SERVICE_URL,
-  apiKey: env.AMPLE_API_KEY,
-  tenant: env.AMPLE_TENANT,
-  clientPrivateKey: env.AMPLE_CLIENT_PRIVATE_KEY,
-  saltKey: env.AMPLE_SALT_KEY,
-  sequenceStore: kvSequenceStore,
-});
 ```
 
-*(When `sequenceStore` is configured, `AmpleEdgeClient` serializes concurrent `next() -> sign -> submit -> commit()` operations per `(sequenceStore, tenant)` in strict FIFO invocation order, performs one idempotent retry of the identical signed bytes on transient 5xx/network failures within the shared `timeoutMs` deadline, and verifies `submission.statement_sha256` before committing sequence state.)*
+`AmpleEdgeClient` serializes concurrent `next() -> sign -> submit -> commit()` operations per `(sequenceStore, tenant)` in FIFO order and verifies `statement_sha256` before committing state.
 
-## 05 Step 2: Runtime Attestation & verdict commitments
+## Runtime Attestation & policy verdicts
 
-After recording a turn, external control rooms, policy gateways, or approval services can verify receipt status in real time and bind zero-plaintext policy verdicts (`ample-verdict-commitment-v1`) directly to the receipt:
+Control rooms, policy gateways, and approval services can inspect live receipt status and bind zero-plaintext policy verdicts (`ample-verdict-commitment-v1`) directly to a receipt:
 
 ```ts
-const ample = createAmpleClient(env);
-const turn = await runAgentTurn(ample, {
-  runId: "run-email-triage-42",
-  stepIndex: 1,
-  upstreamUrl:
-    "https://europe-west4-aiplatform.googleapis.com/v1/projects/acme/locations/europe-west4/publishers/google/models/gemini-2.5-pro:generateContent",
-  requestBodyText: serializedRequestBody,
-  upstreamStatus: 200,
-  upstreamHeaders: upstreamResponse.headers,
-  responseText: upstreamResponseText,
-});
+// 1. Live C2 status check (GET /v1/attestation/verify)
+const verified = await ample.verifyAttestation({ statementId: turn.statementId });
 
-// 1. Synchronous local C2 verification & status check (GET /v1/attestation/verify)
-const verified = await ample.verifyAttestation({
-  statementId: turn.statementId,
-  // or: receiptId, or runId (+ optional stepIndex)
-});
-// verified.c2_verified, verified.chain_status ("INTACT" | "TAMPERED" | "NOT_FOUND"),
-// verified.anchor_recorded, verified.tsa_anchor_recorded, verified.worm_anchor_recorded,
-// verified.model_proof_tier ("c5" | "c5-lite" | "none"), verified.verdicts,
-// verified.trust_anchor === false
-
-// 2. Poll ordered zero-plaintext attestation events (GET /v1/attestation/events)
+// 2. Poll ordered zero-plaintext events (GET /v1/attestation/events)
 const feed = await ample.pollAttestationEvents({ afterSeq: 0, limit: 50 });
-// feed.events: Array<{ event_type: "RECEIPT_ACKED" | "VERDICT_COMMITTED", seq, receipt_id, ... }>
-// feed.next_after_seq, feed.has_more
 
 // 3. Commit a policy verdict bound to the receipt (POST /v1/attestation/verdicts)
 const verdictResp = await ample.submitVerdict({
-  statementId: turn.statementId, // or receiptId
-  runId: "run-email-triage-42",
+  statementId: turn.statementId,
+  runId: "run-42",
   stepIndex: 1,
   verdict: "ALLOW", // "ALLOW" | "DENY" | "ESCALATE"
   policyId: "outbound-email-guard",
   policyVersion: "2026.12.1",
   verdictSourceId: "control-room-eu-1",
-  // Provide exactly one of `verdictPayloadSha256` (64-hex) OR `verdictPayload`
-  // (canonicalized and SHA-256 hashed in memory; raw payload never sent):
-  verdictPayload: {
-    rule: "pii_and_domain_check",
-    decision: "ALLOW",
-    evaluated_at: "2026-12-26T01:00:00Z",
-  },
+  // Canonicalized and SHA-256 hashed in memory; raw payload is never sent:
+  verdictPayload: { rule: "pii_and_domain_check", decision: "ALLOW" },
 });
-// verdictResp.commitment: signed `ample-verdict-commitment-v1` document
 ```
 
 <Note>
-  **`trust_anchor: false` on runtime attestation:** `verifyAttestation()` and `pollAttestationEvents()` reflect the receipts service's own live state (`c2_verified` and whether TSA/WORM anchors have been recorded). Independent `C3` and `C4` verification always requires running the offline verifier (`ample_replay.verify`) with out-of-band pinned `--keys`, `--client-keys`, `--tsa-cert`, and `--bucket-listing`.
+  **`trust_anchor: false` on runtime attestation:** `verifyAttestation()` and `pollAttestationEvents()` reflect the receipts service's live state. Independent `C3` and `C4` verification always requires running the offline verifier (`ample_replay.verify`) with out-of-band pinned keys, TSA certificates, and bucket listings.
 </Note>
 
-## 06 Verification levels achieved & explicit non-claims
+## Verification levels & explicit non-claims
 
-Receipts produced by `@isrm/ample-receipts-client` are byte-for-byte compatible with `ample-receipts-service` and the Apache-2.0 stdlib offline verifier (`ample_replay.verify`):
+Statements emitted by `@isrm/ample-receipts-client` (`schema_version: "2"`, `capture_basis: "REPORTED_AFTER_THE_FACT"`, `hold: "OFF"`) achieve **`C1`** (client signature), **`C2`** (ledger chain), **`C3`** (RFC 3161 TSA), and **`C4`** (independent `COMPLIANCE` WORM bucket) in the offline verifier.
 
-| Property | Behavior in `@isrm/ample-receipts-client` |
+**Explicit boundaries:**
+- **After-the-fact reporting:** Proves what your edge runtime committed and signed, not that the upstream provider sent those bytes or that no unrecorded calls occurred.
+- **Hosted closed-weight APIs:** Stop at `C4` (`reported_model` only; `C5` model weight proof applies only to self-hosted open-weight engines).
+- **Stateless lost tails:** Without a durable spool or `SequenceStore`, a function that crashes before `POST /v1/statements` completes leaves no trace.
+- **Self-reported timestamps:** `claimed_times` come from the runtime clock; independent upper-bound existence time comes from `C3` TSA anchoring.
+
+## Key API summary
+
+| Export / Method | Role |
 |---|---|
-| **Schema & capture fields** | `schema_version: "2"`, `capture_basis: "REPORTED_AFTER_THE_FACT"`, `hold: "OFF"` |
-| **Offline proof levels achieved** | **`C1`** (client Ed25519 signature), **`C2`** (chained on your ledger), **`C3`** (RFC 3161 TSA timestamp), **`C4`** (independent S3/R2 Object Lock `COMPLIANCE` WORM bucket) |
-| **Hosted closed-weight models** | OpenAI, Anthropic, and Google Vertex / Gemini hosted APIs stop at **`C4`** (`reported_model` only; never claims `C5` model weight identity) |
-
-**Explicit non-claims (tamper-evident engineering boundaries):**
-- **After-the-fact reporting:** Statements are marked `REPORTED_AFTER_THE_FACT` with `hold: "OFF"`. A receipt proves what your edge runtime committed and signed, not that the upstream LLM provider actually sent those bytes or that no unrecorded calls occurred.
-- **Hosted model weights:** Hosted APIs do not expose model weights or hidden-state activations; `C5` / `C5-Lite` model proof applies only to self-hosted open-weight engines.
-- **Stateless edge lost tails:** Without a durable local spool or persistent `SequenceStore`, a function that crashes or times out before `POST /v1/statements` completes leaves no trace in the ledger.
-- **Self-reported timestamps:** `claimed_times` come from the edge runtime clock; independent upper-bound existence time comes from `C3` RFC 3161 TSA anchoring.
-
-## 07 Exported API summary
-
-- **Client & sequencing:** `AmpleEdgeClient`, `AmpleHttpError`, `InMemorySequenceStore`, `DEFAULT_LIBRARY`, `DEFAULT_TIMEOUT_MS`, `DEFAULT_CAPTURE_LIMIT_BYTES`, `MIN_CAPTURE_LIMIT_BYTES`, `AmpleEdgeClientOptions`, `SequenceStore`, `SequenceState`, `RecordTurnInput`, `RecordTurnResult`, `HistoryPayloadUploadResult`, `AttestationVerifyQuery`, `AttestationVerifyResponse`, `AttestationEventsResponse`, `SubmitVerdictInput`, `SubmitVerdictResponse`.
-- **Ed25519 keys & signatures:** `generateClientKeyPair`, `clientKeyPairFromSeed`, `createClientPublicKey`, `keyIdFor`, `isWeakPublicKey`, `signStatement`, `verifyStatementSignature`, `createKeyIntroductionRequest`, `createKeyRotationRequest`, `verifyKeyIntroductionRequest`, `clientKeysFileText`, `parseClientSigningKeyFile`.
-- **Salts, commitments & Merkle:** `SaltKey`, `hkdfSha256`, `deriveSalt`, `byteCommitment`, `jsonCommitment`, `merkleTreeHash`, `contentRoot`, `inclusionProof`, `verifyInclusion`, `sha256Hex`.
-- **Restricted JCS & statements:** `jcsEncode`, `jcsStringify`, `checkJcs`, `isPlainObject`, `JsonDepthError`, `encodeStatement`, `parseStatement`, `checkStatement`, `statementSha256`, `checkReveal`, `resultFingerprint`, `computeReplyParts`, `computeToolResultsPart`, `classifyWireKind`, `hasSseTerminator`, `USAGE_METADATA_FIELDS`, `agentRunLabels`, `labelForm`, `checkLabels`.
+| `new AmpleEdgeClient(options)` | Main edge client (enforces HTTPS, `16 MiB` min capture limit, `#private` keys, shared `timeoutMs`). |
+| `client.recordTurn(input)` | Hashes request/response parts in memory, signs canonical v2 statement, submits with 1x 5xx retry, optionally uploads payload. |
+| `client.uploadHistoryPayload(input)` | Uploads commitment-verified plaintext payload to `POST /v1/history/payloads` fail-safely. |
+| `client.verifyAttestation(query)` | Queries `GET /v1/attestation/verify` for live `C2`, anchor, model-proof, and verdict status (`trust_anchor: false`). |
+| `client.pollAttestationEvents(opts)` | Streams ordered `RECEIPT_ACKED` / `VERDICT_COMMITTED` events from `GET /v1/attestation/events`. |
+| `client.submitVerdict(input)` | Hashes and binds a zero-plaintext `ALLOW` / `DENY` / `ESCALATE` policy verdict (`ample-verdict-commitment-v1`). |
+| `client.introduceClientKey()` / `rotateClientKey()` | Programmatic client-key introduction and rotation from any JS runtime. |
+| `InMemorySequenceStore` / `SequenceStore` | Optional contiguous per-instance sequence chaining across invocations. |
+| `SaltKey`, `generateClientKeyPair`, `signStatement`, `checkReveal`, `contentRoot`, `jcsEncode` | Low-level cryptographic, commitment, Merkle, and restricted-JCS primitives for custom tooling. |
 
 See [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr), [Ample Receipt Spec v1.0.0](/verification/receipt-spec-v1), and [Service HTTP API](/api/service-endpoints).

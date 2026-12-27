@@ -3,9 +3,18 @@ title: "Findings and troubleshooting reference"
 description: "Complete reference of bundle, chain, signature, anchor, genesis, bucket, and call-ledger finding tokens emitted by ample-receipts-verifier."
 ---
 
-Whenever `ample_replay.verify bundle` exits `1` (`FINDINGS`), every defect is named by an exact closed finding token. Use this reference to diagnose why a bundle failed or why receipts landed at `NONE` / `C1` / `C2` instead of `C3` / `C4`.
+Whenever `ample_replay.verify bundle` exits `1` (`FINDINGS`), every defect is named by an exact closed finding token. Use this reference to diagnose why a bundle failed or why receipts landed at `NONE`, `C1`, or `C2` instead of `C3` or `C4`.
 
-## 01 Bundle and manifest findings (`BundleFindingKind`)
+<Tip>
+  **Top 5 setup findings & quick fixes:**
+  1. **`ANCHOR_TSA_UNTRUSTED`** — The TSA signer certificate is missing or mismatched. Pass `--tsa-cert /path/to/tsa-root.der` (repeatable for multiple TSAs) matching the TSA that stamped the ledger.
+  2. **`CLIENT_KEY_NOT_IN_AUDITOR_FILE`** — A call receipt was signed by a client key not listed in `--client-keys` (drops the receipt to `NONE`). Re-export `client-keys.json` via `ample-receipts handover` or include the rotated client public key out of band.
+  3. **`BUCKET_NOT_WRITE_ONCE`** — S3/MinIO bucket lacks versioning `Enabled` or uses `GOVERNANCE` Object Lock instead of **`COMPLIANCE`**. Recreate the bucket with Object Lock `COMPLIANCE` and confirm with `ample bucket-check --probe`.
+  4. **`HELD_ACK_DIFFERS`** — A receipt in the exported bundle disagrees with the customer's locally held acknowledgement in `--held-acks`. Indicates ledger tampering, a rewrite, or pointing `--held-acks` at the wrong tenant/export.
+  5. **`CALL_RECEIPT_MALFORMED`** — Corrupt statement payload or a version mismatch (for example, verifying `schema_version: "2"` or `GENERATE_CONTENT` receipts with an older verifier). Upgrade `ample-receipts-verifier` or inspect the bundle's receipt line for corruption.
+</Tip>
+
+## Bundle and manifest findings (`BundleFindingKind`)
 
 | Token | Meaning |
 |---|---|
@@ -18,12 +27,45 @@ Whenever `ample_replay.verify bundle` exits `1` (`FINDINGS`), every defect is na
 | `TRACE_MATERIAL_IN_BUNDLE`, `BUNDLE_FILE_UNEXPECTED` | Unexpected trace or extra file inside bundle. |
 | `WEIGHTS_*` (`WEIGHTS_FILE_UNEXPECTED`, `WEIGHTS_FILE_UNREFERENCED`, `WEIGHTS_MANIFEST_*`, `WEIGHTS_STATEMENT_*`) | Missing, malformed, misnamed, or mismatched weights manifest/statement bundled with weights receipts. |
 
-## 02 Chain and signature findings (`ChainDefectKind` & `SignatureDefectKind`)
+## Chain defects (`ChainDefectKind`)
 
-- **Chain defects:** `CHAIN_HASH_MISMATCH`, `LINK_MISMATCH`, `MISSING_GENESIS`, `UNEXPECTED_GENESIS`, `FORK`, `SEQUENCE_NOT_INCREASING`, `DUPLICATE_RECEIPT`, `RECEIPT_MISSING`, `RECEIPT_HASH_DISAGREES`, `RECEIPT_TEXT_MISMATCH`, `RECEIPT_TEXT_UNENCODABLE`.
-- **Signature defects:** `MALFORMED_NOTICE`, `DUPLICATE_INTRODUCTION`, `KEY_ID_MISMATCH`, `WEAK_KEY`, `UNTRUSTED_KEY`, `ROTATION_BEFORE_INTRODUCTION`, `ROTATION_FROM_WRONG_KEY`, `BAD_ROTATION_PROOF`, `SIGNED_BEFORE_INTRODUCTION`, `V3_BEFORE_INTRODUCTION`, `UNSIGNED`, `UNSUPPORTED_ALGORITHM`, `WRONG_KEY`, `BAD_SIGNATURE`, `PRODUCER_KEY_MISMATCH`, `ORPHAN_SIGNATURE`, `MISSING_INTRODUCTION`.
+| Token | Meaning | Likely cause / next step |
+|---|---|---|
+| `CHAIN_HASH_MISMATCH` | Stored `chain_hash` does not equal recomputed `ample-ledger-chain-v1` hash. | Tampered `ledger.jsonl` row (`seq`, `payload_hash`, `prev_hash`, `receipt_id`, or timestamp altered). Re-export from DB or treat bundle as altered. |
+| `LINK_MISMATCH` | Row's `prev_hash` does not match the previous row's `chain_hash`. | Deleted, inserted, or reordered ledger link between events. Inspect the named `seq` and its predecessor. |
+| `MISSING_GENESIS` | First row in `ledger.jsonl` has a non-absent `prev_hash`. | Partial/truncated export starting mid-chain rather than from genesis. Export the full tenant ledger. |
+| `UNEXPECTED_GENESIS` | A row after the first has an absent `prev_hash`. | Two ledgers concatenated or ledger reset appended to an existing export. Separate exports by tenant/ledger. |
+| `FORK` | `prev_hash` was already used by an earlier row. | Branched ledger history or duplicate event appended off an older link. Treat as integrity violation and inspect DB state. |
+| `SEQUENCE_NOT_INCREASING` | Row's `seq` is less than or equal to the previous row's `seq`. | Out-of-order or duplicate `ledger.jsonl` rows (verifier deliberately refuses to sort). Re-export ordered by `seq`. |
+| `DUPLICATE_RECEIPT` | Same `receipt_id` appears in more than one ledger event. | Corrupted export or DB uniqueness violation. Inspect `ledger_events` for duplicate `receipt_id`. |
+| `RECEIPT_MISSING` | No row in `receipts.jsonl` matches the event's `receipt_id`. | Incomplete export or pruned receipt row. Re-export inside a single read-only snapshot (`ample verify export`). |
+| `RECEIPT_HASH_DISAGREES` | Receipt row's stored `payload_hash` differs from the ledger event's `payload_hash`. | Mismatched or altered row in `receipts.jsonl` vs. `ledger.jsonl`. Treat as tampering or corrupt export. |
+| `RECEIPT_TEXT_MISMATCH` | SHA-256 of the stored `canonical_payload` text does not match `payload_hash`. | One or more bytes of the receipt text were altered after sealing (for example a 1-byte tamper edit). |
+| `RECEIPT_TEXT_UNENCODABLE` | Stored `canonical_payload` contains invalid UTF-8 (such as a lone surrogate). | Corrupted receipt text in `receipts.jsonl`. Investigate storage/export corruption. |
 
-## 03 Anchor, genesis, and bucket findings (`C3` & `C4`)
+## Signature defects (`SignatureDefectKind`)
+
+| Token | Meaning | Likely cause / next step |
+|---|---|---|
+| `MALFORMED_NOTICE` | Ledger notice (`KEY_INTRODUCED`, `KEY_ROTATED`, `ANCHOR_PUBLISHED`, or proxy notice) failed strict schema checks. | Corrupted notice payload or non-conforming notice format at the reported `seq`. |
+| `DUPLICATE_INTRODUCTION` | A second `KEY_INTRODUCED` notice appeared after a key was already introduced. | Ledger re-initialized or invalid notice appended; key changes must use `KEY_ROTATED`. |
+| `KEY_ID_MISMATCH` | Notice's claimed `key_id` does not match SHA-256 fingerprint of its `public_key`. | Corrupted key notice or mismatched key material. |
+| `WEAK_KEY` | Introduced or rotated Ed25519 public key fails decoding or has small-order point. | Invalid/malicious key bytes in key notice. Reject the bundle. |
+| `UNTRUSTED_KEY` | Introduced ledger key is not present in the auditor's out-of-band `--keys` file. | Wrong `--keys` file supplied, or unauthorized key introduced. Verify `--keys` came out of band from the intended service. |
+| `ROTATION_BEFORE_INTRODUCTION` | A `KEY_ROTATED` notice appeared before any `KEY_INTRODUCED` notice took effect. | Truncated export missing genesis/introduction, or malformed ledger history. |
+| `ROTATION_FROM_WRONG_KEY` | `KEY_ROTATED.previous_key_id` does not match the currently active ledger key. | Out-of-order rotation or attempted hijack from a stale key. |
+| `BAD_ROTATION_PROOF` | `new_key_proof` in `KEY_ROTATED` failed Ed25519 verification under the new key. | Corrupted rotation notice or unverified new key. |
+| `SIGNED_BEFORE_INTRODUCTION` | A ledger signature appeared on an event before any key was introduced. | Unexpected signature attached to pre-introduction legacy events or missing `KEY_INTRODUCED`. |
+| `V3_BEFORE_INTRODUCTION` | A v3/v4/v5 or call receipt appeared before any ledger key was introduced. | Ledger emitted signed-era receipts before key introduction. Check bootstrap order. |
+| `UNSIGNED` | Event expected to be signed has no matching row in `signatures.jsonl`. | Missing signature row from partial export or unsealed event. |
+| `UNSUPPORTED_ALGORITHM` | Signature row names an algorithm other than `ed25519`. | Corrupted `signatures.jsonl` or incompatible verifier version. |
+| `WRONG_KEY` | Signature row's `key_id` does not match the active ledger key for that `seq`. | Key rotated without a valid `KEY_ROTATED` notice, or wrong key signed the link. |
+| `BAD_SIGNATURE` | Ed25519 verification failed for `chain_hash` under the active ledger key. | Tampered `chain_hash` or corrupted signature bytes in `signatures.jsonl`. |
+| `PRODUCER_KEY_MISMATCH` | Receipt's `producer.signing.key_id` disagrees with the active ledger key at that `seq`. | Receipt built with a different key than the ledger's active signing key. |
+| `ORPHAN_SIGNATURE` | A row in `signatures.jsonl` references a `chain_hash` not present in `ledger.jsonl`. | Deleted ledger event or stale signature left in `signatures.jsonl`. |
+| `MISSING_INTRODUCTION` | Verifier was given trusted `--keys` but no valid `KEY_INTRODUCED` notice took effect. | Ledger stripped of its introduction/signatures, empty ledger, or wrong `--keys`. |
+
+## Anchor, genesis, and bucket findings (`C3` & `C4`)
 
 | Category | Tokens | Common cause |
 |---|---|---|
@@ -31,13 +73,13 @@ Whenever `ample_replay.verify bundle` exits `1` (`FINDINGS`), every defect is na
 | **Genesis pin** | `GENESIS_CHECKPOINT_DIFFERS`, `GENESIS_TOKEN_INVALID`, `GENESIS_TOKEN_DIFFERS` | Ledger restarted under the same key or pinned genesis checkpoint was rewritten. |
 | **Bucket (`C4`)** | `BUCKET_LISTING_UNUSABLE`, `BUCKET_NOT_WRITE_ONCE`, `BUCKET_KEY_REWRITTEN`, `BUCKET_RETENTION_SHORT`, `BUCKET_CHECKPOINT_UNEXPLAINED` | Bucket uses `GOVERNANCE` instead of `COMPLIANCE`, retention is below declared days, or a checkpoint key was overwritten. |
 
-## 04 Call-receipt and held-ack findings (`CallFindingKind`)
+## Call-receipt and held-ack findings (`CallFindingKind`)
 
 | Token | Meaning / remediation |
 |---|---|
 | `CLIENT_KEYS_UNUSABLE`, `CLIENT_KEY_NOT_IN_AUDITOR_FILE` | `--client-keys` missing/malformed, or a call receipt was signed by a client key not listed in the auditor's out-of-band `--client-keys` file (receipt lands at `NONE`). |
 | `BAD_CLIENT_SIGNATURE`, `CLIENT_KEY_NOT_INTRODUCED`, `CLIENT_KEY_ROTATED_OUT`, `WEAK_CLIENT_KEY`, `BAD_POSSESSION_PROOF` | Client Ed25519 signature invalid, key used before introduction or after rotation, or invalid key notice. |
-| `CALL_RECEIPT_MALFORMED`, `CALL_STATEMENT_HASH_DIFFERS`, `CALL_TENANT_DIFFERS`, `CALL_STATEMENT_DUPLICATED`, `CALL_STATEMENT_ID_REUSED` | Corrupt statement (including reading v2 receipts with a verifier `<= 0.2.0rc3`), cross-tenant mix, or reused statement ID. |
+| `CALL_RECEIPT_MALFORMED`, `CALL_STATEMENT_HASH_DIFFERS`, `CALL_TENANT_DIFFERS`, `CALL_STATEMENT_DUPLICATED`, `CALL_STATEMENT_ID_REUSED` | Corrupt statement (including reading v2 receipts with an older verifier), cross-tenant mix, or reused statement ID. |
 | `CALL_SEQUENCE_VERDICT_DIFFERS`, `CALL_CHAIN_BREAK`, `CALL_GAP_UNEXPLAINED`, `LOSS_DECLARED_BUT_PRESENT` | Recomputed per-instance sequence continuity disagrees with service verdict or an undeclared gap exists. |
 | `HELD_ACK_INVALID`, `HELD_ACK_MISSING`, `HELD_ACK_DIFFERS` | Held acknowledgement in `--held-acks` fails signature check, is missing from the exported bundle, or disagrees with the bundle's receipt (tampering or ledger rewrite). |
 | `MALFORMED_CLIENT_KEY_NOTICE`, `CLIENT_KEY_ID_MISMATCH`, `CLIENT_KEY_REINTRODUCED`, `CLIENT_ROTATION_FROM_UNKNOWN_KEY`, `BAD_ROTATION_AUTHORISATION` | Structural ledger or client-key lifecycle defect. |

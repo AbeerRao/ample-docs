@@ -1,51 +1,127 @@
 ---
 title: "Proxy sidecar"
-description: "Complete reference for receipts-proxy: OpenAI /v1/chat/completions & /v1/responses, Anthropic /v1/messages, native Google Vertex / Gemini REST (:generateContent & :streamGenerateContent), Ollama /api/chat + /api/generate, automatic Agent Run + nested subagent threading, structured reasoning/tool extraction, SSE drain, Model Proof correlation, CLI flags, and metrics."
+description: "Run receipts-proxy for zero-code tamper-evident capture across OpenAI, Anthropic, Google Vertex/Gemini, and Ollama endpoints."
 ---
 
-`receipts-proxy` (`deploy/receipts-proxy/proxy.py`) runs as a transparent HTTP/SSE proxy between any OpenAI-compatible, Anthropic, Google Vertex AI / Gemini REST, or Ollama client and an upstream inference engine (**vLLM**, **SGLang**, **Unsloth**, **Apple Silicon MLX (`mlx_lm.server`)**, **llama.cpp (`llama-server`)**, **Ollama**, **Splash (Inco AI)**, or a hosted API). It requires zero code changes in your agent: point `OPENAI_BASE_URL` at `http://127.0.0.1:8080/v1` (or point Anthropic, Google Vertex/Gemini REST, or Ollama clients at `http://127.0.0.1:8080`).
+`receipts-proxy` runs as a transparent HTTP/SSE capture sidecar between any OpenAI-compatible, Anthropic, Google Vertex AI / Gemini REST, or Ollama client and an upstream inference server (**vLLM**, **SGLang**, **Unsloth**, **Apple Silicon MLX (`mlx_lm.server`)**, **llama.cpp (`llama-server`)**, **Ollama**, **Splash**, or a hosted provider API). It requires zero code changes in your application: point `OPENAI_BASE_URL` at `http://127.0.0.1:8080/v1` (or point Anthropic, Vertex/Gemini, or Ollama clients at `http://127.0.0.1:8080`).
 
-It emits `ample-call-statement-v1` statements (`schema_version: "1"` by default; `schema_version: "2"` with `wire_kind="GENERATE_CONTENT"` on native Google Vertex / Gemini REST routes) with `capture_basis="REPORTED_AFTER_THE_FACT"`, optional reasoning/logprobs sidecars marked `provenance="HOST_PROXY_REPORT"`, and optional Model Proof evidence ingestion (`RECEIPTS_PROXY_LOAD_RECORD_DIR`, `RECEIPTS_PROXY_CALL_RECORDS_DIR`).
+By default, `receipts-proxy` emits `ample-call-statement-v1` statements with `schema_version: "1"` (9 committed parts, preserved for backward compatibility). On native Google Vertex AI / Gemini REST routes, it emits `schema_version: "2"` with `wire_kind="GENERATE_CONTENT"`, which adds structured `tool_calls` and `tool_results` parts alongside native Gemini extraction. All proxy statements record `capture_basis="REPORTED_AFTER_THE_FACT"`, with optional reasoning/logprobs sidecars (`provenance="HOST_PROXY_REPORT"`) and optional self-hosted Model Proof evidence ingestion (`RECEIPTS_PROXY_LOAD_RECORD_DIR`, `RECEIPTS_PROXY_CALL_RECORDS_DIR`).
 
-## 01 Endpoints and headers
+## Quickstart: start `receipts-proxy`
+
+In most deployments, `receipts-proxy` is already configured and managed for you:
+
+- **One-command installer (`install.sh`) / macOS kit:** Automatically installs and manages `ample-proxy` (`ample start` / `ample status` on Linux systemd or macOS `launchd`).
+- **Docker Compose Kit:** Runs the `ample-proxy` service (`registry.ample.isrm.ai/ample/ample-receipts-proxy:0.7.42`) wired to `ample-receipts` automatically.
+- **Helm v3 chart:** Enable with `--set proxy.enabled=true` (`mode: "deployment"` or `"sidecar"`).
+
+To launch `receipts-proxy` standalone (for example against a local inference engine or hosted API):
+
+<Tabs>
+  <Tab title="Docker (recommended)">
+    ```bash
+    docker run --rm -p 127.0.0.1:8080:8080 \
+      -v /var/lib/ample-receipts-proxy:/var/lib/ample-receipts-proxy \
+      -v /etc/ample/keys:/etc/ample/keys:ro \
+      registry.ample.isrm.ai/ample/ample-receipts-proxy:0.7.42 \
+      --listen-host 0.0.0.0 \
+      --listen-port 8080 \
+      --upstream http://host.docker.internal:11434 \
+      --spool /var/lib/ample-receipts-proxy/spool.db \
+      --salt-key /etc/ample/keys/salt-key.json \
+      --client-key /etc/ample/keys/client-signing-key.json \
+      --receipts-service https://receipts.internal.example/t/my-tenant \
+      --api-key-file /etc/ample/keys/tenant.token \
+      --ledger-keys /etc/ample/keys/ledger-public.json \
+      --auto-introduce-key
+    ```
+  </Tab>
+  <Tab title="Host install (Linux)">
+    ```bash
+    /opt/ample/venv/bin/python /opt/ample/proxy/proxy.py \
+      --listen-host 127.0.0.1 \
+      --listen-port 8080 \
+      --upstream http://127.0.0.1:8000 \
+      --spool /var/lib/ample-receipts-proxy/spool.db \
+      --salt-key /opt/ample/etc/keys/salt-key.json \
+      --client-key /opt/ample/etc/keys/client-signing-key.json \
+      --receipts-service http://127.0.0.1:8480 \
+      --api-key-file /opt/ample/etc/keys/tenant.token \
+      --ledger-keys /opt/ample/etc/keys/ledger-public.json \
+      --auto-introduce-key
+    ```
+  </Tab>
+  <Tab title="Host install (macOS)">
+    ```bash
+    PREFIX="$HOME/Library/Application Support/Ample"
+    "$PREFIX/venv/bin/python" "$PREFIX/proxy/proxy.py" \
+      --listen-host 127.0.0.1 \
+      --listen-port 8080 \
+      --upstream http://127.0.0.1:8082 \
+      --spool "$PREFIX/var/spool/proxy-spool.db" \
+      --salt-key "$PREFIX/etc/keys/salt-key.json" \
+      --client-key "$PREFIX/etc/keys/client-signing-key.json" \
+      --receipts-service http://127.0.0.1:8480 \
+      --api-key-file "$PREFIX/etc/keys/tenant.token" \
+      --ledger-keys "$PREFIX/etc/keys/ledger-public.json" \
+      --auto-introduce-key
+    ```
+  </Tab>
+</Tabs>
+
+Verify readiness and send a test call through the proxy:
+
+```bash
+curl -fsS http://127.0.0.1:8080/readyz
+```
+
+Point any client SDK, agent harness, or existing gateway (such as Portkey or LiteLLM) at `http://127.0.0.1:8080/v1` as its upstream provider base URL. Every response echoes `X-Ample-Statement-Id` confirming the call was captured and spooled.
+
+<Note>
+  **Using an AI gateway (Portkey, LiteLLM, etc.):** Ample is a tamper-evident capture and verification layer, not a gateway. To capture calls behind Portkey or LiteLLM, configure your gateway's provider target to point at `receipts-proxy` (or place `receipts-proxy` in front of each inference upstream). `--emit-run-labels` is enabled by default whenever `--receipts-service` is set, so multi-turn conversations remain verifiable with `ample verify agent-run`.
+</Note>
+
+## Endpoints and headers
+
+On routes marked **`OPAQUE`**, `receipts-proxy` commits the full raw request and response bytes without provider-specific JSON parsing. `OPAQUE` receipts still achieve full `C1`–`C4` tamper-evident verification and support selective reveal of raw request/response bodies.
 
 | Method | Path | Behavior |
 |---|---|---|
-| `POST` | `/v1/chat/completions` | Proxied to upstream, captured (structured OpenAI JSON/SSE), signed, spooled, and submitted. Forwards both `X-Ample-Statement-Id: <statement_id>` and `X-Ample-Call-Id: <statement_id>` upstream for engine TOPLOC call correlation, and echoes `X-Ample-Statement-Id` on downstream responses (including `502`/`504`). Preserves incoming `X-Request-Id` verbatim (injects `statement_id` only when omitted). |
-| `POST` | `/v1/responses` | Proxied to OpenAI Responses API upstreams (both streaming SSE and JSON) so **Codex CLI**, OpenAI Agents SDK, and `pi` (`openai-responses`) emit signed receipts, structured reasoning/tool history, and automatic Agent Run threads out of the box. |
-| `POST` | `/v1/messages` | Proxied to Anthropic-compatible upstreams (including **Splash** `/v1/messages` and Anthropic API) and recorded as signed `OPAQUE` receipts (`wire_kind="OPAQUE"`). Forwards `X-Ample-Statement-Id` and `X-Ample-Call-Id` upstream and echoes `X-Ample-Statement-Id` downstream. |
-| `POST` | `/v1/projects/{project}/locations/{location}/publishers/google/models/{model_action}` | Proxied to regional Google Vertex AI (`v1`) native Gemini REST. Strict route validation returns immediate **`404`** unless `{model_action}` ends with `:generateContent` or `:streamGenerateContent` (no wildcard `/{path:path}` catch-all). Emits `schema_version: "2"` statements with `wire_kind="GENERATE_CONTENT"`, supporting blocking JSON, `?alt=sse` SSE streams, and default chunked JSON-array streams. |
-| `POST` | `/v1beta1/projects/{project}/locations/{location}/publishers/google/models/{model_action}` | Same native Google Vertex AI (`v1beta1`) `GENERATE_CONTENT` capture for `:generateContent` and `:streamGenerateContent` (`404` on any other `{model_action}`). |
-| `POST` | `/v1beta/models/{model_action}`, `/v1/models/{model_action}` | Proxied to Google Gemini Developer API native REST endpoints for `:generateContent` and `:streamGenerateContent` (`404` on any other `{model_action}`; existing `GET /v1/models` pass-through is preserved). Emits `schema_version: "2"` `wire_kind="GENERATE_CONTENT"` statements. |
-| `POST` | `/api/chat`, `/api/generate` | Proxied to native **Ollama** endpoints and recorded as signed `OPAQUE` receipts (`wire_kind="OPAQUE"`). Forwards `X-Ample-Statement-Id` and `X-Ample-Call-Id` upstream and echoes `X-Ample-Statement-Id` downstream. |
+| `POST` | `/v1/chat/completions` | Proxied to upstream, captured (structured OpenAI JSON/SSE), signed, spooled, and submitted. Forwards `X-Ample-Statement-Id` and `X-Ample-Call-Id` upstream for engine TOPLOC correlation and echoes `X-Ample-Statement-Id` downstream (including `502`/`504`). Preserves incoming `X-Request-Id` verbatim. |
+| `POST` | `/v1/responses` | Proxied to OpenAI Responses API upstreams (streaming SSE and JSON) so **Codex CLI**, OpenAI Agents SDK, and `pi` (`openai-responses`) emit signed receipts, structured reasoning/tool history, and automatic Agent Run threads. |
+| `POST` | `/v1/messages` | Proxied to Anthropic-compatible upstreams (including **Splash** `/v1/messages` and Anthropic API) and recorded as signed `OPAQUE` receipts. Forwards `X-Ample-Statement-Id` and `X-Ample-Call-Id` upstream and echoes `X-Ample-Statement-Id` downstream. |
+| `POST` | `/v1/projects/{project}/locations/{location}/publishers/google/models/{model_action}` | Proxied to regional Google Vertex AI (`v1`) native Gemini REST. Returns `404` unless `{model_action}` ends with `:generateContent` or `:streamGenerateContent`. Emits `schema_version: "2"` `GENERATE_CONTENT` statements across blocking JSON, `?alt=sse` SSE streams, and chunked JSON-array streams. |
+| `POST` | `/v1beta1/projects/{project}/locations/{location}/publishers/google/models/{model_action}` | Same native Google Vertex AI (`v1beta1`) `GENERATE_CONTENT` capture for `:generateContent` and `:streamGenerateContent` (`404` on other actions). |
+| `POST` | `/v1beta/models/{model_action}`, `/v1/models/{model_action}` | Proxied to Google Gemini Developer API native REST endpoints for `:generateContent` and `:streamGenerateContent` (`404` on other actions; `GET /v1/models` pass-through is preserved). Emits `schema_version: "2"` `GENERATE_CONTENT` statements. |
+| `POST` | `/api/chat`, `/api/generate` | Proxied to native **Ollama** endpoints and recorded as signed `OPAQUE` receipts. Forwards `X-Ample-Statement-Id` and `X-Ample-Call-Id` upstream and echoes `X-Ample-Statement-Id` downstream. |
 | `GET` | `/v1/models` | Read-only pass-through (no receipt; non-GET returns `405`). |
 | `GET` | `/healthz` | Liveness check (`{"status": "ok"}`). |
-| `GET` | `/readyz` | Readiness + spool counters: `{"status": "ready"\|"degraded", "spool_pending", "spool_acked", "spool_refused", "spool_ack_failed", "seal_errors"}` (`degraded` if `ack_failed > 0`, `refused > 0`, or `seal_errors > 0`). |
+| `GET` | `/readyz` | Readiness + spool counters (`spool_pending`, `spool_acked`, `spool_refused`, `spool_ack_failed`, `seal_errors`; reports `degraded` if any error/refusal counter is non-zero). |
 | `GET` | `/metrics` | Prometheus text `0.0.4` (`Cache-Control: no-store`, 11 low-cardinality metrics including proxy heartbeat telemetry). See [Observability](/deployment/observability). |
 
-## 02 Automatic Agent Run & nested subagent threading, SSE drain, and structured extraction
+## Automatic Agent Run threading, SSE drain, and structured extraction
 
-- **Zero-config Agent Run & nested subagent threading (`threading.py`):** `receipts-proxy` groups multi-turn harness conversations (`pi`, `splash pi`, **Claude Code**, **Codex CLI**, **Hermes**, **Cursor**, **Aider**, **OpenCode**, **Cline/Roo**) into structured runs automatically:
-  1. **Layer 1 (`declared`):** Accepts explicit inbound headers `X-Ample-Run-Id`, `X-Ample-Parent-Run-Id`, `X-Ample-Step-Index`, `x-claude-code-session-id` (or OpenAI `prompt_cache_key` / `metadata.session_id`), including optional deterministic run-id hooks installed by `ample setup` for `pi` and Claude Code.
-  2. **Layer 2 (`inferred_prefix`):** Hashes canonical `messages[0:k]` prefixes and emitted `tool_call.id`s in a bounded SQLite-backed thread index (`proxy-spool.db`) so consecutive turns automatically link to one `run-<12hex>` with sequential `step_index` and `tool_call_id`.
-  3. **Layer 3 (`inferred_subagent`):** Matches spawned worker threads (such as `pi-subagents` task strings) against parent runs with unreturned `subagent`/`task`/`agent` tool calls to link `parent_run_id` and `parent_tool_call_id` into nested subagent timelines in Ample Console.
-- **Automatic structured reasoning & tool extraction:** Whenever `store_history=true` (even when `model_proof=false`), `receipts-proxy` extracts `delta.reasoning_content` / `<think>` blocks, assistant `tool_calls` (from both JSON and SSE delta assembly), and request `role="tool"` / Anthropic `tool_result` entries and submits them in `POST /v1/history/payloads` so Console's Reasoning, Tool Calls, and Tool Results cards are populated automatically.
-- **Native Google Vertex AI / Gemini REST capture (`GENERATE_CONTENT`, `0.7.42+`):** On the four explicit Vertex/Gemini path patterns above (`/v1` and `/v1beta1` `projects/{project}/locations/{location}/publishers/google/models/{model}:{generateContent|streamGenerateContent}`, plus `/v1` and `/v1beta` `models/{model}:{generateContent|streamGenerateContent}`), `receipts-proxy` emits `schema_version: "2"` `wire_kind="GENERATE_CONTENT"` statements across blocking JSON, `?alt=sse` SSE, and default chunked JSON-array streams — extracting `modelVersion` (`reported_model`), `usageMetadata` (`usage`, plus setting the `cached_tokens` label from `cachedContentTokenCount`), `candidates[].content.parts[].functionCall` (`tool_calls`), and request `contents[].parts[].functionResponse` (`tool_results` using the unified `{"id", "sha256"}` schema). `Authorization` and `x-goog-api-key` headers are excluded by `REQUEST_HEADER_ALLOWLIST`, `?key=` query parameters are masked automatically, and Layer 2 `threading.py` hashes Gemini `systemInstruction` + `contents[]` turns and extracts `functionResponse.id` for multi-turn Agent Run threading. *(Vertex AI's OpenAI-compatible `/endpoints/openapi/chat/completions` endpoint continues to be captured as `CHAT_COMPLETIONS`; Vertex tuned endpoints `/endpoints/{id}:generateContent` / `:streamGenerateContent` and `/cachedContents` are currently `404` on `receipts-proxy` and fall back to `OPAQUE` in SDKs.)*
-- **Post-terminal SSE drain:** When a client SDK closes its TCP connection immediately upon seeing `finish_reason` or `[DONE]`, the proxy drains upstream for up to **`2.0s`** or **`256 KiB`** (`DEFAULT_SSE_DRAIN_TIMEOUT_SECONDS`, `DEFAULT_SSE_DRAIN_MAX_BYTES`) so trailing `usage`, `timings.cache_n`, and `cached_tokens` chunks are captured cleanly. Mid-stream disconnects before a terminal signal cancel upstream immediately and remain `OUTCOME_UNKNOWN`.
-- **7-engine OpenAI-compatible capture parity:** Extracts cached token counts with strict precedence (`usage.prompt_tokens_details.cached_tokens > usage.prompt_cache_hit_tokens > timings.cache_n > usage.cache_read_input_tokens`) without fabricating `0` or letting floating-point `timings` fields enter JCS-committed `usage`, normalizes `mlx_lm.server` flat `token_logprobs`/`tokens`/`top_logprobs` dicts and id-only logprobs entries, guards empty `logprobs.content: []` and `llama-server` `"logprobs": {"content": null}` so no empty logprobs proof is fabricated, tracks `system_fingerprint`, enforces deterministic `token_id` tie-breaking in quantized logprobs vaults, and captures `reasoning_content`, `reasoning`, and chunk-split `<think>...</think>` blocks across vLLM, SGLang, Unsloth, Apple MLX, llama.cpp, Ollama, and Splash.
-- **SQLite `logprobs_proofs` pruning (important distinction):** `--logprobs-proof-retention-hours` (default `24.0`, `0` disables) prunes only the `logprobs_proofs` **SQLite BLOB column** on already-`ACKED` rows inside `spool.db` (paired with `PRAGMA wal_checkpoint(TRUNCATE)` every `300s`). It does **not** delete files in `--logprobs-vault-dir` or `--reasoning-vault-dir` — rotate or archive those directories separately on your PVC.
+- **Zero-config Agent Run & nested subagent threading:** `receipts-proxy` groups multi-turn harness conversations (`pi`, `splash pi`, **Claude Code**, **Codex CLI**, **Hermes**, **Cursor**, **Aider**, **OpenCode**, **Cline/Roo**) into structured runs automatically:
+  1. **Layer 1 (`declared`):** Accepts inbound headers `X-Ample-Run-Id`, `X-Ample-Parent-Run-Id`, `X-Ample-Step-Index`, `x-claude-code-session-id` (or OpenAI `prompt_cache_key` / `metadata.session_id`), including deterministic run-id hooks installed by `ample setup`.
+  2. **Layer 2 (`inferred_prefix`):** Hashes canonical `messages[0:k]` prefixes (or Gemini `systemInstruction` + `contents[]`) and emitted tool call IDs in a bounded SQLite thread index so consecutive turns link into one `run-<12hex>` with sequential `step_index` and `tool_call_id`.
+  3. **Layer 3 (`inferred_subagent`):** Matches spawned worker threads against parent runs with open `subagent`/`task`/`agent` tool calls to link `parent_run_id` and `parent_tool_call_id` into nested timelines in Ample Console.
+- **Automatic structured reasoning & tool extraction:** Whenever `store_history=true` (even when `model_proof=false`), `receipts-proxy` extracts `delta.reasoning_content` / `<think>` blocks, assistant `tool_calls` (JSON and SSE), and `role="tool"` / Anthropic `tool_result` entries and submits them to `POST /v1/history/payloads` so Console cards populate automatically.
+- **Native Google Vertex AI / Gemini REST capture (`GENERATE_CONTENT`):** On the four explicit Vertex/Gemini paths above, `receipts-proxy` emits `schema_version: "2"` `GENERATE_CONTENT` statements — extracting `modelVersion` (`reported_model`), `usageMetadata` (`usage`, plus setting the `cached_tokens` label from `cachedContentTokenCount`), `candidates[].content.parts[].functionCall` (`tool_calls`), and request `contents[].parts[].functionResponse` (`tool_results` using the unified `{"id", "sha256"}` schema). `Authorization` and `x-goog-api-key` headers are stripped from commitments, and `?key=` query parameters are masked automatically. *(Vertex AI's OpenAI-compatible `/endpoints/openapi/chat/completions` endpoint is captured as `CHAT_COMPLETIONS`; Vertex tuned endpoints `/endpoints/{id}:generateContent` and `/cachedContents` return `404` on `receipts-proxy` and fall back to `OPAQUE` in SDKs.)*
+- **Post-terminal SSE drain:** When a client disconnects immediately upon seeing `finish_reason` or `[DONE]`, the proxy drains upstream for up to **`2.0s`** or **`256 KiB`** so trailing `usage`, `timings.cache_n`, and `cached_tokens` chunks are captured cleanly. Mid-stream disconnects before a terminal signal cancel upstream immediately and record `OUTCOME_UNKNOWN`.
+- **7-engine capture parity:** Extracts cached token counts with strict precedence (`usage.prompt_tokens_details.cached_tokens > usage.prompt_cache_hit_tokens > timings.cache_n > usage.cache_read_input_tokens`) without fabricating `0` or putting floats into JCS-committed `usage`, normalizes `mlx_lm.server` flat `token_logprobs` dicts, guards empty `logprobs.content` across engines, tracks `system_fingerprint`, enforces deterministic `token_id` tie-breaking in quantized logprobs vaults, and captures `reasoning_content`, `reasoning`, and chunk-split `<think>...</think>` blocks across vLLM, SGLang, Unsloth, Apple MLX, llama.cpp, Ollama, and Splash.
+- **SQLite `logprobs_proofs` pruning:** `--logprobs-proof-retention-hours` (default `24.0`, `0` disables) prunes only the `logprobs_proofs` SQLite BLOB column on already-`ACKED` rows inside `spool.db`. It does **not** delete files in `--logprobs-vault-dir` or `--reasoning-vault-dir` — rotate or archive those directories separately on your volume.
 
-## 03 CLI flags and environment variables
+## CLI flags and environment variables
 
 | CLI flag | Environment variable | Default / notes |
 |---|---|---|
-| `--listen-host` | `RECEIPTS_PROXY_LISTEN_HOST` | `127.0.0.1` (`Containerfile` CMD sets `0.0.0.0`) |
+| `--listen-host` | `RECEIPTS_PROXY_LISTEN_HOST` | `127.0.0.1` (container CMD sets `0.0.0.0`) |
 | `--listen-port` | `RECEIPTS_PROXY_LISTEN_PORT` | **`8080`** |
 | `--upstream` | `RECEIPTS_PROXY_UPSTREAM` | Required upstream base URL |
 | *(env only)* | `RECEIPTS_PROXY_UPSTREAM_API_KEY` (fallback `AMPLE_UPSTREAM_API_KEY`) | Optional shared secret for upstream engine lockdown; strips client `Authorization` and injects `Authorization: Bearer <key>` on every upstream call and `ByoModelAttester` probe (never logged or written to receipts) |
-| `--heartbeat-interval` | `RECEIPTS_PROXY_HEARTBEAT_INTERVAL_SECONDS` | `60` s (`0` disables); sends Ed25519-signed `ample.proxy_heartbeat.v1` liveness pings to `POST /v1/proxy/heartbeat` on startup, periodically, and best-effort `stopping` on shutdown |
-| `--proxy-id` | `RECEIPTS_PROXY_ID` | Stable proxy identifier used in signed heartbeats, Prometheus labels, and `PROXY_OFFLINE`/`PROXY_RECOVERED` ledger notices (defaults to `<hostname>-<key_id[:8]>`) |
-| `--emit-run-labels` / `--no-emit-run-labels` | `RECEIPTS_PROXY_EMIT_RUN_LABELS` | `True` when `--receipts-service` is set, `False` in local spool-only mode; emits `threading.py` Layer 1/2 `agent_run` and 1-based `agent_step` labels onto call statements for `ample verify agent-run` (used in `examples/gateways/{portkey,litellm}/` capture-sidecar stacks) |
+| `--heartbeat-interval` | `RECEIPTS_PROXY_HEARTBEAT_INTERVAL_SECONDS` | `60` s (`0` disables); sends Ed25519-signed `ample.proxy_heartbeat.v1` liveness pings to `POST /v1/proxy/heartbeat` |
+| `--proxy-id` | `RECEIPTS_PROXY_ID` | Stable proxy identifier used in signed heartbeats, Prometheus labels, and `PROXY_OFFLINE`/`PROXY_RECOVERED` notices (defaults to `<hostname>-<key_id[:8]>`) |
+| `--emit-run-labels` / `--no-emit-run-labels` | `RECEIPTS_PROXY_EMIT_RUN_LABELS` | `True` when `--receipts-service` is set, `False` in local spool-only mode; emits `agent_run` and 1-based `agent_step` labels onto call statements for `ample verify agent-run` |
 | `--spool` | `RECEIPTS_PROXY_SPOOL` | `/var/lib/ample-receipts-proxy/spool.db` |
 | `--salt-key` | `RECEIPTS_PROXY_SALT_KEY` | Required (`0600` `ample.call-salt-key.v1`) |
 | `--client-key` | `RECEIPTS_PROXY_CLIENT_KEY` | Required (`0600` `ample.call-client-signing-key.v1`) |
@@ -53,10 +129,10 @@ It emits `ample-call-statement-v1` statements (`schema_version: "1"` by default;
 | `--api-key-file` | `RECEIPTS_PROXY_API_KEY_FILE` | Required with `--receipts-service` (`0600`) |
 | `--ledger-keys` | `RECEIPTS_PROXY_LEDGER_KEYS` | Required with `--receipts-service` (pinned ledger public keys) |
 | `--auto-introduce-key` | `RECEIPTS_PROXY_AUTO_INTRODUCE_KEY` | `False` (retries in background if service starts later) |
-| `--model-proof` | `RECEIPTS_PROXY_MODEL_PROOF` | `False` (single ON/OFF toggle; automatically enables `--inject-logprobs` and `--capture-reasoning` and joins host `LoadRecord` / TOPLOC sidecars when configured) |
-| `--store-history` / `--no-store-history` | `RECEIPTS_PROXY_STORE_HISTORY` | `True` when `--receipts-service` is set (submits commitment-verified payloads to `POST /v1/history/payloads` after statement ACK; fails open on `404`/`403` from commitments-only servers) |
+| `--model-proof` | `RECEIPTS_PROXY_MODEL_PROOF` | `False` (enables `--inject-logprobs` and `--capture-reasoning` and joins host `LoadRecord` / TOPLOC sidecars when configured; keep `false` for Splash and hosted APIs that reject `logprobs: true`) |
+| `--store-history` / `--no-store-history` | `RECEIPTS_PROXY_STORE_HISTORY` | `True` when `--receipts-service` is set (submits commitment-verified payloads to `POST /v1/history/payloads` after ACK; fails open on `404`/`403` from commitments-only servers) |
 | `--load-record-dir` | `RECEIPTS_PROXY_LOAD_RECORD_DIR` | `None` (directory holding signed `load-record-*.json` artifacts for live `C5` / `C5-Lite` evidence join) |
-| `--call-records-dir` | `RECEIPTS_PROXY_CALL_RECORDS_DIR` | `None` (directory holding `ready/toploc-call-<uuid>.json` TOPLOC sidecars matched by `X-Ample-Call-Id` / `statement_id`) |
+| `--call-records-dir` | `RECEIPTS_PROXY_CALL_RECORDS_DIR` | `None` (directory holding `ready/toploc-call-<uuid>.json` TOPLOC sidecars matched by `X-Ample-Call-Id`) |
 | `--inject-logprobs` | `RECEIPTS_PROXY_INJECT_LOGPROBS` | `False` (requests top-k logprobs, strips before client reply) |
 | `--top-logprobs` | `RECEIPTS_PROXY_TOP_LOGPROBS` | `5` (`1..20`) |
 | `--logprobs-dir` | `RECEIPTS_PROXY_LOGPROBS_DIR` | `None` (`*.logprobs.json` proofs) |
@@ -76,28 +152,48 @@ It emits `ample-call-statement-v1` statements (`schema_version: "1"` by default;
 | `--receipts-ca`, `--receipts-cert`, `--receipts-key` | *(flags only)* | Outbound TLS / mTLS to receipts service |
 | `--log-level` | `RECEIPTS_PROXY_LOG_LEVEL` | `INFO` (`DEBUG\|INFO\|WARNING\|ERROR`) |
 
-## 04 Selective reasoning reveal and offline verification
+## Selective reasoning reveal and offline verification
 
-When `--capture-reasoning`, `--reasoning-vault-dir`, and `--reasoning-proofs-dir` are enabled, export a single call's reasoning reveal and matching signed call receipt from spool (exits `0` on success, `2` on error):
+When `--capture-reasoning`, `--reasoning-vault-dir`, and `--reasoning-proofs-dir` are enabled, export a single call's reasoning reveal and matching signed call receipt from spool (`reasoning-reveal` exits `0` on success, `2` on error), then verify offline against pinned client keys (`reasoning-verify` exits `0=MATCH`, `1=MISMATCH`, `2=REFUSED`).
 
-```bash
-python deploy/receipts-proxy/proxy.py reasoning-reveal \
-  --vault-dir /var/lib/ample-receipts-proxy/reas-vault \
-  --spool /var/lib/ample-receipts-proxy/spool.db \
-  --statement-id <STATEMENT_UUID> \
-  --out /tmp/call-reveal.json \
-  --receipt-out /tmp/call-receipt.json
-```
+<Tabs>
+  <Tab title="Docker Compose / container">
+    ```bash
+    docker compose exec ample-proxy /opt/ample/venv/bin/python /app/proxy.py reasoning-reveal \
+      --vault-dir /var/lib/ample/vaults/reasoning \
+      --spool /var/lib/ample/spool/proxy-spool.db \
+      --statement-id <STATEMENT_UUID> \
+      --out /tmp/call-reveal.json \
+      --receipt-out /tmp/call-receipt.json
+    ```
 
-Verify offline against pinned client keys and the signed call receipt (`0=MATCH`, `1=MISMATCH`, `2=REFUSED`):
+    ```bash
+    docker compose exec ample-proxy /opt/ample/venv/bin/python /app/proxy.py reasoning-verify \
+      --reveal /tmp/call-reveal.json \
+      --receipt /tmp/call-receipt.json \
+      --client-keys /var/lib/ample/keys/proxy/client-public-keys.json \
+      --commitment /var/lib/ample/vaults/reasoning-proofs/<STATEMENT_UUID>.reasoning-proof.json
+    ```
+  </Tab>
+  <Tab title="Host install (Linux / macOS)">
+    ```bash
+    /opt/ample/venv/bin/python /opt/ample/proxy/proxy.py reasoning-reveal \
+      --vault-dir /var/lib/ample-receipts-proxy/reas-vault \
+      --spool /var/lib/ample-receipts-proxy/spool.db \
+      --statement-id <STATEMENT_UUID> \
+      --out /tmp/call-reveal.json \
+      --receipt-out /tmp/call-receipt.json
+    ```
 
-```bash
-python deploy/receipts-proxy/proxy.py reasoning-verify \
-  --reveal /tmp/call-reveal.json \
-  --receipt /tmp/call-receipt.json \
-  --client-keys ./client-public-keys.json \
-  --commitment /var/lib/ample-receipts-proxy/reas-proofs/<STATEMENT_UUID>.reasoning-proof.json
-```
+    ```bash
+    /opt/ample/venv/bin/python /opt/ample/proxy/proxy.py reasoning-verify \
+      --reveal /tmp/call-reveal.json \
+      --receipt /tmp/call-receipt.json \
+      --client-keys ./client-public-keys.json \
+      --commitment /var/lib/ample-receipts-proxy/reas-proofs/<STATEMENT_UUID>.reasoning-proof.json
+    ```
+  </Tab>
+</Tabs>
 
 <Warning>
   In Kubernetes sidecar deployments binding `--listen-host 127.0.0.1`, always use container-internal `exec` probes (`python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"`) rather than kubelet `httpGet` probes. Kubelet probes run from the host network namespace and fail against pod loopback.

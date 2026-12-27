@@ -1,41 +1,37 @@
 ---
 title: "Google Cloud Platform (GCE & GKE)"
-description: "Self-host tamper-evident Ample receipts on Google Cloud in EU regions via GCE VM + Docker Compose Kit or GKE + Helm v3, with honest GCS vs. S3 Object Lock C4 WORM guidance and why Cloud Run is not a fit."
+description: "Deploy self-hosted Ample on Google Cloud via GCE VM + Docker Compose Kit or GKE + Helm v3, with persistent SSD setup, IAP perimeter rules, and C4 WORM guidance."
 ---
 
-Self-hosting Ample on **Google Cloud Platform (GCP)** keeps every LLM commitment, key, PostgreSQL ledger row, and optional history payload strictly inside your own GCP project and EU region — with zero inference traffic or telemetry sent to ISRM Labs.
+Self-hosting Ample on **Google Cloud Platform (GCP)** keeps every cryptographic receipt, signing key, PostgreSQL 16 ledger row, and optional history payload inside your own GCP project and chosen region — with zero inference traffic or telemetry sent to ISRM Labs.
 
 Choose between two supported GCP architectures:
-1. **Google Compute Engine (GCE) VM + Docker Compose Kit** (fastest path for single-tenant or regional production deployments).
-2. **Google Kubernetes Engine (GKE) + Helm v3** (best fit for teams already operating GKE, Cloud SQL / CloudNativePG, and Secret Manager + External Secrets Operator).
+1. **Google Compute Engine (GCE) VM + Docker Compose Kit:** Fastest path for single-tenant or regional production deployments.
+2. **Google Kubernetes Engine (GKE) + Helm v3:** Best fit for teams already operating GKE, Cloud SQL or CloudNativePG, and Secret Manager + External Secrets Operator.
 
 <Warning>
-  **Do not deploy `ample-receipts-service`, `ample-anchor`, or `receipts-proxy` on Cloud Run.** Ample is a stateful, single-writer cryptographic ledger stack with durable local POSIX state and strict internal network boundaries. See [Section 04: Why Cloud Run is not a fit](#04-why-cloud-run-is-not-a-fit) below (your *application* can still run on Cloud Run and submit receipts over HTTPS/VPC to Ample on GCE or GKE).
+  **Do not deploy `ample-receipts-service`, `ample-anchor`, or `receipts-proxy` on Cloud Run.** Ample requires a persistent PostgreSQL ledger, local POSIX durability, and a single-writer anchor supervisor. See [Why Cloud Run is not a fit](#why-cloud-run-is-not-a-fit) below (your *application* can still run on Cloud Run and submit receipts over HTTPS/VPC to Ample on GCE or GKE).
 </Warning>
 
-## 01 GCE VM + Docker Compose Kit (EU region)
+## GCE VM + Docker Compose Kit
 
-Running the **Ample Docker Compose Kit** (`ample-docker-kit-0.7.42.tar.gz`) on a hardened Ubuntu 24.04 LTS GCE VM gives you rootless (`uid/gid 10001`), read-only-root containers for `postgres`, `ample-init`, `ample-receipts`, `ample-console`, `ample-proxy`, and `ample-anchor` with minimal operational overhead.
+Running the [Docker Compose Kit](/deployment/docker-compose) on a hardened Ubuntu 24.04 LTS GCE VM gives you rootless (`uid/gid 10001`), read-only-root containers with minimal operational overhead. *(If you prefer native `systemd`, host PostgreSQL 16, and `nginx` instead of containers, follow [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit) after provisioning the VM and disk below.)*
 
-*(If you prefer native `systemd`, host PostgreSQL 16, and `nginx` instead of Docker Compose on a GCE Ubuntu 24.04 VM, follow [Ubuntu 24.04 VM kit (receipts-kit)](/deployment/ubuntu-vm-kit) after provisioning your VM and persistent SSD.)*
+### 1. Provision a GCE VM with a dedicated persistent SSD
 
-### 1. Provision an EU GCE VM with persistent SSD storage
-
-Pick an EU region that matches your residency policy (for example **`europe-west4`** Netherlands or **`europe-north1`** Finland) and attach a dedicated persistent SSD (`pd-ssd` or `hyperdisk-balanced`) for PostgreSQL data, keys, spool, anchor state, and optional history blobs so data survives VM image refreshes:
+Choose a zone matching your residency policy (for example `europe-west4-a` in the EU or `us-central1-a` in the US) and attach a separate `pd-ssd` disk with `auto-delete=no` so PostgreSQL data, keys, and blobs survive VM replacements:
 
 ```bash
 export PROJECT_ID="your-gcp-project"
 export ZONE="europe-west4-a"
-export VM_NAME="ample-receipts-eu-01"
+export VM_NAME="ample-receipts-01"
 
-# 1. Create a dedicated persistent SSD for PostgreSQL + keys + blobs
 gcloud compute disks create "${VM_NAME}-data" \
   --project="${PROJECT_ID}" \
   --zone="${ZONE}" \
   --type=pd-ssd \
   --size=100GB
 
-# 2. Create an Ubuntu 24.04 LTS VM (e2-standard-4 or n2-standard-4 recommended)
 gcloud compute instances create "${VM_NAME}" \
   --project="${PROJECT_ID}" \
   --zone="${ZONE}" \
@@ -51,133 +47,84 @@ gcloud compute instances create "${VM_NAME}" \
   --shielded-integrity-monitoring
 ```
 
-Format and mount the persistent disk at `/var/lib/docker` (before installing Docker) or at `/mnt/disks/ample-data` with Docker's `data-root` set to `/mnt/disks/ample-data/docker` in `/etc/docker/daemon.json` so all named Compose volumes (`ample_pgdata`, `ample_keys_ledger`, `ample_keys_proxy`, `ample_keys_host`, `ample_etc`, `ample_anchor`, `ample_blobs`, `ample_spool`, `ample_vaults`) live on the dedicated SSD.
+### 2. Lock down SSH with Identity-Aware Proxy (IAP)
 
-### 2. Firewall, IAP administration, and TLS reverse proxy
-
-By default, Docker Compose binds `ample-console` to `127.0.0.1:8081` and `ample-proxy` to `127.0.0.1:8080`, while `ample-receipts` (`:8480`) and `postgres` (`:5432`) stay strictly on internal Docker networks (`ample_db`, `ample_backend`) with zero published host ports.
-
-Follow these GCP perimeter rules:
-
-1. **Close public SSH (`:22`) and use Identity-Aware Proxy (IAP):** Allow TCP `22` strictly from GCP's IAP range (`35.235.240.0/20`) and connect with `gcloud compute ssh --tunnel-through-iap`:
-   ```bash
-   gcloud compute firewall-rules create allow-iap-ssh-ample \
-     --project="${PROJECT_ID}" \
-     --direction=INGRESS \
-     --action=ALLOW \
-     --rules=tcp:22 \
-     --source-ranges=35.235.240.0/20 \
-     --target-tags=ample-receipts
-   ```
-2. **Never bind `ample-proxy` or `ample-console` to `0.0.0.0`:** Docker's published ports bypass `ufw`/`firewalld`, both services speak plain HTTP, and `ample-proxy` has **no login** of its own. Keep `AMPLE_CONSOLE_BIND=127.0.0.1:8081` and `AMPLE_PROXY_BIND=127.0.0.1:8080`.
-3. **Terminate TLS on `:443` with a reverse proxy (Caddy or nginx):**
-   - **External edge / serverless clients (`POST /v1/statements`, `/v1/attestation/*`):** If clients outside the VM (such as Cloudflare Workers, Vercel Edge, Deno, or another GCP VPC service) submit statements directly to `ample-receipts-service`, bind `ample-receipts` strictly to loopback (`127.0.0.1:8480:8480` via a small Compose override) and front it with Caddy or nginx on `:443` using a valid TLS certificate. Restrict GCP VPC Firewall ingress on TCP `443` to your application egress CIDRs or VPC range. `ample-receipts-service` enforces pre-routing Bearer token authentication on every route.
-   - **Ample Console (`/console`):** Access via IAP SSH tunnel (`gcloud compute ssh "${VM_NAME}" --tunnel-through-iap -- -L 8081:127.0.0.1:8081`) or expose behind HTTPS + IAP / Cloudflare Access and set:
-     ```dotenv
-     AMPLE_CONSOLE_SECURE_COOKIES=true
-     AMPLE_CONSOLE_ALLOWED_ORIGINS=https://console.example.eu
-     ```
-4. **Commitments-only GDPR posture (optional):** Fresh Docker Compose templates default `AMPLE_HISTORY_STORE_PAYLOADS=true`. To enforce strict zero-plaintext commitments-only storage (`POST /v1/history/payloads` returns `404`), set `AMPLE_HISTORY_STORE_PAYLOADS=false` in `.env`. See [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr).
-
-### 3. Verify and start the Docker Compose Kit
-
-Connect over IAP, install Docker Engine + Compose v2, download `ample-docker-kit-0.7.42.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (using your pull token from [`portal.isrm.ai`](https://portal.isrm.ai)), verify signatures fail-closed, and run the setup wizard (or headless `configure.sh`):
+Allow TCP `22` strictly from GCP's IAP range (`35.235.240.0/20`) instead of opening public SSH:
 
 ```bash
-# 1. Verify detached OpenSSH signature and every file digest before running anything
-curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
-tar -xzf ample-docker-kit-0.7.42.tar.gz
-sh ample-docker-kit-0.7.42/check-release.sh \
-  ample-docker-kit-0.7.42 ./release-signing-key.pub ./SHA256SUMS.sig
+gcloud compute firewall-rules create allow-iap-ssh-ample \
+  --project="${PROJECT_ID}" \
+  --direction=INGRESS \
+  --action=ALLOW \
+  --rules=tcp:22 \
+  --source-ranges=35.235.240.0/20 \
+  --target-tags=ample-receipts
 
-cd ample-docker-kit-0.7.42
-
-# 2. Authenticate to the private customer registry and configure .env (0600)
-echo "<YOUR_PORTAL_PULL_TOKEN>" | docker login registry.ample.isrm.ai -u ample --password-stdin
-
-# Interactive setup wizard (or headless: bash configure.sh --license ~/ample-license.json --auto-password)
-bash setup.sh
+gcloud compute ssh "${VM_NAME}" --project="${PROJECT_ID}" --zone="${ZONE}" --tunnel-through-iap
 ```
 
-For production change control, pin `AMPLE_SERVICE_IMAGE` and `AMPLE_PROXY_IMAGE` in `.env` by immutable `@sha256:<digest>` verified with Cosign, and consider moving passwords/credentials to `docker-compose.secrets.yml` (`chmod 0400`, `chown 10001:10001`).
+### 3. Format, mount the persistent SSD, and point Docker `data-root` at it
 
-Verify the running stack:
+Run these commands on the VM **before** starting Ample so all named Compose volumes (`ample_pgdata`, `ample_keys_*`, `ample_etc`, `ample_anchor`, `ample_blobs`, `ample_spool`, `ample_vaults`) persist on the dedicated SSD:
 
 ```bash
-ample status
-ample doctor
+sudo mkfs.ext4 -m 0 -E lazy_itable_init=0,lazy_journal_init=0,discard /dev/disk/by-id/google-ample-data
+sudo mkdir -p /mnt/disks/ample-data
+sudo mount -o discard,defaults /dev/disk/by-id/google-ample-data /mnt/disks/ample-data
+
+UUID=$(sudo blkid -s UUID -o value /dev/disk/by-id/google-ample-data)
+echo "UUID=${UUID} /mnt/disks/ample-data ext4 discard,defaults,nofail 0 2" | sudo tee -a /etc/fstab
+
+sudo mkdir -p /mnt/disks/ample-data/docker /etc/docker
+printf '{\n  "data-root": "/mnt/disks/ample-data/docker"\n}\n' | sudo tee /etc/docker/daemon.json
+sudo systemctl restart docker
 ```
 
-## 02 Off-host `C4` WORM anchoring on GCP (GCS Bucket Lock vs. S3 Object Lock)
+### 4. Verify and start the Docker Compose Kit
+
+Follow the [Docker Compose Kit](/deployment/docker-compose) guide to download `ample-docker-kit-0.7.42.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai`, run `ssh-keygen -Y verify` **before** unpacking `tar -xzf` and running `check-release.sh`, log in to `registry.ample.isrm.ai`, and run `bash setup.sh` (or headless `configure.sh`).
+
+### 5. GCP firewall and HTTPS reverse-proxy perimeter
+
+- **Keep loopback binds:** Leave `AMPLE_CONSOLE_BIND=127.0.0.1:8081` and `AMPLE_PROXY_BIND=127.0.0.1:8080` unchanged. Docker published ports bypass `ufw`, both ports speak plain HTTP, and `ample-proxy` has no built-in login.
+- **Console access:** Reach the Console over an IAP SSH port-forward (`gcloud compute ssh "${VM_NAME}" --tunnel-through-iap -- -L 8081:127.0.0.1:8081`), or front it with a GCP HTTPS Load Balancer + IAP / nginx / Caddy and set `AMPLE_CONSOLE_SECURE_COOKIES=true` and `AMPLE_CONSOLE_ALLOWED_ORIGINS=https://console.example.com`.
+- **External SDK callers (`POST /v1/statements`):** If services outside the VM (Cloud Run, Cloudflare Workers, or another GCP VPC subnet) submit statements directly, expose `ample-receipts` only on loopback (`127.0.0.1:8480:8480`), terminate TLS on `:443` with nginx/Caddy or a GCP HTTPS Load Balancer, and restrict VPC firewall ingress on TCP `443` to your application egress CIDRs. `ample-receipts-service` enforces pre-routing Bearer authentication on every route.
+
+## Off-host C4 WORM anchoring on GCP
 
 <Warning>
-  **Google Cloud Storage (GCS) Bucket Lock is NOT supported by `AMPLE_C4_MODE=s3`.** `ample_receipts` has no native GCS SDK mode (`AMPLE_C4_MODE` accepts `s3`, `minio`, or `skip` only). Its S3 anchor client (`botocore`) requires full **S3 Object Lock (`COMPLIANCE`)** and **S3 Versioning** APIs — specifically `GetObjectLockConfiguration` (`ObjectLockEnabled: Enabled`, `DefaultRetention.Mode: COMPLIANCE`), `GetObjectRetention`, `PutObjectRetention`, `ListObjectVersions`, and conditional `If-None-Match: *` creates. GCS's S3-interoperability XML endpoint (`https://storage.googleapis.com`) does not expose S3 Object Lock APIs, so pointing `AMPLE_C4_MODE=s3` at GCS will fail `bucket-check` and anchor uploads fail-closed.
+  **Google Cloud Storage (GCS) Bucket Lock is NOT supported by `AMPLE_C4_MODE=s3`.** Ample's S3 anchor client requires full S3 Object Lock (`COMPLIANCE` mode) and S3 Versioning APIs (`GetObjectLockConfiguration`, `GetObjectRetention`, `PutObjectRetention`, `ListObjectVersions`, and conditional `If-None-Match: *` creates). GCS's S3 XML interoperability endpoint does not expose S3 Object Lock APIs, so `bucket-check` and anchor uploads fail closed against GCS.
 </Warning>
-
-Choose the right storage target for each job on GCP:
 
 | Purpose | Supported on GCP? | Recommended target |
 |---|---|---|
-| **`C4` WORM checkpoint anchoring (`AMPLE_C4_MODE=s3`)** | **Yes** — via an off-host S3 Object Lock (`COMPLIANCE`) bucket | **AWS S3** in an EU region (`eu-central-1`, `eu-west-1`, `eu-north-1`) — recommended; or S3-compatible **Wasabi EU**, **Backblaze B2 EU**, or a dedicated separate-host / separate-project **MinIO WORM** server with Object Lock enabled. |
-| **GCS Bucket Lock / Object Retention Lock** | **Not for `C4` anchoring** (fails S3 Object Lock API checks) | **Great for encrypted off-host disaster-recovery backups** (upload encrypted `pg_dump` + key-volume archives or `.tar.cms` bundles via `gcloud storage cp` into a locked EU GCS bucket). |
-| **Local `docker-compose.local-worm.yml` MinIO** | Pipeline test only (**not** real `C4`) | Runs on the same VM, so root compromise on the GCE host could still wipe it. Never rely on single-host MinIO for production `C4`. |
+| **`C4` WORM checkpoint anchoring (`AMPLE_C4_MODE=s3`)** | **Yes** — via an off-host S3 Object Lock (`COMPLIANCE`) bucket | **AWS S3** in your required region (`eu-central-1`, `eu-west-1`, `us-east-1`) — recommended; or S3-compatible **Wasabi**, **Backblaze B2**, or a separate-host / separate-project **MinIO WORM** server with Object Lock enabled. |
+| **GCS Bucket Lock** | **Not for `C4` anchoring** | **Recommended for encrypted off-host DR backups** (upload encrypted `pg_dump` + key-volume archives via `gcloud storage cp` into a locked GCS bucket). |
+| **Local `docker-compose.local-worm.yml` MinIO** | Pipeline test only (**not** real `C4`) | Same VM as the ledger; never rely on single-host MinIO for production `C4`. |
 
-### Configure and probe off-host `C4` WORM
+See [Docker Compose Kit — C4 WORM](/deployment/docker-compose#c4-off-host-s3-object-lock-vs-local-pipeline-test) and [Auditor WORM bucket](/verification/auditor-bucket) for exact bucket creation and `bucket-check --probe` commands.
 
-1. Create a versioned S3 bucket with Object Lock enabled and default **`COMPLIANCE`** retention (Ample refuses `GOVERNANCE` mode) in a separate account/project in your required EU region. Test on a throwaway 1-day bucket before locking a production bucket for 180+ days.
-2. Add the S3 settings to `.env` (or `docker-compose.secrets.yml` via `AWS_ACCESS_KEY_ID_FILE` / `AWS_SECRET_ACCESS_KEY_FILE`):
-   ```dotenv
-   AMPLE_C4_MODE=s3
-   AMPLE_S3_BUCKET=your-eu-ample-worm-anchors
-   AMPLE_S3_REGION=eu-central-1
-   # Leave empty for AWS S3; set only for S3-compatible providers (Wasabi, Backblaze B2, dedicated MinIO)
-   AMPLE_S3_ENDPOINT=
-   AMPLE_S3_RETENTION_DAYS=180
-   AWS_ACCESS_KEY_ID=<append-only-writer-key>
-   AWS_SECRET_ACCESS_KEY=<append-only-writer-secret>
-   ```
-3. Run the live `bucket-check --probe` drill before go-live and confirm the final line prints **`ALL PASS`**:
-   ```bash
-   docker compose exec ample-anchor \
-     /opt/ample/venv/bin/python -m ample_receipts.anchor_service \
-     bucket-check --config /var/lib/ample/etc/anchor.json --probe
-   ```
+## GKE + Helm v3
 
-See [Auditor WORM bucket](/verification/auditor-bucket) for separate-account auditor bucket policies and independent `--bucket-listing` verification.
+For teams standardizing on **Google Kubernetes Engine (GKE)**, deploy the rootless Helm v3 chart documented in [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm).
 
-## 03 GKE + Helm v3
+GCP-specific integration checklist:
+- **Cluster & Autopilot compatibility:** Provision a regional private GKE cluster (`kubeVersion >= 1.26`). The chart's rootless defaults (`runAsNonRoot: true`, UID/GID `10001`, `readOnlyRootFilesystem: true`, `capabilities.drop: [ALL]`, `seccompProfile.type: RuntimeDefault`, explicit resource requests/limits) satisfy GKE Autopilot and Restricted Pod Security Standards.
+- **Database (`postgresql.mode: "external"`):** Use **Cloud SQL for PostgreSQL 16** over Private IP with `sslmode=verify-full` (projecting the Cloud SQL server CA into `sslrootcert`), or **CloudNativePG** in-cluster (`examples/values-cnpg-tls.yaml`). Ensure the bootstrap admin role has `CREATEROLE`.
+- **Persistent volumes:** Back the single-writer anchor state PVC (`replicas: 1`, `Recreate`) and optional history blob PVC with GKE's `premium-rwo` (`pd-ssd`) StorageClass. Set `history.storePayloads: false` if you need strict commitments-only storage.
+- **Secrets:** Store `ledger.key`, `api-keys.json`, database credentials, S3 anchor credentials, and `ample-license.json` in **Google Cloud Secret Manager** and sync them via External Secrets Operator (`deletionPolicy: Retain`).
+- **Signed container images:** Verify Cosign signatures on `registry.ample.isrm.ai/ample/*` digests (see [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm#verify-and-install)), mirror verified digests into your regional **Artifact Registry** if required, and pass immutable `image.digest` overrides to Helm.
+- **Ingress & Console SSO:** Front the Console with GKE Gateway API / Ingress + Cloud Armor + **Identity-Aware Proxy (IAP)** using `console.authMode: "proxy_header"` with explicit `console.trustedProxy.cidrs`.
 
-For organizations standardizing on **Google Kubernetes Engine (GKE)**, deploy the rootless Helm v3 chart (`deploy/charts/ample-receipts/`, `kubeVersion >= 1.26`) documented in [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm).
+## Why Cloud Run is not a fit
 
-### GCP-specific integration checklist
+Hosting the Ample stack itself (`ample-receipts-service`, `ample-anchor`, or `receipts-proxy`) on **Cloud Run** is not supported:
 
-- **Cluster & residency:** Provision a regional private GKE cluster in an EU region (`europe-west4`, `europe-north1`, or `europe-west3`). The chart's rootless security defaults (`runAsNonRoot: true`, UID/GID `10001`, `readOnlyRootFilesystem: true`, `capabilities.drop: [ALL]`, `seccompProfile.type: RuntimeDefault`, explicit CPU/memory requests and limits) satisfy GKE Autopilot and Restricted Pod Security Standards.
-- **Database (`postgresql.mode: "external"`):** Use **Cloud SQL for PostgreSQL 16** with Private IP and `sslmode=verify-full` (projecting the Cloud SQL server CA into `sslrootcert`), or run **CloudNativePG** in-cluster (`examples/values-cnpg-tls.yaml`). Ensure the bootstrap role holds `CREATEROLE` so the bootstrap Job can provision least-privilege runtime roles. Use `postgresql.mode: "in_cluster"` only for pilot/evaluation clusters.
-- **Persistent volumes (`pd-ssd` / `premium-rwo`):** Back the single-writer anchor state PVC (`replicas: 1`, `Recreate`) and optional searchable-history blob PVC (`history.persistence.enabled: true`) with GKE's `premium-rwo` (`pd-ssd`) StorageClass. Set `history.storePayloads: false` if your cluster requires strict zero-plaintext commitments-only storage.
-- **Secrets (Secret Manager + ESO):** Store `ledger.key`, `api-keys.json`, database credentials, S3 anchor credentials, and `ample-license.json` in **Google Cloud Secret Manager** and project them via External Secrets Operator (`deletionPolicy: Retain`) as `runtimeSecret`, `bootstrapSecret`, and `license.secretName`.
-- **Signed OCI images (Artifact Registry):** Verify Cosign signatures on `oci-digests.json` via `ops/release/oci-release.sh --verify-only`, mirror verified digests into your regional EU **Artifact Registry** (or pull via `registry.ample.isrm.ai`), and pass immutable `image.digest` and `proxy.image.digest` overrides to `helm upgrade --install`.
-- **Ingress & Console auth:** Front the Console with GKE Gateway API / Ingress + Cloud Armor + **Identity-Aware Proxy (IAP)** (configuring `console.authMode: "proxy_header"` with fail-closed `console.trustedProxy.cidrs`, or `console.authMode: "local"` behind HTTPS). Keep `ample-receipts` (`/v1/*`) restricted to your application subnets/VPC or authenticated edge callers over HTTPS.
-- **C4 WORM on GKE:** Apply the same S3 Object Lock rule from [Section 02](#02-off-host-c4-worm-anchoring-on-gcp-gcs-bucket-lock-vs-s3-object-lock) — configure `anchor.destination` against an off-host EU S3 Object Lock (`COMPLIANCE`) bucket rather than GCS XML interoperability.
-
-Full Helm installation commands, `values.yaml` profiles, ArgoCD/Flux GitOps notes, and upgrade procedures live in [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm).
-
-## 04 Why Cloud Run is not a fit
-
-Teams evaluating GCP often ask whether `ample-receipts-service`, `ample-anchor`, or `receipts-proxy` can run directly as **Cloud Run** services. **Cloud Run is not supported for hosting the Ample stack** for four concrete architectural reasons:
-
-| Requirement in Ample | Why Cloud Run breaks it |
-|---|---|
-| **1. Stateful PostgreSQL 16 append-only ledger** | Ample's `C2` hash chain depends on a persistent, serializable PostgreSQL 16 ledger (`ledger_events`, `receipts`, `ledger_signatures`) plus long-lived `LISTEN/NOTIFY` connections for live SSE attestation streams (`/v1/attestation/feed`, `/console/api/stream`). |
-| **2. Local persistent blob, spool, anchor-queue, and key volumes** | `ample-receipts-service`, `receipts-proxy`, and `ample-anchor` require durable local POSIX storage with strict `0600` permissions, atomic renames, and `fsync` — including `proxy-spool.db` (SQLite WAL), `bucket-pending/*.pending` + `bucket.json` (durable TSA-first WORM queue), TSA certificate pins, and optional local blobs/vaults. Cloud Run container filesystems are ephemeral in-memory overlays lost on scale-to-zero or restarts, and Cloud Storage FUSE does not provide the POSIX locking/durability guarantees required by SQLite or the anchor upload queue. |
-| **3. Single-writer anchor supervisor (`ample-anchor`)** | `C3` RFC 3161 TSA timestamping and `C4` WORM checkpoint draining run as a continuous single-writer background loop (`replicas: 1`, `Recreate`) writing durable state and health files. Cloud Run is request-driven: it throttles CPU outside active HTTP requests, scales to zero, and can launch overlapping revisions/instances during deploys — violating single-writer anchoring invariants. |
-| **4. Strict loopback & internal trust-boundary assumptions** | `ample-receipts-service` intentionally has **no `/healthz` endpoint** and enforces pre-routing Bearer authentication on every route including `/readyz` (making standard unauthenticated HTTP startup/liveness probes fail with `401`). `receipts-proxy` has no built-in login and relies on loopback or private internal container networks, while `ample-console` shares a private boundary with PostgreSQL rather than public per-service Cloud Run URLs. |
+- **Stateful ledger & live streams:** Ample's append-only PostgreSQL 16 hash chain requires persistent serializable writes and long-lived database `LISTEN/NOTIFY` connections for live SSE attestation feeds.
+- **Durable local POSIX storage:** The proxy SQLite WAL spool, the anchor TSA-first pending upload queue, TSA certificate pins, and `0600` key staging require local POSIX locking and `fsync`, which ephemeral Cloud Run containers and Cloud Storage FUSE do not provide.
+- **Single-writer background anchoring:** `ample-anchor` runs a continuous single-writer loop (`replicas: 1`, `Recreate`). Cloud Run throttles idle CPU, scales to zero, and overlaps revisions during deploys.
+- **Internal trust-boundary probes:** `ample-receipts-service` has no `/healthz` endpoint and requires Bearer auth on `/readyz` (so unauthenticated Cloud Run probes fail with `401`), while `receipts-proxy` has no built-in login and expects loopback or private container networking.
 
 <Tip>
-  **Running your AI application on Cloud Run?** Keep your application or agent on Cloud Run (or Cloudflare Workers / Vercel Edge), capture calls in-process with the [Python Client SDK](/sdk/python-client) or [TypeScript & Edge Client SDK](/sdk/typescript-edge-client), and submit zero-plaintext signed statements over Private VPC Egress / HTTPS to `ample-receipts-service` hosted on **GCE** or **GKE**.
+  **Running your AI application on Cloud Run?** Keep your app or agent on Cloud Run, capture calls in-process with the [Python Client SDK](/sdk/python-client) or [TypeScript & Edge Client SDK](/sdk/typescript-edge-client), and submit zero-plaintext signed statements over Private VPC Egress / HTTPS to Ample running on **GCE** or **GKE**.
 </Tip>
-
-## Next steps
-
-- Review full Kubernetes Helm profiles, ESO, and GitOps upgrades in [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm).
-- Configure strict zero-plaintext commitments-only storage and EU GDPR boundaries in [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr).
-- Set up an independent off-host `C4` auditor bucket and verify offline in [Auditor WORM bucket](/verification/auditor-bucket).

@@ -1,88 +1,201 @@
 ---
 title: "Updating, operating & uninstalling"
-description: "Day-2 CLI commands for checking status, inspecting logs, running diagnostics, upgrading in place with ample update, and safely uninstalling Ample."
+description: "Day-2 operations, in-place upgrades, renewed license replacement, and safe uninstallation across macOS/Ubuntu install.sh, Docker Compose, receipts-kit, and Helm."
 ---
 
-Once installed via `install.sh`, the `ample` CLI is linked onto your `PATH` (`/opt/homebrew/bin/ample` or `/usr/local/bin/ample` on macOS; `/usr/local/bin/ample` or `~/.local/bin/ample` on Linux).
+Every Ample deployment separates immutable runtime binaries/images from your persistent ledger, keys, and license — so upgrades and license rotations preserve all historical receipts.
 
-## 01 Daily operational commands
+## Daily operational commands (`ample` CLI)
+
+On native `install.sh` (macOS and Ubuntu) and Docker Compose Kit installs, the `ample` CLI manages day-2 operations from any directory (on Ubuntu native `/opt/ample` installs, prefix modifying commands with `sudo`):
 
 | Command | What it does |
 |---|---|
-| `ample status` | Displays your active Proof Ladder (`[C2 Signed] → [C3 TSA] → [C4 WORM] → [C5-Lite]`), license validity & remaining days, chain status, and live service table (`running` / `starting` / `stopped`). Pass `--json` for scripts. |
-| `ample open` | Opens your self-hosted Ample Console (`http://127.0.0.1:8081/console`) in your default browser. |
-| `ample doctor` | Runs a 9-point health diagnostic covering keys, license, PostgreSQL, ledger readiness, proxy upstream reachability, TSA/WORM anchoring, and wired harnesses. |
-| `ample logs [service] [-f] [-n 80]` | Shows or follows (`-f`) logs for `receipts`, `console`, `proxy`, `anchor`, `minio`, or `engine`. |
-| `ample start \| stop \| restart` | Starts, stops, or restarts Ample services. `ample restart --keep-engine` restarts Ample services without unloading a warm local LLM. |
-| `ample setup` | Re-runs the 5-step interactive setup wizard anytime to switch engines, wire new harnesses, or move `C4` anchoring from local MinIO to off-host AWS S3 / Cloudflare R2. |
-| `ample setup --undo-harnesses` | Restores every backed-up (`*.ample.bak`) agent harness configuration file cleanly. |
+| `ample status [--json]` | Displays your active Proof Ladder (`C2 -> C3 -> C4 -> C5`/`C5-Lite`), license validity & remaining days, chain status, and service health. |
+| `ample open` | Opens your self-hosted Ample Console (`http://127.0.0.1:8081`) in your default browser (native installs). |
+| `ample doctor [--json]` | Checks keys, file permissions, license expiry, PostgreSQL/ledger readiness, proxy upstream lockdown, `C3`/`C4` anchoring, and harness wiring. |
+| `ample logs [service] [-f] [-n 80]` | Shows or follows logs for `receipts`, `console`, `proxy`, `anchor`, `minio`, or `engine`. |
+| `ample start \| stop \| restart` | Starts, stops, or restarts services. On native installs, `ample restart --keep-engine` restarts Ample without unloading a warm local LLM. |
+| `ample setup` | Re-runs the interactive setup wizard to switch engines, wire harnesses, or move `C4` anchoring to off-host S3 Object Lock. |
+| `ample setup --undo-harnesses` | Restores backed-up (`*.ample.bak`) agent harness configs cleanly (native installs). |
 
-## 02 Upgrading in place (`ample update`)
+*(For Ubuntu `receipts-kit` VMs, use `sudo receipts-kit status`, `sudo receipts-kit health`, `sudo receipts-kit logs`, and `sudo receipts-kit restart` — never mix `ample` and `receipts-kit` on the same host.)*
 
-To pull the latest signed `service-v*` release across all components:
+## Upgrading in place
 
-```bash
-ample update
-```
-
-What `ample update` does automatically:
-1. Reuses your saved pull token (`<prefix>/etc/keys/pull.token`, `0600`) — no need to re-paste tokens.
-2. Fetches the latest signed release matching your platform, verifies ISRM Labs' pinned OpenSSH signing key and `SHA256SUMS.sig` fail-closed, and exits immediately if you are already on the latest version.
-3. Upgrades the Python wheels, proxy sidecar, and CLI wrappers in place.
-4. Runs database migrations (`db-upgrade`) cleanly.
-5. Restarts Ample services with `--keep-engine` so any warm local LLM keeps running without losing KV cache.
-6. **Never touches** your keys, `ample-license.json`, PostgreSQL receipts, or harness wiring.
-
-Useful flags:
-- `ample update --force` — reinstall the current version even if already up to date.
-- `ample update --with-setup` — launch `ample setup` right after upgrading.
-- `ample update --version service-v0.7.42` — pin a specific release tag.
-
-<Tip>
-  After an upgrade, hard-refresh any open Ample Console browser tab (`Cmd+Shift+R` on macOS, `Ctrl+Shift+R` on Linux) to load updated UI assets.
-</Tip>
-
-## 03 Updating a renewed license file
-
-When your subscription or annual license chunk renews, Ample Portal emails your `Owner` and `Billing` contacts with a link to download your new `ample-license.json`. Replace the mounted file and restart:
+Database migrations are **forward-only**. Always take a verified backup of PostgreSQL and your signing keys before upgrading production deployments.
 
 <Tabs>
-  <Tab title="macOS Apple Silicon">
+  <Tab title="Native install.sh (macOS & Ubuntu)">
+    On macOS:
+
+    ```bash
+    ample update
+    ```
+
+    On Ubuntu (`/opt/ample` requires `sudo`):
+
+    ```bash
+    sudo ample update
+    ```
+
+    `ample update` reuses your saved pull token (`<prefix>/etc/keys/pull.token`, `0600`), verifies the signed release with ISRM Labs' pinned OpenSSH key and `SHA256SUMS.sig`, upgrades wheels and wrappers in place, runs `db-upgrade`, and restarts services with `--keep-engine` without touching keys, `license.json`, or receipts.
+
+    Useful flags:
+    - `ample update --force` — reinstall the current version even if already up to date.
+    - `ample update --with-setup` — launch `ample setup` right after upgrading.
+    - `ample update --version service-v<VERSION>` — pin a specific release tag.
+  </Tab>
+  <Tab title="Docker Compose">
+    Update `AMPLE_SERVICE_IMAGE` and `AMPLE_PROXY_IMAGE` in `.env` to the new verified `@sha256:<digest>` (or version tag), then pull and recreate:
+
+    ```bash
+    ./ample update
+    ```
+
+    Or run Compose directly (`ample-init` automatically applies pending migrations and never overwrites existing keys or valid licenses):
+
+    ```bash
+    docker compose pull
+    docker compose up -d
+    ```
+  </Tab>
+  <Tab title="Ubuntu receipts-kit">
+    Download and verify the new signed service tarball (`ssh-keygen -Y verify` + `check-release.sh`), take an encrypted backup first, then run `upgrade`:
+
+    ```bash
+    sudo receipts-kit backup
+    sudo receipts-kit upgrade ./ample-receipts-service-<VERSION>
+    sudo receipts-kit status
+    ```
+  </Tab>
+  <Tab title="Kubernetes Helm">
+    Verify the new container image digests with `cosign verify`, inspect manifest diffs with `helm template`, then roll out with `--wait --wait-for-jobs`:
+
+    ```bash
+    helm upgrade --install ample ./ample-receipts \
+      --namespace ample-receipts \
+      -f ./values.yaml \
+      --set image.digest=sha256:<VERIFIED_SERVICE_DIGEST> \
+      --set proxy.image.digest=sha256:<VERIFIED_PROXY_DIGEST> \
+      --wait --wait-for-jobs --timeout 5m
+    ```
+  </Tab>
+</Tabs>
+
+<Tip>
+  After an upgrade, hard-refresh any open Ample Console browser tab (`Cmd+Shift+R` on macOS, `Ctrl+Shift+R` on Linux) to load updated static assets.
+</Tip>
+
+## Updating a renewed license file
+
+When your subscription renews, download the new `ample-license.json` from **Overview & License** in [`portal.isrm.ai`](https://portal.isrm.ai) and replace it using the exact path for your layout. Running services detect updated license files automatically on disk (`evaluate_cached()` checks file size, mtime, and inode).
+
+<Tabs>
+  <Tab title="Native install.sh (macOS & Ubuntu)">
+    macOS (`~/Library/Application Support/Ample/etc/license.json`, mode `0600`):
+
     ```bash
     install -m 600 ~/Downloads/ample-license.json "$HOME/Library/Application Support/Ample/etc/license.json"
     ample restart --keep-engine
     ample status
     ```
-  </Tab>
-  <Tab title="Ubuntu Linux">
+
+    Ubuntu Linux (`/opt/ample/etc/license.json`, mode `0600`):
+
     ```bash
     sudo install -m 600 ~/Downloads/ample-license.json /opt/ample/etc/license.json
-    ample restart --keep-engine
+    sudo ample restart --keep-engine
     ample status
+    ```
+  </Tab>
+  <Tab title="Docker Compose">
+    Update `AMPLE_LICENSE_B64` in `.env` with the new base64-encoded license (`base64 -w0 ~/Downloads/ample-license.json` on Linux, or `base64 -i ~/Downloads/ample-license.json | tr -d '\n'` on macOS), force `ample-init` to overwrite `/var/lib/ample/etc/license.json` once, then verify:
+
+    ```bash
+    AMPLE_LICENSE_FORCE_REFRESH=true docker compose up -d
+    ./ample status
+    ```
+
+    *(If using `docker-compose.secrets.yml` or `AMPLE_LICENSE_SOURCE_FILE`, replace the mounted license file at mode `0400` owned by `10001:10001` and run `AMPLE_LICENSE_FORCE_REFRESH=true docker compose up -d`.)*
+  </Tab>
+  <Tab title="Ubuntu receipts-kit">
+    Replace `/etc/ample-receipts/license/ample-license.json` at mode `0440` (readable by the service group):
+
+    ```bash
+    sudo install -m 440 ~/Downloads/ample-license.json /etc/ample-receipts/license/ample-license.json
+    sudo receipts-kit status
+    ```
+  </Tab>
+  <Tab title="Kubernetes Helm">
+    Update the `ample-receipts-license` Secret in place. Because the Helm chart mounts the Secret as a directory at `/etc/ample-receipts/license` (without `subPath`), kubelet atomically rotates the file and `ample-receipts-service`, `ample-anchor`, and `ample-console` hot-reload it with zero downtime:
+
+    ```bash
+    kubectl -n ample-receipts create secret generic ample-receipts-license \
+      --from-file=ample-license.json="$HOME/Downloads/ample-license.json" \
+      --dry-run=client -o yaml | kubectl apply -f -
     ```
   </Tab>
 </Tabs>
 
-## 04 Safe uninstallation (`ample uninstall` & `uninstall.sh`)
+## Safe uninstallation
 
-Both `ample uninstall` and the remote `uninstall.sh` script **preserve your keys, license, receipts, and PostgreSQL database by default**, and never uninstall Python, PostgreSQL, Homebrew, Splash, `pi`, or your local LLM weights.
+<Tabs>
+  <Tab title="Native install.sh (macOS & Ubuntu)">
+    Both `ample uninstall` and the remote `uninstall.sh` script **preserve your keys, license, receipts, and PostgreSQL database by default**, and never uninstall Python, PostgreSQL, Homebrew, or your local LLM weights.
 
-```bash
-# Recommended: remove Ample services, harness wiring, and runtime (keeps keys, license & receipts)
-ample uninstall
-```
+    macOS:
 
-Or run the remote uninstaller directly:
+    ```bash
+    ample uninstall
+    ```
 
-```bash
-curl -fsSL https://releases.ample.isrm.ai/uninstall.sh | sh
-```
+    Ubuntu Linux (`/opt/ample` requires `sudo`):
 
-### Explicit cleanup options
+    ```bash
+    sudo ample uninstall
+    ```
 
-| Flag | Effect |
-|---|---|
-| *(default)* | Stops & removes Ample launchd/systemd services, restores `*.ample.bak` harness configs, removes `ample` / `ample-ctl` PATH symlinks, and removes runtime binaries while **keeping** `<prefix>/{etc,var,logs}` and PostgreSQL untouched. |
-| `--purge-data` | Also deletes `<prefix>/etc`, `<prefix>/var`, and `<prefix>/logs` (including signing keys and mounted license). |
-| `--drop-db` | Also drops the local `ample_receipts` PostgreSQL database (PostgreSQL itself stays installed). |
-| `--dry-run` | Prints exactly what would be removed without modifying anything. |
+    Or run the remote uninstaller:
+
+    ```bash
+    curl -fsSL https://releases.ample.isrm.ai/uninstall.sh | sh
+    ```
+
+    | Flag | Effect |
+    |---|---|
+    | *(default)* | Stops & removes Ample launchd/systemd services, restores `*.ample.bak` harness configs, removes PATH symlinks, and removes runtime binaries while **keeping** `<prefix>/{etc,var,logs}` and PostgreSQL intact. |
+    | `--purge-data` | Also deletes `<prefix>/etc`, `<prefix>/var`, and `<prefix>/logs` (including signing keys and license). |
+    | `--drop-db` | Also drops the local `ample_receipts` PostgreSQL database (PostgreSQL itself stays installed). |
+    | `--dry-run` | Prints planned actions without modifying anything. |
+  </Tab>
+  <Tab title="Docker Compose">
+    Stop containers, restore `*.ample.bak` harness configs, and remove the `ample` symlink while **preserving** all Docker data and key volumes:
+
+    ```bash
+    ./ample uninstall --keep-volumes
+    ```
+
+    <Warning>
+      Never run `docker compose down -v` or `./ample uninstall` (without `--keep-volumes`) on a host holding production records unless you have an encrypted off-host backup of `ample_pgdata` and all three key volumes (`ample_keys_ledger`, `ample_keys_proxy`, `ample_keys_host`).
+    </Warning>
+  </Tab>
+  <Tab title="Ubuntu receipts-kit">
+    Export any final audit bundles and take an encrypted backup first, then stop and disable the tenant `systemd` units and remove the nginx site symlink (leaving `/etc/ample-receipts`, `/var/lib/ample-receipts`, and PostgreSQL intact until you explicitly purge them):
+
+    ```bash
+    sudo receipts-kit export /root/final-export
+    sudo receipts-kit backup
+    sudo systemctl disable --now ample-receipts@<tenant>.service ample-console@<tenant>.service ample-anchor@<tenant>.service
+    sudo rm -f /etc/nginx/sites-enabled/ample-receipts
+    sudo systemctl reload nginx
+    ```
+  </Tab>
+  <Tab title="Kubernetes Helm">
+    Export any final audit bundles first. `helm uninstall` removes Deployments, Services, and Jobs while preserving PVCs and any Secrets managed with `deletionPolicy: Retain`:
+
+    ```bash
+    helm uninstall ample --namespace ample-receipts
+    ```
+  </Tab>
+</Tabs>

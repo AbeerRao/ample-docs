@@ -1,6 +1,6 @@
 ---
 title: "2-Minute Offline Auditor Kit"
-description: "Run an end-to-end zero-network verification of intact and 1-byte tampered v2 call-receipt bundles, P2 tool-run records, and offline HTML audit reports in under two minutes."
+description: "Run a zero-network verification of intact and 1-byte tampered call-receipt bundles, tool-execution records, and offline HTML reports."
 ---
 
 <div className="ample-hero">
@@ -9,29 +9,42 @@ description: "Run an end-to-end zero-network verification of intact and 1-byte t
     <div className="ample-hero-label">04 &nbsp; Auditor quickstart</div>
     <div className="ample-hero-title">Verify an Ample audit package offline in under 2 minutes</div>
     <p className="ample-hero-lead">
-      A self-contained, zero-network verification kit exercising intact C3 + ACK_HELD + genesis-pin bundles, deterministic 1-byte tamper detection, and multi-step agent-run tool proof verification using Python's standard library only.
+      A self-contained, zero-network verification walkthrough exercising intact C3 + held-ack + genesis-pin bundles, deterministic 1-byte tamper detection, and multi-step agent-run tool proof verification using Python's standard library only.
     </p>
   </div>
 </div>
 
+## Install the offline verifier
+
+The standalone verifier (`ample-receipts-verifier`, Apache-2.0) has **zero third-party runtime dependencies** and makes zero network requests. Install it from PyPI (or use `ample verify` if `ample-receipts-service` is already installed on the host):
+
+```bash
+pip install ample-receipts-verifier==0.5.1
+```
+
 <Note>
-  The kit lives at `docs/auditor-kit/` in the Ample repository and runs with `python3 -I -B -m ample_replay.verify` (`dependencies = []`, zero network access). Every key, certificate, and salt in the kit is a synthetic demo fixture; real audits always obtain trust anchors out of band.
+  **About the sample auditor kit:** The fixture package used below (`bundle-intact/`, `bundle-tampered/`, `agent-run-reveal/`, and synthetic trust anchors) is distributed with Ample release packages (and at `docs/auditor-kit/` in a source checkout). Every key, certificate, and salt in the sample kit is a synthetic demo fixture; in a real audit, always obtain trust anchors out of band.
 </Note>
 
-## 01 What is in the kit
+## What is in the sample kit
+
+Two key terms you will see throughout verification:
+- **`held-acks` (`held-acks.jsonl`):** Service acknowledgements saved locally by the customer's client at call time, used to prove the ledger did not silently drop or rewrite acknowledged receipts.
+- **`genesis-pin` (`genesis-pin.json`):** An immutable snapshot of the ledger's earliest TSA-timestamped checkpoint, used on later audits to detect same-key ledger restarts or genesis rewrites.
 
 | Artifact | Purpose |
 |---|---|
-| `bundle-intact/` | Intact 8-link zero-plaintext tenant bundle (`enterprise-audit-demo`): `KEY_INTRODUCED`, `CLIENT_KEY_INTRODUCED`, two v2 `CHAT_COMPLETIONS` agent steps, one marked P2 `ample-tool-run-1` record, `PROXY_OFFLINE` & `PROXY_RECOVERED` notices (`0.7.37`), and an RFC 3161 TSA `ANCHOR_PUBLISHED` notice. |
+| `bundle-intact/` | Intact 8-link zero-plaintext tenant bundle (`enterprise-audit-demo`): `KEY_INTRODUCED`, `CLIENT_KEY_INTRODUCED`, two v2 `CHAT_COMPLETIONS` agent steps, one `ample-tool-run-1` tool-execution record, `PROXY_OFFLINE` & `PROXY_RECOVERED` notices, and an RFC 3161 TSA `ANCHOR_PUBLISHED` notice. |
 | `bundle-tampered/` | Exact copy of `bundle-intact/` with a deterministic 1-byte flip in `receipts.jsonl` (`seq 3`). |
-| `agent-run-reveal/` | `ample-agent-run-manifest-2` selective reveals for v2 `tool_calls`, `tool_results`, and the P2 tool-run record—zero prompt or answer plaintext is revealed. |
+| `agent-run-reveal/` | `ample-agent-run-manifest-2` selective reveals for v2 `tool_calls`, `tool_results`, and the tool-execution record — zero prompt or answer plaintext is revealed. |
 | `ledger-keys.json`, `client-keys.json`, `tsa-cert.der`, `held-acks.jsonl`, `genesis-pin.json` | Out-of-band pinned auditor trust anchors and held service acknowledgements. |
 | `run-audit.sh` | One-command offline verification script generating all three HTML audit reports. |
 
-## 02 Run the full offline audit
+## Run the full offline audit
+
+From your unpacked auditor kit directory, run:
 
 ```bash
-cd docs/auditor-kit
 ./run-audit.sh /tmp/ample-audit-out
 ```
 
@@ -40,9 +53,9 @@ Expected results (completes in under 2 seconds on a laptop):
 2. **`bundle-tampered/` (`exit 1`):** `verdict: FINDINGS (4 finding(s))` naming `RECEIPT_TEXT_MISMATCH`, `MANIFEST_DIGEST_MISMATCH`, `CALL_STATEMENT_HASH_DIFFERS`, and `HELD_ACK_DIFFERS`. Writes `report-tampered.html`.
 3. **`agent-run` (`exit 0`):** `run run-q1-auditor-kit-001: steps 2 tool-receipts 1 unplaced 0` and `result: DEFECTS 0 NOTES 0`. Writes `report-agent-run.html`.
 
-## 03 Manual copy-paste commands
+## Manual copy-paste commands
 
-### Step 1 — Intact bundle verification (`INTACT`, `C3`, `ACK_HELD`)
+Run the intact bundle check directly in isolated Python mode (`-I -B` ignores ambient site-packages and bytecode):
 
 ```bash
 python3 -I -B -m ample_replay.verify bundle ./bundle-intact \
@@ -55,20 +68,9 @@ python3 -I -B -m ample_replay.verify bundle ./bundle-intact \
   --report /tmp/ample-audit-out/report-intact.html
 ```
 
-### Step 2 — Tampered bundle verification (`FINDINGS`, exit `1`)
+To verify the tampered bundle (`FINDINGS`, exit `1`), run the same command targeting `./bundle-tampered` and `--report /tmp/ample-audit-out/report-tampered.html`.
 
-```bash
-python3 -I -B -m ample_replay.verify bundle ./bundle-tampered \
-  --keys ./ledger-keys.json \
-  --client-keys ./client-keys.json \
-  --held-acks ./held-acks.jsonl \
-  --check-anchors \
-  --tsa-cert ./tsa-cert.der \
-  --genesis-pin ./genesis-pin.json \
-  --report /tmp/ample-audit-out/report-tampered.html
-```
-
-### Step 3 — Agent-run walk with `ample-agent-run-manifest-2` + P2 tool proof (`DEFECTS 0`)
+To walk the multi-step agent run with tool-execution record verification (`DEFECTS 0`), replace `bundle` with `agent-run` and add `--run` and `--manifest`:
 
 ```bash
 python3 -I -B -m ample_replay.verify agent-run ./bundle-intact \
@@ -83,11 +85,13 @@ python3 -I -B -m ample_replay.verify agent-run ./bundle-intact \
   --report /tmp/ample-audit-out/report-agent-run.html
 ```
 
-## 04 Offline HTML report guarantees
+See [Offline verifier and HTML report](/verification/offline-verifier) for the full subcommand and flag reference.
+
+## Offline HTML report guarantees
 
 Every HTML report written by `--report FILE` (for both `bundle` and `agent-run`):
 - Contains **zero JavaScript** and **zero external URLs** (`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:;`).
 - Never embeds prompt/answer plaintext, salts, or private keys.
-- Displays exact `INTACT` or `FINDINGS (N)` verdicts (never a bare `PASS`), level counts, findings, and the closing invariant `Tamper-evident, not tamper-proof.`.
+- Displays exact `INTACT` or `FINDINGS (N)` verdicts (never a bare pass), level counts, findings, and the closing invariant `Tamper-evident, not tamper-proof.`.
 
 Tamper-evident, not tamper-proof.

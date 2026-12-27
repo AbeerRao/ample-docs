@@ -1,74 +1,79 @@
 ---
 title: "Data boundary, zero-plaintext ledger & vaults"
-description: "Clear separation between Ample's zero-plaintext immutable ledger, optional customer-local searchable history store, local encrypted vaults, and call statement parts."
+description: "Clear separation between Ample's zero-plaintext append-only ledger, optional customer-local searchable history store, local encrypted vaults, and call statement parts."
 ---
 
-## 01 What leaves your environment (nothing)
+Ample is designed so you can prove what your AI systems did without exposing confidential prompts, customer emails, documents, or answers to ISRM Labs — or even to an external auditor unless you explicitly choose to reveal a specific call.
+
+## What leaves your environment (nothing)
 
 Ample runs entirely inside your own host, VPC, or Kubernetes cluster:
 
 - **Nothing is sent to ISRM Labs.** `ample-receipts-service`, `receipts-proxy`, and Ample Console never phone home, never send telemetry, and never transmit prompts or responses to `portal.isrm.ai` or any external server.
-- **Ample Portal (`portal.isrm.ai`)** is used solely by your admins to download signed offline license files (`ample-license.json`), mint download pull tokens, manage billing/team roles, and optionally upload zero-plaintext monthly count summaries (`ample.usage-report.v1`).
+- **Ample Portal (`portal.isrm.ai`)** is used solely by your admins to download signed offline license files (`ample-license.json`), mint download pull tokens, manage billing and team roles, and optionally upload zero-plaintext monthly receipt count summaries (`ample.usage-report.v1`).
 
-## 02 Ledger vs. optional local history store
+## Two stores inside your own PostgreSQL database
 
-Ample cleanly separates **cryptographic evidence** from **optional searchable history** inside your own PostgreSQL database:
+Ample cleanly separates **cryptographic evidence** from **optional searchable history** inside your own PostgreSQL 16 database:
 
-| Store | Where it lives | What it stores | Default on fresh local install |
+| Store | Where it lives | What it stores | Default on fresh install |
 |---|---|---|---|
-| **Immutable Receipt Ledger** (`ledger_events`, `receipts`, `ledger_signatures`) | Your PostgreSQL 16 database & exported auditor bundles | **Zero plaintext.** Salted SHA-256 commitments, RFC 9162 Merkle roots, Ed25519 signatures, timestamps, and anchor notices only. Never receives prompts, answers, tool outputs, or reasoning text. | Always ON (`C2`–`C4`) |
-| **Optional History Store** (`call_payloads`, `call_blobs`, `call_payload_blobs`) | Your own PostgreSQL 16 database (never exported in auditor bundles unless you explicitly choose Selective Reveal) | Full-text prompt, answer, reasoning, and tool payloads so authorized `Admin`/`Analyst` users can search, inspect, and redact calls in Ample Console. Every stored payload is cryptographically checked against its ledger commitment (`422 PAYLOAD_COMMITMENT_MISMATCH` on mismatch). | ON for fresh Docker/Helm/Console installs, when `[history]` is uncommented in `customer.toml`, and on `receipts-proxy` (`--store-history` defaults `True` when `--receipts-service` is set); OFF when `[history]` is omitted in `customer.toml` or when configured for a strictly commitments-only deployment. |
+| **Append-Only, Tamper-Evident Receipt Ledger** | Your PostgreSQL 16 database & exported auditor bundles | **Zero plaintext.** Salted SHA-256 commitments, RFC 9162 Merkle roots, Ed25519 digital signatures, timestamps, and anchor notices only. Never receives prompts, answers, tool outputs, or reasoning text. | Always ON (`C2`–`C4`) |
+| **Optional Customer-Local History Store** | Your own PostgreSQL 16 database (never exported in auditor bundles unless you run a Selective Reveal) | Searchable prompt, answer, reasoning, and tool payloads so authorized `Admin` and `Analyst` users can search, inspect, and redact calls in Ample Console. Every stored payload is cryptographically checked against its ledger commitment (`422 PAYLOAD_COMMITMENT_MISMATCH` on mismatch). | ON for fresh Docker, Helm, and local Console installs (and on `receipts-proxy` by default); OFF when `[history]` is omitted in Ubuntu `customer.toml` or when disabled for commitments-only deployments. |
 
 <Note>
-  **Want a strictly zero-plaintext database with zero stored prompts?** Set `AMPLE_HISTORY_STORE_PAYLOADS=0` / `false` (or `store_payloads = false` in `customer.toml`, `history.storePayloads: false` in Helm, and pass `--no-store-history` (or set `RECEIPTS_PROXY_STORE_HISTORY=false`) on `receipts-proxy`). `POST /v1/history/payloads` then returns `404`, and the immutable ledger, `C2`–`C5` proofs, and offline bundle verification continue working identically with zero prompt or response text stored anywhere in PostgreSQL. See [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr) for deployment-by-deployment instructions and the GDPR processor boundary.
+  **Want a strictly zero-plaintext database with zero stored prompts?** Set `AMPLE_HISTORY_STORE_PAYLOADS=false` (or `store_payloads = false` in `customer.toml`, `history.storePayloads: false` in Helm, and `--no-store-history` / `RECEIPTS_PROXY_STORE_HISTORY=false` on `receipts-proxy`). History ingestion then returns `404`, and the append-only ledger, `C2`–`C4` (plus optional `C5`) proofs, and offline verification continue working identically with zero prompt or response text stored anywhere in PostgreSQL. See [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr).
 </Note>
 
-## 03 Call statement parts (`v1` and `v2`)
+## How Ample protects secrets and headers automatically
 
-A call statement splits each HTTP exchange into fixed, ordered parts before hashing:
+- **Strict header allowlists:** Only a small allowlist of safe operational headers (such as content type, HTTP status, and provider request IDs) is committed in request and response heads. `Authorization`, API keys, and cookies are excluded by design.
+- **URL and query masking:** URL credentials (`user:pass@host`) are stripped and credential query parameters are replaced with `MASKED` before commitment.
+- **Selective reveal without collateral exposure:** Each part of a call is committed using its own salt derived from your local `salt.key`. You can prove a single disputed response body to an auditor without revealing the prompt, tool outputs, or any other call on the ledger.
 
-| Position | Part name | Form | Commitment rule | Schema version |
-|---|---|---|---|---|
-| 1 | `request_body` | Bytes (`DECODED` or `WIRE`) | `SHA-256("ample-call-bytes-v1\0" \|\| salt \|\| u64be(len) \|\| data)` | v1, v2 |
-| 2 | `request_head` | JSON (allowlisted headers + masked URL) | `SHA-256("ample-trace-commitment-v1\0" \|\| salt \|\| JCS({"data": ..., "part": name}))` | v1, v2 |
-| 3 | `upstream` | JSON (scheme, host, port; userinfo stripped) | Trace JSON commitment | v1, v2 |
-| 4 | `response_body` | Bytes (`DECODED` or `WIRE`) | Byte commitment | v1, v2 |
-| 5 | `response_head` | JSON (status + allowlisted response headers) | Trace JSON commitment | v1, v2 |
-| 6 | `upstream_request_id` | JSON (allowlisted request-ID headers) | Trace JSON commitment | v1, v2 |
-| 7 | `parsed_answer` | JSON (extracted assistant content) | Trace JSON commitment | v1, v2 |
-| 8 | `reported_model` | JSON (upstream `model` string) | Trace JSON commitment | v1, v2 |
-| 9 | `usage` | JSON (token counts) | Trace JSON commitment | v1, v2 |
-| 10 | `tool_calls` | JSON (function/`tool_use` calls: id, name, arguments/input) | Trace JSON commitment | **v2 only** |
-| 11 | `tool_results` | JSON (ordered list of tool call id + **unsalted** SHA-256 result fingerprint) | Trace JSON commitment | **v2 only** |
+## Cryptographic & vault details (for engineers and auditors)
 
-All committed part digests are folded in part order into an **RFC 9162 Merkle Tree Hash (`rfc9162-sha256`)** stored as the statement's `root`.
+Expand the sections below for the exact 11-part commitment layout, closed part states, and local vault design, or read the normative [Receipt specification v1 & v2](/verification/receipt-spec-v1).
 
-## 04 The 7 closed part states (`PartStateName`)
+<AccordionGroup>
+  <Accordion title="Call statement parts (v1 and v2) and Merkle root">
+    Each call statement splits an HTTP exchange into fixed, ordered parts before hashing. Byte parts use salted SHA-256 with explicit length framing; JSON parts use fenced **RFC 8785 JSON Canonicalization Scheme (JCS)** so every verifier computes identical hashes.
 
-Every part in a statement carries one of exactly seven states:
+    | Position | Part name | Form | Schema version |
+    |---|---|---|---|
+    | 1 | `request_body` | Raw or decoded bytes (`DECODED` / `WIRE`) | v1, v2 |
+    | 2 | `request_head` | Canonical JSON (allowlisted headers + masked URL) | v1, v2 |
+    | 3 | `upstream` | Canonical JSON (scheme, host, port; userinfo stripped) | v1, v2 |
+    | 4 | `response_body` | Raw or decoded bytes (`DECODED` / `WIRE`) | v1, v2 |
+    | 5 | `response_head` | Canonical JSON (status + allowlisted headers) | v1, v2 |
+    | 6 | `upstream_request_id` | Canonical JSON (allowlisted provider request-ID headers) | v1, v2 |
+    | 7 | `parsed_answer` | Canonical JSON (extracted assistant content) | v1, v2 |
+    | 8 | `reported_model` | Canonical JSON (upstream `model` string) | v1, v2 |
+    | 9 | `usage` | Canonical JSON (token counts) | v1, v2 |
+    | 10 | `tool_calls` | Canonical JSON (function / `tool_use` calls: id, name, arguments) | **v2 only** |
+    | 11 | `tool_results` | Canonical JSON (ordered tool call id + unsalted SHA-256 result fingerprint for `agent-run` matching) | **v2 only** |
 
-- `COMMITTED` — part was captured, encoded, and committed with a per-part salt derived via HKDF-SHA256 (`ample-call-salt-v1`) from `salt.key`.
-- `UNENCODABLE` — part could not be deterministically encoded (for example invalid JSON/non-UTF-8).
-- `NOT_CAPTURED` — exceeded capture limit (`16 MiB` default minimum in SDK) or omitted.
-- `NO_RESPONSE` — transport failed before a response arrived.
-- `NOT_REPORTED` — upstream did not return the field (for example no `usage` or `upstream_request_id`).
-- `NOT_APPLICABLE` — wire kind does not define this part (for example `OPAQUE` calls).
-- `NOT_PARSED` — body was recorded in `WIRE` form or could not be parsed into structured fields.
+    All committed part digests are folded in fixed order into an **RFC 9162 Merkle Tree Hash** stored as the statement's `root`. Note that while `tool_results` is salted on the ledger (invisible to the operator), each entry inside a *revealed* `tool_results` payload holds an unsalted SHA-256 fingerprint so `agent-run` can verify tool outputs against P2 tool-run records without revealing the full prompt.
+  </Accordion>
 
-## 05 Header allowlists and credential masking
+  <Accordion title="The 7 closed part states">
+    Every part entry carries one of exactly seven closed states:
 
-- Only closed allowlists of safe headers (`REQUEST_HEADERS`, `RESPONSE_HEADERS`, `REQUEST_ID_HEADERS`) enter `request_head`, `response_head`, and `upstream_request_id`. Authorization/API key headers are excluded by design.
-- Query-string parameters matching `credential_query_names` are replaced with `MASKED` before commitment; URL userinfo (`user:pass@host`) is stripped.
-- **Note on v2 `tool_results`:** While the `tool_results` part is salted on the ledger (invisible to the operator), each individual entry inside a *revealed* `tool_results` payload holds an unsalted SHA-256 fingerprint of the tool output so `agent-run` can match it against P2 tool-run records without revealing the full prompt.
+    - **`COMMITTED`** — captured, canonically encoded, and committed using a per-part salt derived via HKDF-SHA256 from `salt.key`.
+    - **`UNENCODABLE`** — could not be deterministically encoded (for example invalid JSON or non-UTF-8).
+    - **`NOT_CAPTURED`** — exceeded the capture size limit (`16 MiB` default minimum in the SDK) or was omitted.
+    - **`NO_RESPONSE`** — transport failed before a response arrived.
+    - **`NOT_REPORTED`** — upstream did not return the field (for example no `usage` or `upstream_request_id`).
+    - **`NOT_APPLICABLE`** — wire protocol does not define this part (for example `OPAQUE` calls).
+    - **`NOT_PARSED`** — body was recorded in `WIRE` form or could not be parsed into structured fields.
+  </Accordion>
 
-## 06 Local vaults (SDK vs. Proxy)
+  <Accordion title="Local encrypted vaults (Python SDK G5 & Capture Proxy)">
+    If you disable PostgreSQL history storage (`AMPLE_HISTORY_STORE_PAYLOADS=false`) but still want selective reveal capability on the client host, Ample provides two local vault options:
 
-When keeping plaintext on the client host rather than in PostgreSQL history, Ample provides two local vault mechanisms:
-
-1. **Client SDK opt-in encrypted vault (`G5`, `ample_receipts_client.vault`):**
-   - Off by default (`open_vault(VaultConfig())` returns `None`).
-   - Encrypts byte parts (`request_body`, `response_body`) and optional proof records (`toploc-call`, `canary-result`) locally using **AES-256-GCM** with HKDF-SHA256 per-record keys (`ample-call-vault-record-v1`).
-   - Uses a dedicated `VaultKey` (`ample.call-vault-key.v1`) stored strictly outside the vault root, supports `Retention.for_days(...)` / `.for_seconds(...)` / `.until_deleted()`, key rotation (`previous_key_files`), and `.sweep()`.
-2. **`receipts-proxy` local reasoning and logprobs vaults:**
-   - **Reasoning (`--capture-reasoning`, optional `--strip-reasoning`):** Captures `reasoning_content`, `reasoning`, or `<think>...</think>` blocks, generates a fresh per-call **32-byte CSPRNG salt** (separate from `salt.key`), writes a signed `ample-reasoning-proof-v1` commitment, records `reasoning_commitment` in call statement labels, and stores plaintext reasoning only in a local `0700`/`0600` vault (`--reasoning-vault-dir`). Selective reveal uses `proxy.py reasoning-reveal` and offline verification uses `proxy.py reasoning-verify --client-keys ... --receipt ...`.
-   - **Top-k logprobs (`--inject-logprobs --top-logprobs 5`):** Requests top-5 per-token logprobs, strips them from the client reply, records `logprobs_commitment` in call statement labels, and writes micro-nat quantized (`round(lp * 1e6)`) `0600` files (`ample-proxy-logprobs-export-v1`) to `--logprobs-vault-dir` for [Model proof](/verification/model-proof).
+    1. **Python SDK opt-in encrypted vault (`G5`):** Off by default. Encrypts `request_body`, `response_body`, and optional model-proof records locally with **AES-256-GCM** using HKDF-SHA256 per-record keys (`ample-call-vault-record-v1`). The vault key (`ample.call-vault-key.v1`) is stored strictly outside the vault directory and supports bounded retention policies, key rotation, and periodic `.sweep()` cleanup.
+    2. **Capture proxy local reasoning & logprobs vaults:**
+       - **Reasoning (`--capture-reasoning`, optional `--strip-reasoning`):** Captures `reasoning_content`, `reasoning`, or `<think>...</think>` blocks using a fresh 32-byte random salt per call, writes a signed commitment recorded in statement labels (`reasoning_commitment`), and stores plaintext reasoning only in a `0700`/`0600` local vault directory (`--reasoning-vault-dir`) for selective reveal and offline verification.
+       - **Top-k logprobs (`--inject-logprobs --top-logprobs 5`):** Requests top-5 per-token logprobs, strips them from the client reply, records `logprobs_commitment` in statement labels, and writes quantized `0600` files to `--logprobs-vault-dir` for optional [Model proof](/verification/model-proof) verification.
+  </Accordion>
+</AccordionGroup>

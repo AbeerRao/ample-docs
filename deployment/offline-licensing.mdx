@@ -1,69 +1,73 @@
 ---
 title: "Offline licensing"
-description: "Air-gapped Ed25519 license files (ample.license.v1), TSA/ledger clock-rollback guard, non-breaking grace periods, channels, tiers, and CLI."
+description: "Air-gapped Ed25519 license files (ample.license.v1), embedded verification keys, TSA/ledger clock-rollback protection, grace periods, and runtime expiry behavior."
 ---
 
-Ample never phones home to a remote license server. Self-hosted commercial deployments use a cryptographically signed offline license file (`ample-license.json`, schema `ample.license.v1`) validated locally against a pinned ISRM Labs public licensing key (`ample.license-public-keys.v1`).
+Ample never phones home to a remote license server. Self-hosted commercial deployments use an Ed25519-signed offline license file (`ample-license.json`, schema `ample.license.v1`) validated locally against ISRM Labs' **embedded production licensing public keys** compiled into every release binary.
 
-## 00 Getting your license from Ample Portal
+## Getting and renewing your license
 
-Most customers do not mint licenses manually — ISRM Labs issues and renews them automatically in the [Ample Customer Portal](https://portal.isrm.ai):
+ISRM Labs issues and renews licenses automatically through the [Ample Customer Portal](https://portal.isrm.ai):
 
 1. Sign in to [`portal.isrm.ai`](https://portal.isrm.ai) (or redeem an OEM claim code at `/activate`).
-2. Open **Tab `01 Overview & License`** and click **Download JSON** in the **Signed licenses** table to save `ample-license.json`.
-3. Mount `ample-license.json` into your Kubernetes cluster or Ubuntu VM (see section 03 below and [From signed license to first verified receipt](/portal/from-license-to-receipts)).
-4. On subscription renewal, a fresh license is minted automatically and emailed with your PDF invoice so you can rotate the mounted file before the grace window ends.
+2. Open **Overview & License** and click **Download JSON** in the **Signed licenses** table to save `ample-license.json`.
+3. Install `ample-license.json` at the license path for your deployment layout (see [Updating, operating & uninstalling](/deployment/update-and-uninstall#updating-a-renewed-license-file)).
+4. On subscription renewal, a fresh license is minted automatically and emailed to your `Owner` and `Billing` contacts so you can replace the mounted file before the grace window ends.
 
-*(Section 04 below documents the offline CLI used for verification, inspection, and air-gapped key management.)*
+## Schema, channels, and tier entitlements
 
-## 01 Schema, channels, and tier defaults
+Every `ample.license.v1` payload is canonicalized with RFC 8785 JCS and signed with Ed25519 (rejecting weak keys, unknown fields, and duplicate JSON keys).
 
-Every `ample.license.v1` payload is canonicalized with RFC 8785 JCS and domain-separated Ed25519 signed (`"ample.license.v1\x00" + canonical_json_bytes`, rejecting RFC 8032 weak keys, unknown fields, and duplicate JSON keys).
+- **Channels:** `direct` (B2B / Stripe), `oem_bundled` (hardware / sovereign rig partner), and `marketplace` (cloud / app store listing).
+- **Required fields:** `schema`, `license_id` (UUID4), `customer_id`, `org_name`, `channel`, `tier`, `issued_at_utc`, `expires_at_utc`, `grace_days` (default `30`), `entitlements`, `key_id`, and `signature`. Optional: `partner_id`, `external_ref`, and `updates_until_utc`.
 
-- **Channels supported in one unified format:**
-  - `direct` — Direct B2B / Stripe customer deployment
-  - `oem_bundled` — Bundled OEM hardware / sovereign rig partner (`partner_id` + `external_ref` holding `rig_id`)
-  - `marketplace` — Third-party cloud / app store listing (`partner_id` + `external_ref` holding subscription ID)
-- **Required fields:** `schema`, `license_id` (UUID4), `customer_id`, `org_name`, `channel`, `tier`, `issued_at_utc`, `expires_at_utc`, `grace_days` (default `30`), `entitlements`, `key_id`, `signature`. Optional: `partner_id`, `external_ref`, `updates_until_utc`.
-
-| Tier | `max_tenants` | `c4_anchoring` | `model_proof_plugin` (built-in) | `ha_replicas` | `metrics` | Self-hosted Console & History |
+| Tier | `max_tenants` | `c4_anchoring` | `model_proof_plugin` (built-in) | `ha_replicas` | `metrics` | Console & History |
 |---|---|---|---|---|---|---|
-| `pilot` | `1` | `true` (`C4` WORM) | `true` | `1` | `true` | Built-in (`Admin`/`Analyst`/`Auditor`) |
-| `pro` | `5` | `true` (`C4` WORM) | `true` | `2` | `true` | Built-in (`Admin`/`Analyst`/`Auditor`) |
-| `enterprise` | `100` | `true` (`C4` WORM) | `true` | `10` | `true` | Built-in + S3 blobs + Native OIDC/SSO + Key A |
-| `partner` | `25` | `true` (`C4` WORM) | `true` | `5` | `true` | Built-in (`Admin`/`Analyst`/`Auditor`) |
+| `pilot` | `1` | `true` (`C4` WORM) | `true` | `1` | `true` | Built-in (`Admin` / `Analyst` / `Auditor`) |
+| `pro` | `5` | `true` (`C4` WORM) | `true` | `2` | `true` | Built-in (`Admin` / `Analyst` / `Auditor`) |
+| `enterprise` | `100` | `true` (`C4` WORM) | `true` | `10` | `true` | Built-in + S3 blobs + Enterprise SSO & custom integrations |
+| `partner` | `25` | `true` (`C4` WORM) | `true` | `5` | `true` | Built-in (`Admin` / `Analyst` / `Auditor`) |
 
 <Note>
-  `C4` WORM anchoring, built-in **Model Proof** (`model_proof.enabled` toggle, bundled directly in the `service-` release with no separate plugin download), and the self-hosted **Ample Console** with permanent searchable history are included across **all 4 tiers** (`pilot`, `pro`, `enterprise`, `partner`). Tiers scale by tenant count, HA replicas, and Enterprise identity/storage integrations.
+  `C4` WORM anchoring, built-in **Model Proof**, and the self-hosted **Ample Console** are included across all four tiers. Tiers scale by tenant count, HA replicas, and Enterprise identity/storage integrations.
 </Note>
 
-## 02 Clock-rollback guard and non-breaking lifecycle
+## Clock-rollback guard and lifecycle states
 
-To prevent clock-rollback tampering on air-gapped VMs without phoning home, `ample_receipts/license.py` evaluates expiry against:
+To prevent clock-rollback tampering on air-gapped hosts without network calls, `ample-receipts-service` evaluates expiry against:
 
 ```text
 effective_now = max(system_utc, last_tsa_utc, last_ledger_utc)
 ```
 
-If `max(last_tsa_utc, last_ledger_utc) - system_utc > 60s`, the service sets `clock_rollback_detected = true` and raises `ample_license_clock_rollback = 1` in `/metrics` and `/readyz`.
+If `max(last_tsa_utc, last_ledger_utc) - system_utc > 60s`, the service records `clock_rollback_detected = true` and sets `ample_license_clock_rollback = 1` in `/metrics` and `/readyz`.
 
-| State (`LicenseState`) | `valid` | Behavior |
+| State | `valid` | Behavior |
 |---|---|---|
-| `UNCONFIGURED` | `false` | Service runs normally when `AMPLE_RECEIPTS_LICENSE_REQUIRED=0` (default); refuses startup when `REQUIRED=1`. |
+| `UNCONFIGURED` | `false` | Refuses startup when licensing is required (default in commercial releases). |
 | `VALID` | `true` | Normal operation (`> 30` days remaining). |
-| `EXPIRING_SOON` | `true` | `<= 30` days before `expires_at_utc`; continues full operation and exposes countdown in `ample_license_days_remaining`. |
-| `IN_GRACE` | `true` | Past `expires_at_utc` but within `grace_days` (`30` default); **continues accepting statements cleanly** (never silently drops receipts). |
-| `EXPIRED` / `INVALID` | `false` | Startup fails closed when `AMPLE_RECEIPTS_LICENSE_REQUIRED=1`. Historical bundle `export` and offline `verify` always remain available. |
+| `EXPIRING_SOON` | `true` | `<= 30` days before `expires_at_utc`; continues full operation and exposes the countdown in `ample_license_days_remaining`, `/readyz`, and Ample Console. |
+| `IN_GRACE` | `true` | Past `expires_at_utc` but within `grace_days` (default `30` days); **continues accepting receipts and anchoring normally** so renewals never cause sudden outages. |
+| `EXPIRED` / `INVALID` | `false` | Startup fails closed; running processes stop accepting new statements (see below). Historical reads, exports, and offline verification always remain available. |
 
-## 03 Service environment variables and Helm configuration
+### What happens to a running process when `grace_days` expires
+
+`ample-receipts-service` and `ample-anchor` re-evaluate the mounted license file periodically (every 60 seconds, or immediately whenever the file's size, mtime, or inode changes on disk):
+
+1. **Process stays alive; existing evidence remains accessible:** The service does **not** crash or corrupt the ledger. `GET /v1/keys`, `GET /v1/receipts/{receipt_id}`, Console history/export, `ample export`, and offline `ample verify` continue working normally.
+2. **New writes fail closed (`503`):** `POST /v1/statements` returns **HTTP `503`** (`{"error": "license_expired"}`, or `"license_invalid"` if the file was modified or corrupted). `receipts-proxy` spools pending calls durably on disk until the license is renewed.
+3. **Readiness and anchoring pause:** `GET /readyz` returns **HTTP `503`** (`"ready": false, "license": {"state": "EXPIRED", "valid": false}`) and `ample-anchor` refuses to publish new checkpoints while expired.
+4. **Zero-downtime hot-reload recovery:** Replacing `ample-license.json` in place on disk (or updating the Kubernetes Secret mounted as a directory without `subPath`) is detected automatically on the next check — `/readyz` returns to `200`, new statements resume, and spooled proxy calls drain automatically.
+
+## Environment variables and Kubernetes mount
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `AMPLE_RECEIPTS_LICENSE_FILE` | *(unset)* | Absolute path to `ample-license.json` |
-| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | *(unset)* | Absolute path to `ample.license-public-keys.v1` |
-| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | `false` (`"0"`) | When `true` (`"1"`), both files are required and startup fails closed unless `valid=true`. |
+| `AMPLE_RECEIPTS_LICENSE_FILE` | *(layout-dependent)* | Absolute path to your signed `ample-license.json`. |
+| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | `true` (in commercial release builds) | Fail closed on startup and statement ingestion unless `valid=true`. |
+| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | *(unset — optional override only)* | Optional path to a custom `ample.license-public-keys.v1` file for non-commercial / test builds. **Not required in production:** ISRM Labs' production Ed25519 licensing public keys are embedded directly in every release binary and take precedence in commercial builds. |
 
-In Helm (`deploy/charts/ample-receipts/`), mount the license Secret strictly read-only (`0440` for rootless UID `10001`; Ed25519 licensing public keys are embedded in the release binary):
+In Kubernetes (Helm v3), mount the license Secret strictly read-only (`0440`) as a directory (no `subPath`) so kubelet atomic Secret updates trigger hot-reload automatically:
 
 ```yaml
 license:
@@ -73,29 +77,4 @@ license:
   secretKey: ample-license.json
 ```
 
-## 04 Offline license CLI (source-checkout / ISRM Labs operator utility)
-
-*(Not shipped in customer service wheels — customers download signed `ample-license.json` files from [`portal.isrm.ai`](https://portal.isrm.ai) and `ample-receipts-service` validates them offline automatically. ISRM Labs operators and source-checkout environments can use `ops.license.license_cli` for keypair generation, minting, and standalone verification.)*
-
-```bash
-# Source-checkout / operator utility: generate dedicated license signing keypair (0600 private key)
-python -m ops.license.license_cli keygen \
-  --private-out ./license-signing.key \
-  --public-out ./license-public-keys.json
-
-# Mint a signed offline license
-python -m ops.license.license_cli mint \
-  --private-key ./license-signing.key \
-  --customer-id cust-001 --org-name "Example Corp" \
-  --channel oem_bundled --partner-id partner-01 --external-ref rig-42 \
-  --tier enterprise --expires-at 2027-12-31T00:00:00Z \
-  --out ./ample-license.json
-
-# Verify offline (including optional clock-rollback check) or inspect structure
-python -m ops.license.license_cli verify \
-  --license ./ample-license.json \
-  --public-keys ./license-public-keys.json \
-  --last-tsa-utc 2026-12-13T00:00:00Z
-
-python -m ops.license.license_cli inspect --license ./ample-license.json
-```
+For exact license file paths and replacement commands across macOS, Ubuntu, Docker Compose, and Kubernetes, see [Updating, operating & uninstalling](/deployment/update-and-uninstall#updating-a-renewed-license-file).

@@ -1,72 +1,114 @@
 ---
 title: "Kubernetes (raw manifest kit)"
-description: "Deploy rootless Ample on Kubernetes without Helm using deploy/receipts-k8s/: build-context, init-secrets, render, 3-way mTLS, and validation drills."
+description: "Generate static rootless Kubernetes YAML manifests via helm template (recommended) or the source-level receipts-k8s manifest renderer."
 ---
 
-For Kubernetes teams that prefer rendered static YAML manifests over Helm, `deploy/receipts-k8s/` provides a deterministic three-step kit (`./deploy/receipts-k8s/receipts-k8s` or `ample k8s`).
+If your cluster policy requires static, git-reviewed Kubernetes YAML instead of live Helm releases, you have two options:
 
-## 01 Three-step deployment workflow
+1. **Recommended — `helm template` from the Helm v3 chart:** Renders static YAML with prebuilt signed images (`registry.ample.isrm.ai`), **Ample Console**, **Proxy**, **Model Proof** hooks, and **External Secrets Operator** support — with zero custom image builds.
+2. **Advanced — `deploy/receipts-k8s/` manifest renderer:** A standalone Python manifest renderer shipped in the Ample enterprise/source distribution (not bundled inside the standard `ample-receipts-service-0.7.42.tar.gz` customer tarball) for teams building custom container images from a service wheel.
 
-<Steps>
-  <Step title="Build the rootless image context">
-    ```bash
-    ./deploy/receipts-k8s/receipts-k8s build-context \
-      --bundle-dir ./ample-receipts-service-0.7.42 \
-      --base-image python:3.12-slim@sha256:<DIGEST> \
-      --tag ample-receipts-service:0.7.42 \
-      --out ./build-ctx
-    ```
-    *(Or pass `--wheel` and `--requirements` directly.)*
-  </Step>
+## Recommended: static YAML via `helm template`
 
-  <Step title="Generate tenant secrets locally">
-    Configure `k8s-values.toml` from `deploy/receipts-k8s/k8s-values.toml.example`, then generate `ledger.key`, `ledger-public.json`, `api-keys.json`, `client-token.txt`, `pgpass`, `admin.pgpass`, and `kubectl-apply-secrets.sh`:
-
-    ```bash
-    ./deploy/receipts-k8s/receipts-k8s init-secrets \
-      --config ./k8s-values.toml \
-      --out ./secrets-out
-    ```
-    Save `ledger-public.json` out of band for auditors and never commit `./secrets-out`.
-  </Step>
-
-  <Step title="Validate and render manifests">
-    ```bash
-    ./deploy/receipts-k8s/receipts-k8s render --config ./k8s-values.toml --check
-    ./deploy/receipts-k8s/receipts-k8s render --config ./k8s-values.toml --out ./manifests
-    kubectl apply -f ./manifests
-    ```
-
-    Rendered manifests include:
-    - `00-configmap-anchor.yaml`, `10-pvc-anchor-state.yaml`
-    - Optional `15-postgres.yaml` (when `postgresql.mode = "in_cluster"`)
-    - `20-service-api.yaml`, `30-deployment-anchor.yaml`, `40-job-bootstrap.yaml`
-    - Optional `50-httproute.yaml` (Gateway API) and `60-networkpolicy.yaml` (`extra_ingress_namespaces`)
-  </Step>
-</Steps>
-
-## 02 Enterprise integrations
-
-- **CloudNativePG (`external` Postgres):** Supports `sslrootcert_secret` (mounts CNPG's `<cluster>-ca` Secret directly) with `sslmode=verify-full` and normalized database naming (`receipts_<underscores>`). Ensure CNPG's bootstrap role has `createrole: true`.
-- **MinIO / S3 internal CA (`C4`):** Configure `ca_configmap` or `ca_secret` + `ca_key` under `[anchor.bucket]` to mount `AWS_CA_BUNDLE` into both the anchor Deployment and bootstrap Job.
-- **OpenBao / Vault via ESO:** Use External Secrets Operator (`deletionPolicy: Retain`) to sync runtime and bootstrap secrets from an OpenBao `ClusterSecretStore` without storing plaintext secrets in Git.
-- **3-way mTLS and air-gapped TSA:** Supports Gateway -> API TLS, API/Anchor -> Postgres `sslmode=verify-full` + optional `PGSSLCERT`/`PGSSLKEY`, and internal RFC 3161 TSA (note: an operator-run TSA only binds an auditor who trusts that TSA independently).
-
-## 03 Post-deploy verification
-
-After `kubectl apply -f ./manifests` completes and the bootstrap Job finishes:
+Follow steps 1–2 of [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm) to unpack the chart, verify image digests with `cosign verify`, and create your `regcred` and `ample-receipts-license` Secrets. Then render plain Kubernetes YAML to a directory for GitOps or `kubectl apply`:
 
 ```bash
-# 1. Confirm rootless API and anchor pods are Ready
+helm template ample ./ample-receipts \
+  --namespace ample-receipts \
+  -f ./ample-receipts/examples/values-pilot.yaml \
+  --set imagePullSecrets[0].name=regcred \
+  --set image.digest=sha256:<VERIFIED_SERVICE_DIGEST> \
+  --set postgresql.inCluster.image.digest=sha256:<VERIFIED_POSTGRES_DIGEST> \
+  --set license.enabled=true \
+  --set license.required=true \
+  --set license.secretName=ample-receipts-license \
+  --output-dir ./rendered-yaml
+
+kubectl apply -R -f ./rendered-yaml
+```
+
+## Source / enterprise renderer (`deploy/receipts-k8s/`)
+
+<Note>
+  `deploy/receipts-k8s/` is included in the Ample source/enterprise distribution rather than inside the standard `ample-receipts-service-0.7.42.tar.gz` tarball. It renders the core Receipts API, Anchor Supervisor, Bootstrap Job, optional in-cluster PostgreSQL, Gateway API `HTTPRoute`, and `NetworkPolicy` (without Console or Proxy). For Console + Proxy + prebuilt signed images, use `helm template` above.
+</Note>
+
+### 1. Build and push the rootless service image
+
+Assemble a hash-verified build context from an unpacked `ample-receipts-service-0.7.42` bundle, build the image, push it to your private registry, and record its immutable `@sha256:<digest>` in `k8s-values.toml`:
+
+```bash
+./deploy/receipts-k8s/receipts-k8s build-context \
+  --bundle-dir ./ample-receipts-service-0.7.42 \
+  --base-image python:3.12-slim@sha256:<VERIFIED_PYTHON_BASE_DIGEST> \
+  --tag registry.example.com/ample-receipts-service:0.7.42 \
+  --out ./build-ctx
+
+docker build -f ./build-ctx/Containerfile -t registry.example.com/ample-receipts-service:0.7.42 ./build-ctx
+docker push registry.example.com/ample-receipts-service:0.7.42
+```
+
+### 2. Generate tenant secrets and apply Kubernetes Secrets
+
+Copy `deploy/receipts-k8s/k8s-values.toml.example` to `./k8s-values.toml`, set your pushed `@sha256:<digest>`, and generate tenant keys (`ledger.key`, `ledger-public.json`, `api-keys.json`, `client-token.txt`, `pgpass`, `admin.pgpass`) plus the secret-free `kubectl-apply-secrets.sh` helper:
+
+```bash
+./deploy/receipts-k8s/receipts-k8s init-secrets \
+  --config ./k8s-values.toml \
+  --out ./secrets-out
+
+bash ./secrets-out/kubectl-apply-secrets.sh
+
+kubectl -n ample-receipts create secret generic ample-receipts-license \
+  --from-file=ample-license.json="$HOME/Downloads/ample-license.json" \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Also create your pinned TSA certificate ConfigMap (`tsa.cert_configmap`, key `tsa-signing.der`), plus `postgresql.sslrootcert_configmap` (external Postgres mode) and `anchor.bucket.credentials_secret` (when using S3 Object Lock without workload identity). Save `./secrets-out/ledger-public.json` out of band for auditors and never commit `./secrets-out`.
+
+### 3. Validate, render, and apply manifests
+
+```bash
+./deploy/receipts-k8s/receipts-k8s render --config ./k8s-values.toml --check
+./deploy/receipts-k8s/receipts-k8s render --config ./k8s-values.toml --out ./manifests
+
+kubectl apply -f ./manifests/00-configmap-anchor.yaml -f ./manifests/10-pvc-anchor-state.yaml
+kubectl apply -f ./manifests/40-job-bootstrap.yaml
+kubectl wait --for=condition=complete job/ample-receipts-bootstrap-<tenant> -n ample-receipts --timeout=120s
+kubectl apply -f ./manifests/20-service-api.yaml -f ./manifests/30-deployment-anchor.yaml
+```
+
+*(If `postgresql.mode = "in_cluster"`, apply `./manifests/15-postgres.yaml` and wait for PostgreSQL to become Ready before applying `40-job-bootstrap.yaml`. Apply optional `50-httproute.yaml` and `60-networkpolicy.yaml` once API and anchor pods are Ready.)*
+
+## Enterprise integrations
+
+- **CloudNativePG (`external` Postgres):** Configure `sslrootcert_secret` to mount CNPG's `<cluster>-ca` Secret directly with `sslmode=verify-full` and normalized database naming (`receipts_<tenant>`). Ensure the bootstrap admin role has `createrole: true`.
+- **MinIO / S3 internal CA (`C4`):** Configure `ca_configmap` or `ca_secret` + `ca_key` under `[anchor.bucket]` to mount `AWS_CA_BUNDLE` into the anchor Deployment and bootstrap Job.
+- **OpenBao / Vault via ESO:** Skip `kubectl-apply-secrets.sh` for `runtime_secret` and sync `ledger.key`, `api-keys.json`, and `pgpass` from your vault using External Secrets Operator (`deletionPolicy: Retain`). Each pod's rootless `stage-secrets` initContainer still copies them to `0600` regular files inside RAM `emptyDir`.
+- **3-way mTLS & air-gapped TSA:** Combine Gateway API / mesh mTLS to the API Service, `sslmode=verify-full` (+ optional `PGSSLCERT`/`PGSSLKEY`) to PostgreSQL, and an internal RFC 3161 TSA URL with its pinned DER certificate.
+
+## Post-deploy verification
+
+```bash
 kubectl -n ample-receipts get pods
 
-# 2. Verify ledger readiness inside the API container (Bearer auth enforced on /readyz)
 kubectl -n ample-receipts exec deploy/ample-receipts-api-<tenant> -- \
-  python -I -m ample_receipts.service check --live-database
+  /opt/ample-receipts/venv/bin/python -I -m ample_receipts.service check --live-database
+```
 
-# 3. Export and verify a ledger bundle offline using the packaged verifier
+To export a verifiable audit bundle from the API pod and check it offline:
+
+```bash
+kubectl -n ample-receipts exec deploy/ample-receipts-api-<tenant> -- \
+  /opt/ample-receipts/venv/bin/python -I -m ample_receipts.export \
+    --out /tmp/export-bundle \
+    --keys /etc/ample-receipts/public/ledger-public.json \
+    --live-database
+kubectl cp ample-receipts/<api-pod>:/tmp/export-bundle ./bundle
+kubectl -n ample-receipts exec deploy/ample-receipts-api-<tenant> -- rm -rf /tmp/export-bundle
+
 ample verify bundle ./bundle \
-  --keys ./ledger-public.json \
+  --keys ./secrets-out/ledger-public.json \
   --client-keys ./client-keys.json \
-  --check-anchors --tsa-cert ./tsa-root.der
+  --check-anchors --tsa-cert ./tsa-signing.der
 ```

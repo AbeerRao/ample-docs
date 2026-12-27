@@ -1,6 +1,6 @@
 ---
 title: "Troubleshooting & FAQ"
-description: "Quick fixes for common Ample installation, proxy, engine, anchoring, licensing, and Portal issues — plus support contact."
+description: "Diagnose and fix Ample installation, proxy, Model Proof, Postgres TLS, C4 WORM, reverse-proxy Console, Helm, and expired license issues."
 ---
 
 Start every troubleshooting session with:
@@ -10,64 +10,107 @@ ample doctor
 ample status
 ```
 
-`ample doctor` checks keys, license validity, PostgreSQL, ledger readiness, proxy upstream reachability, `C3`/`C4` anchoring, and agent harness configs in one pass.
+*(On Ubuntu `receipts-kit` VMs, run `sudo receipts-kit status` and `sudo receipts-kit health` instead.)*
 
-## 01 Installation & Portal issues
+## Installation & Portal issues
 
 ### Portal shows `"For your security, this action requires a sign-in within the last 15 minutes"`
-Normal portal sessions last 7 days, while sensitive operations (creating pull tokens, inviting members, billing checkout, revoking all tokens) require a fresh sign-in within 15 minutes. Click the **Re-confirm sign-in** button right inside the alert banner to refresh your session via email link.
+Normal portal sessions last 7 days, while sensitive actions (creating pull tokens, inviting members, billing checkout, revoking tokens) require a fresh sign-in within 15 minutes. Click **Re-confirm sign-in** inside the alert banner to refresh your session via email link.
 
 ### `install.sh` says `missing pull token` or `HTTP 403`
-- Make sure you copied the full `ample_dl_v1_...` token from **Tab `01 Overview & License` → Create install command** (or **Tab `02 Downloads & Tokens`**).
-- Verify your organization has an active license and is not `Suspended` or `Canceled` in Tab `01`.
-- If running `ample update` after revoking an old token, pass the new token once:
+- Confirm you copied the full `ample_dl_v1_...` token from **Downloads & Tokens** in [`portal.isrm.ai`](https://portal.isrm.ai).
+- Confirm your organization has an active license and is not `Suspended` or `Canceled` in **Overview & License**.
+- If updating after revoking an old token, pass the new token once:
   ```bash
   curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --update --token <NEW_PULL_TOKEN>
   ```
 
 ### `install.sh` says `--license must point to an existing regular file`
-Download your license from **Tab `01 Overview & License`** in [`portal.isrm.ai`](https://portal.isrm.ai). It saves to `~/Downloads/ample-license.json`. If your browser saved it elsewhere or renamed it (e.g., `ample-license (1).json`), pass that exact path to `--license`.
+Download your license from **Overview & License** in [`portal.isrm.ai`](https://portal.isrm.ai) (normally saved to `~/Downloads/ample-license.json`). If your browser renamed it (for example `ample-license (1).json`), pass that exact path to `--license`.
 
-### `zsh` errors when pasting commands (`zsh: command not found: #` or `parse error`)
-Interactive `zsh` does not allow `#` comment lines unless `setopt interactivecomments` is enabled. Always copy from the Portal's **Create install command** dialog or single-command blocks in these docs (all copy blocks omit `#` comments).
+### `zsh` errors when pasting commands (`zsh: command not found: #`)
+Interactive `zsh` rejects `#` comment lines unless `setopt interactivecomments` is enabled. Paste bare commands directly without leading `#` comment lines.
 
-## 02 Services, proxy & inference engines
+## Services, proxy & inference engines
 
 ### `curl http://127.0.0.1:8480/readyz` returns `401 {"error":"UNAUTHENTICATED"}`
-This is expected security behavior — `ample-receipts-service` enforces pre-routing Bearer authentication on every route, including `/readyz` and `/metrics`. Use `ample status` (which reads your local `tenant.token` automatically) or pass `-H "Authorization: Bearer $(cat <prefix>/etc/keys/tenant.token)"`.
+Expected behavior — `ample-receipts-service` enforces pre-routing Bearer authentication on every route, including `/readyz` and `/metrics`. Use `ample status` or pass `-H "Authorization: Bearer $(cat <prefix>/etc/keys/tenant.token)"`.
 
 ### Agent returns `502 {"error":{"message":"upstream unreachable","type":"proxy_upstream_error"}}`
-- If your local LLM is still loading weights into memory (for example a 35B model on Splash or MLX), `ample status` will show `starting` on the engine row. Wait until it transitions to `running` and retry.
-- If you run your own engine (BYO mode), confirm your engine is actually listening on the port configured in `proxy.env` (`ample doctor` shows the exact configured upstream URL).
-- Check engine logs directly: `ample logs engine -n 50` and `ample logs proxy -n 50`.
+- If your local LLM is still loading weights into memory, wait until `ample status` shows the engine as `running`.
+- In BYO engine mode, verify your engine is listening on the exact host/port configured in `proxy.env` or `.env`. On Linux Docker Compose hosts, bind your host engine to the Docker bridge gateway (`172.17.0.1`), not `127.0.0.1` or `0.0.0.0`.
+- Inspect logs: `ample logs engine -n 50` and `ample logs proxy -n 50`.
 
 ### `pi` or `splash pi` resets its base URL back to port `8000`
-`splash pi` expects port `8000` by default. Run `ample setup` and select **`splash pi`** — Ample binds `receipts-proxy` on `127.0.0.1:8000` and routes upstream to Splash on `127.0.0.1:8082` so `splash pi` works natively without editing `models.json`.
+`splash pi` rewrites `~/.pi/agent/models.json` to target port `8000`. Run `ample setup` and select **`splash pi`** — Ample binds `receipts-proxy` on `127.0.0.1:8000` and routes upstream to Splash on `127.0.0.1:8082`.
 
 ### `refused: this key (...) is not the ledger key in force`
-Your PostgreSQL database already contains a ledger opened by an earlier `ledger.key` (for example from a previous install whose `<prefix>/etc/keys/` was deleted without dropping the database). Either:
-- Restore the original `ledger.key` into `<prefix>/etc/keys/ledger.key`, **or**
-- For a clean test/dev reset only, run `ample uninstall --purge-data --drop-db` and reinstall.
+Your PostgreSQL database already holds a ledger opened by an earlier `ledger.key` (for example after reinstalling without restoring `<prefix>/etc/keys/`). Restore the original `ledger.key` into `<prefix>/etc/keys/ledger.key`, or for a clean non-production reset run `ample uninstall --purge-data --drop-db` and reinstall.
 
-## 03 Proof levels (`C3` TSA, `C4` WORM, `C5-Lite`)
+## Proof levels (`C3` TSA, `C4` WORM, `C5` / `C5-Lite`)
 
 ### Console shows `Not anchored` for `C3` TSA or `C4` WORM
-- Anchoring runs asynchronously on a cadence (default every 15–60s after new receipts arrive) so inference latency is never blocked.
-- Check `ample status` and `ample logs anchor -n 40` to verify the anchor worker is running and can reach your TSA (`http://timestamp.digicert.com`) and WORM bucket (`127.0.0.1:9000` for local MinIO or your S3/R2 endpoint).
-- On a single-host local setup, if `C4` was skipped during initial setup, re-run `ample setup` and select **Local MinIO WORM** or **AWS S3 / R2 Object Lock**.
+- Anchoring runs asynchronously on a cadence (default 15–60s on local installs, up to 15m in production profiles) so inference latency is never blocked.
+- Check `ample logs anchor -n 40` to verify outbound connectivity to your TSA (`http://timestamp.digicert.com`) and WORM bucket.
+- If `C4` was skipped during initial setup, re-run `ample setup` (or set `AMPLE_C4_MODE=s3` in Docker `.env`) and configure an off-host S3 Object Lock (`COMPLIANCE`) bucket.
 
 ### Receipts appear at `C2` instead of `C5-Lite` or `C5`
-- Hosted APIs (OpenAI, Anthropic) intentionally stop at `C4` because model weights are not exposed.
-- For self-hosted open-weight engines (`Splash`, `MLX`, `Ollama`, `llama.cpp`, `vLLM`, `SGLang`, `Unsloth`), confirm `ample setup` configured model proof (`RECEIPTS_PROXY_LOAD_RECORD_DIR` set and a valid `SignedLoadRecord` present). Run `ample doctor` to check.
+- **Hosted APIs (OpenAI, Anthropic, Vertex):** Intentionally stop at `C4` because closed weights cannot be attested.
+- **Self-hosted engines (`vLLM`, `SGLang`, `Unsloth`, `MLX`, `llama.cpp`, `Ollama`, `Splash`):** Check these four items in order:
+  1. Confirm `AMPLE_LOAD_RECORD_DIR` on the inference engine and `RECEIPTS_PROXY_LOAD_RECORD_DIR` on `receipts-proxy` point to the **exact same directory** (and that the directory contains at least one `load-record-*.json` file written at engine startup).
+  2. Confirm `model-proof-host.key` exists, is mode `0600`, and is readable by the engine process (or `ample-proxy` in Docker Compose `byo-c5-lite` / `ollama-c5-lite` mode).
+  3. If using **Splash**, confirm `RECEIPTS_PROXY_MODEL_PROOF=false` (Splash rejects OpenAI `logprobs: true` with `400`) while `RECEIPTS_PROXY_LOAD_RECORD_DIR` remains set for `C5-Lite` load-record joining.
+  4. Inspect `ample logs engine -n 50` and `ample logs proxy -n 50` for startup refusals (such as Hub IDs instead of local paths, missing `--enforce-eager` on vLLM TOPLOC, or read-permission errors on mounted weights).
 
-## 04 Support
+## Production deployment & networking
 
-Still stuck? Generate a zero-secret diagnostic bundle and email our engineering team:
+### PostgreSQL TLS `verify-full` connection refused or certificate error
+External PostgreSQL modes (`receipts-kit` `mode = "tcp"`, Helm `postgresql.mode: "external"`) enforce `sslmode=verify-full` fail-closed:
+- Confirm the database hostname in your config matches a SAN/CN entry on the PostgreSQL server certificate (raw IP addresses fail hostname verification unless listed as an IP SAN).
+- Confirm the CA certificate file (`sslrootcert` / `ca.crt`) is readable by the service user (`0644` with `0755` parent directories on VMs; `ca.crt`-only projection in Kubernetes Secrets so `ca.key` is never mounted).
+- On first bootstrap, ensure your admin role has `CREATEROLE` so migrations can create the least-privilege runtime login role.
+
+### `bucket-check` fails on `GOVERNANCE` mode or unsupported S3 provider
+Ample's `C4` check requires **S3 Versioning** and **S3 Object Lock in `COMPLIANCE` mode** — it intentionally refuses `GOVERNANCE` mode (which a privileged admin can bypass) and fails closed against providers that lack S3 Object Lock APIs (**Cloudflare R2** and **GCS XML interoperability**).
+- Create a dedicated versioned bucket with Object Lock enabled at bucket creation time and set default retention to `COMPLIANCE` on **AWS S3**, **Wasabi**, **Backblaze B2**, or a separate-host **MinIO** WORM server.
+- Re-test with `./ample bucket-check --probe` (Docker) or `sudo receipts-kit bucket-check --probe` (VM) and confirm the output ends with `ALL PASS`.
+
+### `POST /v1/history/payloads` returns `422 PAYLOAD_COMMITMENT_MISMATCH`
+Before saving any searchable history payload, `ample-receipts-service` recomputes the salted SHA-256 commitments for every part (`request_body`, `response_body`, `reasoning`, `tool_calls`, `tool_results`) and checks them against the already-sealed statement in the ledger. A `422` means the plaintext bytes uploaded do not match the exact bytes committed at call time:
+- Verify no HTTP middleware re-serialized JSON keys, stripped whitespace, or altered UTF-8 encoding between sealing the statement and uploading the history payload.
+- Verify the client is using the exact same `salt.key` and `statement_id` that sealed the original statement.
+
+### Console login loop or `403 CSRF_ORIGIN_MISMATCH` behind an HTTPS reverse proxy
+When `ample-console` runs behind nginx, Caddy, Traefik, Cloud Armor, or Kubernetes Ingress:
+- Set `AMPLE_CONSOLE_SECURE_COOKIES=true` (required for `__Host-` cookies over HTTPS; keep `false` only for plain `http://127.0.0.1:8081`).
+- Set `AMPLE_CONSOLE_ALLOWED_ORIGINS=https://console.example.com` (exact scheme + host, comma-separated if multiple) so CSRF `Origin` validation matches your external URL.
+- Forward `Host` and `X-Forwarded-Proto: https` from the reverse proxy, and disable proxy buffering (`proxy_buffering off`) so live SSE updates at `/console/api/stream` do not stall.
+
+### Helm install fails pulling placeholder image digests (`sha256:1111...` / `sha256:eeee...`)
+`values.yaml` and the example profiles intentionally ship placeholder `sha256:...` digests so Helm never pulls mutable `:latest` tags. Always pass your Cosign-verified immutable digests via `--set image.digest=sha256:<digest>` (plus `proxy.image.digest` when `proxy.enabled: true` and `postgresql.inCluster.image.digest` when `postgresql.mode: "in_cluster"`), along with `imagePullSecrets[0].name=regcred` for `registry.ample.isrm.ai`.
+
+### Service returns `503 {"error": "license_expired"}` after `grace_days` ends
+Once an offline license passes both `expires_at_utc` and `grace_days`:
+- Existing receipts, Console exports, and offline verification remain intact, and `receipts-proxy` spools pending calls safely on disk.
+- `POST /v1/statements` and `GET /readyz` return `503` until you install a renewed `ample-license.json` downloaded from [`portal.isrm.ai`](https://portal.isrm.ai).
+- Follow [Updating a renewed license file](/deployment/update-and-uninstall#updating-a-renewed-license-file) — native/VM/Kubernetes installs hot-reload the updated file automatically without downtime; on Docker Compose, update `AMPLE_LICENSE_B64` in `.env` and run `AMPLE_LICENSE_FORCE_REFRESH=true docker compose up -d`.
+
+## Generate a zero-secret support bundle
+
+Still stuck? Generate a zero-secret diagnostic bundle (versions, non-secret config, check outputs, and recent error codes — never keys, tokens, or prompts) and send it to our engineering team.
+
+On Ubuntu `receipts-kit` VMs:
 
 ```bash
-ample doctor
+sudo receipts-kit support-bundle /tmp/ample-support.json
+```
+
+On native, Docker Compose, or Kubernetes deployments (run inside your service virtualenv/container with `AMPLE_RECEIPTS_DATABASE_URL` set):
+
+```bash
+python -m ample_receipts.support bundle --live-database --out /tmp/ample-support.json
 ```
 
 - **Support email:** [`support@isrm.ai`](mailto:support@isrm.ai)
-- **Portal:** [`https://portal.isrm.ai`](https://portal.isrm.ai)
+- **Customer Portal:** [`https://portal.isrm.ai`](https://portal.isrm.ai)
 - **Support policy & SLA:** [Support policy](/releases/support-policy)

@@ -1,13 +1,23 @@
 ---
 title: "Customer Portal overview"
-description: "How to sign in to portal.isrm.ai, redeem an OEM claim code, navigate the four portal tabs, and switch organizations."
+description: "Ample domains at a glance, how to sign in to portal.isrm.ai, navigate the four portal tabs, redeem an OEM claim code, and switch organizations."
 ---
 
 The **Ample Customer Portal** at [`portal.isrm.ai`](https://portal.isrm.ai) is where your team manages signed offline licenses, private download pull tokens, optional zero-plaintext monthly usage reports, billing, and team access.
 
-Ample's self-hosted service **never phones home** to the portal. You use the portal to download your signed `ample-license.json` file, pull signed release kits from `downloads.ample.isrm.ai`, and manage subscriptions or teammates.
+Ample's self-hosted service **never phones home** to the portal. You use the portal to download your signed `ample-license.json` file, pull signed release kits from `downloads.ample.isrm.ai` or container images from `registry.ample.isrm.ai`, and manage subscriptions or teammates.
 
-## 01 How to sign in
+## Ample domains at a glance
+
+| Domain | Purpose | Access |
+|---|---|---|
+| [`portal.isrm.ai`](https://portal.isrm.ai) | **Customer Portal** — manage licenses, pull tokens, usage reports, billing, and team roles | Browser login (passwordless email link) |
+| [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) | **Public releases** — `install.sh`, pinned release signing key (`release-signing-key.pub`), and open-source verifier artifacts | Public (no token required) |
+| `downloads.ample.isrm.ai` | **Private commercial artifacts** — signed `service-` kits and `docker-kit` tarballs | **API-only** (`404` in a browser); requires `Authorization: Bearer <PULL_TOKEN>` |
+| `registry.ample.isrm.ai` | **Private container registry** — signed multi-arch service, proxy, and optional `llama-toploc` Docker images | `docker login registry.ample.isrm.ai -u ample` with your pull token |
+| [`ample.isrm.ai/docs`](https://ample.isrm.ai/docs) | **Documentation** — guides, deployment kits, CLI/API reference, and specifications | Public |
+
+## How to sign in
 
 Ample Portal uses passwordless authentication — there is no password to create or rotate.
 
@@ -26,44 +36,44 @@ Ample Portal uses passwordless authentication — there is no password to create
 </Steps>
 
 <Note>
-  **Step-up freshness (15 minutes):** Normal browsing sessions remain active for up to 7 days. Sensitive actions — creating pull tokens, opening Stripe Billing Portal, starting checkout, changing team roles, graduating an OEM org, or revoking all pull tokens — require a session signed in within the last **15 minutes**. When prompted, click the **Re-confirm sign-in** button in the alert banner to refresh your session.
+  **Step-up freshness (15 minutes):** Normal browsing sessions remain active for up to 7 days. Sensitive actions — creating pull tokens, opening Stripe Billing Portal, starting checkout, changing team roles, graduating an OEM organization, or revoking all pull tokens — require a session signed in within the last **15 minutes**. When prompted, click **Re-confirm sign-in** in the alert banner to refresh your session.
 </Note>
 
-## 02 Activating an OEM-bundled organization
+## Portal navigation map
 
-If you received Ample bundled with hardware or a sovereign platform partner, your partner will supply a single-use claim code (`ample_claim_v1_...`).
+The left sidebar gives you access to four sections, your active organization switcher, an optional **Tour** button, direct links to this documentation, and [`support@isrm.ai`](mailto:support@isrm.ai):
+
+| Portal section | What you do here | Who can make changes |
+|---|---|---|
+| **01 Overview & License** | Check organization status and entitlements, track your Getting Started checklist, download `ample-license.json`, click **Create install command** to mint a pull token and copy a ready-to-paste 1-line install command, and view registered systems. | `Owner`, `Admin` can mint install commands; all roles can download active licenses |
+| **02 Downloads & Tokens** | Create, inspect, and revoke scoped pull tokens (`ample_dl_v1_...`) for `downloads.ample.isrm.ai` and `registry.ample.isrm.ai`, inspect exact expiry dates, and review the download audit log. | `Owner`, `Admin` (`Viewer` / `Billing` read-only) |
+| **03 Usage Reports** | Register your deployment's Ed25519 reporting public key and upload zero-plaintext monthly reports (`ample.usage-report.v1`) generated from Ample Console or `ample usage-report`. | `Owner`, `Admin` (`Viewer` / `Billing` read-only) |
+| **04 Billing & Team** | Subscribe via Stripe Checkout, open Stripe Billing Portal for invoices and cards, graduate an OEM organization to direct billing, and invite or manage team members by role. | Billing: `Owner`, `Billing`; Team: `Owner`, `Admin` |
+
+<Tip>
+  Need a quick visual walkthrough inside the portal? Click **Tour** in the bottom-left sidebar at any time to step through every section in 60 seconds.
+</Tip>
+
+## Activating an OEM-bundled organization
+
+If you received Ample bundled with hardware or a sovereign platform partner, your partner will supply a single-use claim code (`ample_claim_v1_...`):
 
 1. Open [`portal.isrm.ai/activate`](https://portal.isrm.ai/activate).
 2. Enter your **OEM claim code** and the **Owner work email** address.
 3. Click **Redeem claim code** and confirm via the verification link (or 20-character fallback code) sent to that inbox.
 4. Once confirmed, you become the organization `Owner` with full access to your signed license and pull tokens.
 
-## 03 Portal navigation map
+## Switching between multiple organizations
 
-The left sidebar gives you access to four sections, your active organization switcher, an optional **Tour** button, direct links to this documentation, and [`support@isrm.ai`](mailto:support@isrm.ai):
-
-| Tab | What you do here | Who can make changes |
-|---|---|---|
-| **01 Overview & License** | Check organization status and entitlements, track your live Getting Started checklist, download `ample-license.json`, click **Create install command** to mint a pull token and copy a ready-to-paste 1-line install command, and view registered systems. | `Owner`, `Admin` can mint install commands; all roles can download active licenses |
-| **02 Downloads & Tokens** | Create, inspect, and revoke scoped pull tokens (`ample_dl_v1_...`) for `downloads.ample.isrm.ai`, inspect exact expiry dates, and view the edge download audit log. | `Owner`, `Admin` (`Viewer`/`Billing` read-only) |
-| **03 Usage Reports** | Register your deployment's Ed25519 reporting public key and upload zero-plaintext monthly reports (`ample.usage-report.v1`) generated from Ample Console or `ample usage-report`. | `Owner`, `Admin` (`Viewer`/`Billing` read-only) |
-| **04 Billing & Team** | Subscribe via Stripe Checkout, open Stripe Billing Portal for invoices/cards, graduate an OEM org to direct billing, and invite or manage team members by role. | Billing: `Owner`, `Billing`; Team: `Owner`, `Admin` |
-
-<Tip>
-  Need a quick visual walkthrough inside the portal? Click **Tour** in the bottom-left sidebar at any time to step through every tab in 60 seconds.
-</Tip>
-
-## 04 Switching between multiple organizations
-
-If your email belongs to more than one Ample organization (for example, a staging pilot org and a production org), use the **Organization** dropdown at the top of the left sidebar. Switching organizations updates your active session context across all four tabs and remembers your last selected organization on your next sign-in.
+If your email belongs to more than one Ample organization (for example, a staging pilot organization and a production organization), use the **Organization** dropdown at the top of the left sidebar. Switching organizations updates your active session context across all four sections and remembers your last selected organization on your next sign-in.
 
 ## Next steps
 
 <CardGroup cols={2}>
   <Card title="From signed license to first verified receipt" icon="rocket" href="/portal/from-license-to-receipts">
-    Step-by-step Day-1 walkthrough: license download, pull token, deployment, SDK capture, and offline verification.
+    Step-by-step Day-1 walkthrough: license download, pull token, deployment, capture, and offline verification.
   </Card>
   <Card title="Pull tokens & private downloads" icon="key" href="/portal/downloads-and-tokens">
-    How to query /v1/catalog, download release kits, and verify Ed25519 signatures before installing.
+    How to query /v1/catalog, download release or Docker kits, and verify signatures before installing.
   </Card>
 </CardGroup>

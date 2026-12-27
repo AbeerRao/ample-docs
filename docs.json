@@ -48,11 +48,11 @@
       },
       {
         "label": "Public releases",
-        "href": "https://releases.ample.isrm.ai"
+        "href": "/releases/public-verification"
       },
       {
         "label": "Support",
-        "href": "mailto:support@isrm.ai"
+        "href": "/releases/support-policy"
       }
     ],
     "primary": {
@@ -67,27 +67,26 @@
         "tab": "Get Started",
         "groups": [
           {
-            "group": "00 Start here",
+            "group": "Start here",
             "pages": [
               "index",
+              "portal/getting-started",
               "quickstart"
             ]
           },
           {
-            "group": "01 Concepts, compliance & security",
+            "group": "Concepts, compliance & privacy",
             "pages": [
-              "architecture/compliance-mapping",
               "architecture/overview",
-              "architecture/guarantees-and-limits",
+              "architecture/compliance-mapping",
               "architecture/zero-plaintext",
               "architecture/data-residency-and-gdpr",
-              "architecture/receipt-anatomy"
+              "architecture/guarantees-and-limits"
             ]
           },
           {
-            "group": "02 Customer Portal",
+            "group": "Customer Portal",
             "pages": [
-              "portal/getting-started",
               "portal/from-license-to-receipts",
               "portal/downloads-and-tokens",
               "portal/billing-team-and-roles"
@@ -99,24 +98,21 @@
         "tab": "Capture & Verify",
         "groups": [
           {
-            "group": "03 Capture calls & agents",
+            "group": "Capture calls & agents",
             "pages": [
               "sdk/proxy-sidecar",
               "sdk/python-client",
-              "sdk/typescript-edge-client",
-              "deployment/inference-servers"
+              "sdk/typescript-edge-client"
             ]
           },
           {
-            "group": "04 Offline verification & model proof",
+            "group": "Offline verification & model proof",
             "pages": [
-              "verification/receipt-spec-v1",
               "verification/auditor-kit",
               "verification/offline-verifier",
               "verification/agent-runs",
               "verification/auditor-bucket",
-              "verification/model-proof",
-              "verification/findings-reference"
+              "verification/model-proof"
             ]
           }
         ]
@@ -125,25 +121,28 @@
         "tab": "Deploy & Operate",
         "groups": [
           {
-            "group": "05 Self-hosted deployment",
+            "group": "Self-hosted deployment",
             "pages": [
+              "deployment/overview",
+              "deployment/docker-compose",
               "deployment/macos",
               "deployment/ubuntu-vm-kit",
               "deployment/gcp",
               "deployment/kubernetes-helm",
-              "deployment/kubernetes-raw-kit"
+              "deployment/kubernetes-raw-kit",
+              "deployment/inference-servers"
             ]
           },
           {
-            "group": "06 Day-2 operations & licensing",
+            "group": "Day-2 operations & licensing",
             "pages": [
-              "deployment/update-and-uninstall",
-              "deployment/troubleshooting",
               "deployment/console-and-history",
               "deployment/observability",
+              "deployment/security-and-keys",
               "deployment/offline-licensing",
               "deployment/usage-reporting",
-              "deployment/security-and-keys"
+              "deployment/update-and-uninstall",
+              "deployment/troubleshooting"
             ]
           }
         ]
@@ -152,15 +151,18 @@
         "tab": "Reference",
         "groups": [
           {
-            "group": "07 API, CLI & glossary",
+            "group": "API, CLI & specifications",
             "pages": [
               "api/cli-reference",
               "api/service-endpoints",
+              "architecture/receipt-anatomy",
+              "verification/receipt-spec-v1",
+              "verification/findings-reference",
               "reference/glossary"
             ]
           },
           {
-            "group": "08 Releases & support",
+            "group": "Releases & support",
             "pages": [
               "releases/public-verification",
               "releases/support-policy"

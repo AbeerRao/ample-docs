@@ -1,97 +1,111 @@
 ---
 title: "Kubernetes (Helm v3 chart)"
-description: "Deploy and upgrade rootless ample-receipts-service, anchor worker, bootstrap migrations, ESO, MinIO C4, license Secret, and proxy via Helm v3 and Cosign."
+description: "Deploy and upgrade rootless Ample on Kubernetes (>= 1.26) with Helm v3, registry.ample.isrm.ai pull secrets, Cosign verification, and production value profiles."
 ---
 
-The Helm v3 chart at `deploy/charts/ample-receipts/` (`kubeVersion: ">=1.26.0-0"`) packages `ample-receipts-service`, the isolated self-hosted **Ample Console** UI, the single-writer anchor worker (`replicas: 1`, `Recreate`), database bootstrap/migration Job, optional history blob PVC, optional `NetworkPolicy`, `PodDisruptionBudget`, `ServiceMonitor`, `ExternalSecret`s, optional `receipts-proxy`, and built-in **Model Proof** toggle + engine-hook initContainer ConfigMap.
+The Ample **Helm v3 chart** (`kubeVersion: ">=1.26.0-0"`) deploys `ample-receipts-service`, the self-hosted **Ample Console**, the single-writer anchor supervisor (`replicas: 1`, `Recreate`), the database bootstrap/migration Job, optional history blob PVC, optional `NetworkPolicy`, `PodDisruptionBudget`, `ServiceMonitor`, `ExternalSecret`s, optional `receipts-proxy`, and built-in **Model Proof** hooks.
 
 <Tip>
-  **Before you begin:** Download your `ample-license.json` from **Tab `01 Overview & License`** and create a scoped pull token in **Tab `02 Downloads & Tokens`** of [`portal.isrm.ai`](https://portal.isrm.ai). See [From signed license to first verified receipt](/portal/from-license-to-receipts) and [Pull tokens & private downloads](/portal/downloads-and-tokens).
+  **Prerequisites:** Download `ample-license.json` from **Overview & License** and create a pull token (`ample_dl_v1_...`) in **Downloads & Tokens** at [`portal.isrm.ai`](https://portal.isrm.ai).
 </Tip>
 
-## 01 Rootless security defaults and probes
+## Rootless security defaults and probes
 
 Every container and initContainer enforces:
-- `runAsNonRoot: true`, UID/GID `10001`, `fsGroup: 10001`
-- `readOnlyRootFilesystem: true` (bootstrap `/tmp` `emptyDir` `256Mi`; RAM `emptyDir` `stage-secrets` initContainer projecting `0600` regular files)
+- `runAsNonRoot: true`, UID/GID `10001`, `fsGroup: 10001` (`999:999` for optional in-cluster PostgreSQL)
+- `readOnlyRootFilesystem: true` (`/tmp` `256Mi` RAM `emptyDir`, plus a rootless `stage-secrets` initContainer that projects `0600` regular key files into RAM `emptyDir`)
 - `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]`, `seccompProfile.type: RuntimeDefault`
-- Explicit CPU/memory `requests` and `limits`
-- **Probes:** API pod uses container-internal `exec` readiness (`python -I -m ample_receipts.service check --live-database`) and `tcpSocket` liveness (because `ample-receipts-service` enforces pre-routing Bearer auth on `/readyz` and has no `/healthz`). Proxy pods use container-internal `exec` loopback probes against `127.0.0.1` `/healthz` and `/readyz`.
+- Explicit CPU and memory `requests` and `limits`
+- **Probes:** API pods use container-internal `exec` readiness (`python -I -m ample_receipts.service check --live-database`) and `tcpSocket` liveness because `ample-receipts-service` enforces pre-routing Bearer auth on `/readyz` and has no `/healthz`. Proxy pods use container-internal `exec` loopback probes against `127.0.0.1` `/healthz` and `/readyz`.
 
-## 02 Verify OCI artifacts and install
+## Verify and install
+
+### 1. Unpack the chart and create namespace + secrets
+
+Obtain the Helm chart archive (`ample-receipts-0.7.42.tgz` or the `charts/ample-receipts/` directory from your release distribution), unpack it, and create the namespace, your `regcred` registry pull Secret for `registry.ample.isrm.ai`, and your offline license Secret:
 
 ```bash
-# 1. Create namespace and license Secret from ~/Downloads/ample-license.json
+tar -xzf ample-receipts-0.7.42.tgz
+
 kubectl create namespace ample-receipts --dry-run=client -o yaml | kubectl apply -f -
+
+kubectl -n ample-receipts create secret docker-registry regcred \
+  --docker-server=registry.ample.isrm.ai \
+  --docker-username=ample \
+  --docker-password="<YOUR_PORTAL_PULL_TOKEN>" \
+  --dry-run=client -o yaml | kubectl apply -f -
+
 kubectl -n ample-receipts create secret generic ample-receipts-license \
   --from-file=ample-license.json="$HOME/Downloads/ample-license.json" \
   --dry-run=client -o yaml | kubectl apply -f -
+```
 
-# 2. Verify signed OCI image digests before rollout (refuses :latest)
-ops/release/oci-release.sh --verify-only \
-  --manifest ./oci-digests.json \
-  --cosign-pub ./cosign.pub
+### 2. Verify signed OCI container images with Cosign
 
-# 3. Install or upgrade from the unpacked release bundle chart (or your mirrored OCI registry).
-# Override placeholder image digests in values-production.yaml (or values-pilot.yaml)
-# with the verified immutable sha256 digests from oci-digests.json — placeholder digests fail fast.
-helm upgrade --install ample ./deploy/charts/ample-receipts \
-  --namespace ample-receipts --create-namespace \
-  -f ./deploy/charts/ample-receipts/examples/values-production.yaml \
+Release images (`0.7.42+`) are signed keyless with Cosign by GitHub Actions. Verify the immutable `@sha256:<digest>` for `ample-receipts-service` (and `ample-receipts-proxy` if deploying the proxy) before rollout:
+
+```bash
+cosign verify \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/AbeerRao/Ample/\.github/workflows/(build-docker-images\.yml@refs/tags/service-v|publish-llama-toploc-docker\.yml@refs/tags/plugin-llama-toploc-v)' \
+  registry.ample.isrm.ai/ample/ample-receipts-service@sha256:<VERIFIED_SERVICE_DIGEST>
+
+cosign verify \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/AbeerRao/Ample/\.github/workflows/(build-docker-images\.yml@refs/tags/service-v|publish-llama-toploc-docker\.yml@refs/tags/plugin-llama-toploc-v)' \
+  registry.ample.isrm.ai/ample/ample-receipts-proxy@sha256:<VERIFIED_PROXY_DIGEST>
+```
+
+Stop immediately if `cosign verify` fails.
+
+### 3. Install with `values-pilot.yaml` (recommended first deploy)
+
+Start with `examples/values-pilot.yaml`, which runs with zero external operator CRDs (single-replica API, bundled in-cluster PostgreSQL 16 StatefulSet, local `C3` directory anchoring, and required offline license Secret). Pre-create the tenant Secrets and ConfigMaps referenced by your values file (`secrets.runtimeSecret`, `secrets.bootstrapSecret`, `secrets.publicKeysConfigMap`, `tsa.certConfigMap`, and `postgresql.inCluster.superuserSecret`), then install with `--wait --wait-for-jobs`:
+
+```bash
+helm upgrade --install ample ./ample-receipts \
+  --namespace ample-receipts \
+  -f ./ample-receipts/examples/values-pilot.yaml \
+  --set imagePullSecrets[0].name=regcred \
   --set image.digest=sha256:<VERIFIED_SERVICE_DIGEST> \
-  --set proxy.image.digest=sha256:<VERIFIED_PROXY_DIGEST> \
+  --set postgresql.inCluster.image.digest=sha256:<VERIFIED_POSTGRES_DIGEST> \
   --set license.enabled=true \
   --set license.required=true \
   --set license.secretName=ample-receipts-license \
-  --atomic --timeout 5m
+  --wait --wait-for-jobs --timeout 5m
 ```
 
 <Warning>
-  **Required immutable image digest overrides:** `values.yaml` and the example profiles ship placeholder `sha256:1111...` / `sha256:3333...` digests so templates never accidentally pull mutable tags. Always pass verified `image.digest` (and `proxy.image.digest` when `proxy.enabled: true`, plus `postgresql.inCluster.image.digest` when `postgresql.mode: "in_cluster"`) from your signed `oci-digests.json`.
+  **Required immutable digest overrides & `--wait-for-jobs`:** `values.yaml` and the example profiles intentionally ship placeholder `sha256:...` digests so templates never pull mutable tags. Always pass verified immutable digests (`image.digest`, plus `proxy.image.digest` when `proxy.enabled: true` and `postgresql.inCluster.image.digest` when `postgresql.mode: "in_cluster"`). Always include `--wait-for-jobs` so Helm reports bootstrap Job failures cleanly.
 </Warning>
 
-## 03 Included production value profiles (`examples/`)
+## Included value profiles (`examples/`)
 
-| Example file | What it configures |
-|---|---|
-| `values-cnpg-tls.yaml` | External CloudNativePG cluster with `sslmode=verify-full`, `sslrootcert` Secret projection, and normalized `receipts_<tenant>` database naming (`CREATEROLE` required for bootstrap). |
-| `values-minio-c4.yaml` | MinIO / S3 Object Lock (`COMPLIANCE`) `C4` anchoring with custom internal-CA `AWS_CA_BUNDLE` (`caConfigMap` / `caSecret`) and optional cluster-local HTTP guard. |
-| `values-openbao-eso.yaml` | External Secrets Operator (`ClusterSecretStore` -> OpenBao, `deletionPolicy: Retain`) projecting `runtimeSecret`, `bootstrapSecret`, and optional `license` Secret cleanly. |
-| `values-hermes-proxy-sidecar.yaml` | `receipts-proxy` configuration with container-internal `exec` loopback probes, RAM `emptyDir` secret staging, and `64 MiB` / `300s` defaults. |
-| `values-production.yaml` | Full stack: CNPG TLS + MinIO C4 + OpenBao ESO + authenticated `ServiceMonitor` (`metrics.enabled: true`) + optional `license` mount. |
+| Example file | Prerequisites | What it configures |
+|---|---|---|
+| `values-pilot.yaml` | None (standard Kubernetes `>= 1.26` only) | Single-replica pilot profile: in-cluster PostgreSQL 16, local `C3` anchor directory on PVC, and required offline license Secret. |
+| `values-cnpg-tls.yaml` | CloudNativePG (CNPG) cluster | External CNPG PostgreSQL 16 with `sslmode=verify-full`, `ca.crt`-only Secret projection, and normalized `receipts_<tenant>` database naming (`CREATEROLE` required for bootstrap). |
+| `values-minio-c4.yaml` | External MinIO / S3 Object Lock bucket | Off-cluster `C4` Object Lock (`COMPLIANCE`) anchoring with custom internal-CA `AWS_CA_BUNDLE` (`caConfigMap` / `caSecret`). |
+| `values-openbao-eso.yaml` | External Secrets Operator (ESO) CRDs + OpenBao `ClusterSecretStore` | Syncs `runtimeSecret`, `bootstrapSecret`, and optional `license` Secret from OpenBao with `deletionPolicy: Retain`. |
+| `values-hermes-proxy-sidecar.yaml` | None | `receipts-proxy` sidecar snippet ConfigMap (`127.0.0.1:8080`, `exec` loopback probes, RAM `emptyDir` secret staging, `64 MiB` / `300s` defaults). |
+| `values-production.yaml` | **CRDs required:** CloudNativePG, External Secrets Operator, Gateway API (`HTTPRoute`), and Prometheus Operator (`ServiceMonitor`) | Full HA enterprise stack: 2-replica API + PDB, CNPG TLS, `C4` internal-CA bucket, OpenBao ESO, `NetworkPolicy`, authenticated `ServiceMonitor`, and standalone `receipts-proxy`. |
 
-## 04 Key `values.yaml` groups
+## Key `values.yaml` groups
 
-- **Core:** `tenant`, `issuer`, `declaredBy`, `image` (immutable `sha256` digest required), `secrets.runtimeSecret`, `secrets.bootstrapSecret`, `externalSecrets`.
-- **Database & Anchoring:** `postgresql.mode` (`in_cluster` | `external`), `tsa`, `anchor.destination` (`bucket` | `directory`, `AWS_CA_BUNDLE`). Use `in_cluster` for pilot/evaluation StatefulSet PostgreSQL 16 (set `postgresql.inCluster.image.digest`), and `external` for production CloudNativePG / managed PostgreSQL over TLS `verify-full`.
-- **Networking & Resilience:** `routing.mode`, `networkPolicy` (`extraIngressNamespaces`), `podDisruptionBudget`.
-- **Observability:** `metrics.enabled` (default `false` -> explicitly sets `AMPLE_RECEIPTS_METRICS_ENABLED="0"`; set `true` -> `"1"`), `metrics.serviceMonitor.authorization` (`type: Bearer`, `credentials: {name, key}`).
-- **Offline Licensing:** `license.enabled` (`false` default), `license.required` (`false` default; fails closed in Helm if `true` without `secretName` or ESO license sync), `license.secretName` (`defaultMode: 0440` read-only directory mount at `/etc/ample-receipts/license` for atomic kubelet hot-reload; Ed25519 licensing public keys are embedded in the binary), and optional `externalSecrets.license`.
-- **Built-In Model Proof (`modelProof`):** `modelProof.enabled: false`, `modelProof.engine: "sglang"` (supports `"sglang"`, `"vllm"`, `"unsloth"`, `"llama.cpp"`, `"ollama"`, `"mlx"`, or `"splash"` with fail-closed schema and template validation; included across all 4 tiers).
-  - Flip `--set modelProof.enabled=true --set modelProof.engine=<engine>` to automatically pass `--model-proof` (`--inject-logprobs` + `--capture-reasoning`) to `receipts-proxy` and render engine-specific Linux/K8s hook configuration (mounting the required `AMPLE_LOAD_RECORD_{DIR,KEY_FILE,HOST,SERVED_NAME}` env vars, host-key Secret, and load-records volume with configurable `containerName`).
-  - **Apple Silicon hybrid deployments (`mlx`, `splash`):** Because `mlx` and `splash` are macOS Apple Silicon native engines and cannot run inside Linux Kubernetes pods, Linux engine-hook initContainer patches are gated out automatically. Set `--set modelProof.enabled=true --set modelProof.engine=mlx --set modelProof.hybridMetadataOnly=true` (or `engine=splash`) so `receipts-proxy` and Console propagate `AMPLE_MODEL_PROOF_ENGINE` and `--model-proof` while fronting external Apple Silicon hosts. See [Inference servers & selection guide](/deployment/inference-servers).
-- **Permanent Searchable History & Blobs (`history`):** `history.storePayloads: true` on fresh Helm installs (`AMPLE_HISTORY_STORE_PAYLOADS="1"`, retention = forever; set `false` for strict zero-plaintext commitments-only mode), `history.blobBackend: "local_fs"` (`"local_fs"` | `"s3"`), `history.blobDir: "/var/lib/ample-receipts/blobs"`, `history.s3Bucket`, and optional `history.persistence.enabled: true` PVC (`pvc-history-blobs.yaml`).
-- **Self-Hosted Console (`console`):** `console.enabled: true`, `console.port: 8081`, `console.authMode: "local"` (`"local"` | `"proxy_header"` with fail-closed `console.trustedProxy.cidrs`), and `console.backgroundIntegrityCheck: false` (**strictly OFF by default**). See [Self-hosted Console & Searchable History](/deployment/console-and-history).
-- **Proxy:** `proxy.mode` (`deployment` | `sidecar`, with full configuration parity across `RECEIPTS_PROXY_FORWARD_SGLANG_RID`, `TOP_LOGPROBS`, `STRIP_REASONING`, `staticLabels`, CA mounts, `extraEnv`, and `modelProof`), `proxy.storeHistory: true`.
+- **Core & registry:** `tenant`, `issuer`, `declaredBy`, `image` (`repository`, `tag`, immutable `digest`, `pythonPath: "/opt/ample/venv/bin/python"`), `imagePullSecrets`, `secrets.runtimeSecret`, `secrets.bootstrapSecret`, `externalSecrets`.
+- **Database & anchoring:** `postgresql.mode` (`external` over TLS `verify-full` for production, or `in_cluster` StatefulSet for pilot/evaluation), `tsa`, and `anchor.destination` (`bucket` for `C4` Object Lock or `directory` for `C3`-only local PVC).
+- **Networking & resilience:** `routing.mode` (`cluster_only` or `gateway_api`), `networkPolicy` (`extraIngressNamespaces`, `metricsNamespace`), `podDisruptionBudget`.
+- **Observability:** `metrics.enabled` (defaults to `false` in Helm; set `true` to expose Bearer-authenticated `GET /metrics`), `metrics.serviceMonitor.authorization` (`type: Bearer`, `credentials: {name, key}`).
+- **Offline licensing:** `license.enabled`, `license.required` (fails closed in Helm if `true` without `secretName` or ESO sync), `license.secretName` (mounted read-only `0440` as a directory at `/etc/ample-receipts/license` without `subPath` so Kubernetes Secret updates hot-reload automatically; production Ed25519 licensing public keys are embedded in the image).
+- **Built-in Model Proof (`modelProof`):** `modelProof.enabled: false`, `modelProof.engine` (`sglang`, `vllm`, `unsloth`, `llama.cpp`, `ollama`, `mlx`, or `splash`). Enabling it wires `--model-proof` on `receipts-proxy` and renders the Linux engine-hook initContainer ConfigMap (`AMPLE_LOAD_RECORD_*`, host-key Secret, load-records volume). For hybrid clusters fronting macOS Apple Silicon hosts, set `modelProof.engine: "mlx"` (or `"splash"`) with `modelProof.hybridMetadataOnly: true`.
+- **Searchable History & Blobs (`history`):** `history.storePayloads: true` on fresh installs (set `false` for strict zero-plaintext commitments-only mode), `history.blobBackend` (`local_fs` or `s3`), `history.blobDir`, `history.s3Bucket`, and `history.persistence.enabled: true`.
+- **Self-hosted Console (`console`):** `console.enabled: true`, `console.port: 8081`, `console.authMode` (`local` or `proxy_header` with fail-closed `console.trustedProxy.cidrs`), and `console.backgroundIntegrityCheck: false` (off by default).
+- **Proxy (`proxy`):** `proxy.enabled`, `proxy.mode` (`deployment` or `sidecar`), `proxy.image` (immutable digest required), `proxy.storeHistory: true`, and `proxy.extraEnv`.
 
-## 05 Upgrades and ArgoCD / Flux (`UPGRADING.md`)
+## Upgrades and ArgoCD / Flux GitOps
 
-1. Verify `oci-digests.json` via `ops/release/oci-release.sh --verify-only`.
+1. Verify the new container image digests with `cosign verify` before updating values.
 2. Back up PostgreSQL and `ledger.key` before upgrading.
-3. Run `helm template` to inspect rendered diffs.
-4. For standard Helm upgrades, the bootstrap/migration Job runs automatically as a `post-install,post-upgrade` hook; for GitOps (**ArgoCD / Flux**), set `bootstrap.hook.enabled: false`.
-5. Database migrations are **forward-only** — rolling back across a schema change requires restoring the pre-upgrade database backup. After rotating secrets via ESO, run `kubectl rollout restart deployment` on the API and anchor deployments.
-
-## 06 Building signed OCI releases (`ops/release/oci-release.sh`)
-
-```bash
-# Dry-run validation (source-checkout release tool; requires zero registry credentials)
-ops/release/oci-release.sh --dry-run \
-  --registry ghcr.io/ample-ai \
-  --version 0.7.42 \
-  --base-image python:3.12-slim@sha256:<DIGEST> \
-  --bundle-dir ./ample-receipts-service-0.7.42 \
-  --out-dir ./oci-out
-```
-
-Supports `--builder <docker|podman>`, `--platforms linux/amd64,linux/arm64`, `--push`, `--skip-sign`, `--verify-only`, `--cosign-key` / `--cosign-pub`, or keyless OIDC (`--cosign-identity-regexp`, `--cosign-oidc-issuer`). Emits `ample-oci-release-digests-v1` (`oci-digests.json`) + Cosign `.bundle` signature and refuses `:latest` tags or unpinned base images.
+3. Inspect rendered manifest diffs first with `helm template`.
+4. By default (`bootstrap.hook.enabled: false`), the migration/bootstrap Job is a standard release resource named `...-r<revision>`, which works cleanly with **ArgoCD**, **Flux**, and `helm upgrade --wait --wait-for-jobs`. Do not combine `bootstrap.hook.enabled: true` with `--wait` or `--atomic`.
+5. Database migrations are **forward-only** — rolling back across a schema migration requires restoring your pre-upgrade PostgreSQL backup. After rotating secrets via ESO, run `kubectl rollout restart deployment` on the API and anchor deployments.

@@ -1,49 +1,90 @@
 ---
 title: "Support and end-of-life policy"
-description: "Release maintenance windows, security fix guarantees, zero-telemetry support bundles, and upgrade policy for Ample receipts distributions."
+description: "Supported release lines, maintenance windows, security reporting, zero-telemetry support bundles across all deployment platforms, and offline licensing behavior."
 ---
 
-ISRM Labs AB maintains a clear, predictable support lifecycle across all three release units: `ample-receipts-service` (with install kits), `ample-receipts-client`, and `ample-receipts-verifier`. Pre-release `-rc.N` builds are not supported unless stated in writing.
+ISRM Labs AB maintains a predictable support lifecycle across all Ample distributions. Pre-release `-rc.N` builds are not supported unless stated in writing.
 
-## 01 Maintenance and end-of-life windows
+- **Technical support:** [support@isrm.ai](mailto:support@isrm.ai) (or your written agreement support channel)
+- **Security vulnerabilities:** [security@isrm.ai](mailto:security@isrm.ai)
+
+## 01 Currently supported release lines
+
+| Release line | Latest version | Distribution & scope | License |
+|---|---|---|---|
+| **`v0.7.x`** | `0.7.42` | Commercial self-hosted `ample-receipts-service`, `receipts-proxy`, Ample Console, Model Proof launchers, and deployment kits (`install.sh`, Docker Compose, Ubuntu VM kit, Helm) | `LicenseRef-Ample-Proprietary` |
+| **`v0.5.x`** | `0.5.1` | Public Python SDK (`ample-receipts-client`) and offline auditor verifier (`ample-receipts-verifier`) on PyPI and `releases.ample.isrm.ai` | Apache-2.0 |
+| **`v0.1.x`** | `0.1.0` | Public TypeScript Edge client (`@isrm/ample-receipts-client`) | Apache-2.0 |
+
+## 02 Maintenance and end-of-life windows
 
 | Support tier | Window | Notes |
 |---|---|---|
 | **Bug fixes** | Current `MAJOR.MINOR` release line + previous release line for **6 months** after the newer line's first stable release | Direct upgrades are supported from every release line still receiving fixes. |
-| **Security fixes** | Every non-EOL release line | Reported via `SECURITY.md` or your written agreement contact. |
+| **Security fixes** | Every non-EOL release line | Report vulnerabilities privately to [security@isrm.ai](mailto:security@isrm.ai) or your written agreement security contact. |
 | **End of life (EOL)** | **12 months** after the next `MAJOR.MINOR` line's first stable release | **At least 6 months** advance notice sent via your written agreement contact. |
 | **Downgrades** | Not supported across schema migrations | Database migrations are forward-only; restore a verified pre-upgrade backup instead. |
 
-## 02 Zero-telemetry support bundles
+## 03 Zero-telemetry support bundles
 
-Ample never sends telemetry or diagnostics automatically. When requesting support, generate a scrubbed, zero-secret `0600` JSON diagnostic bundle and send it through your agreed channel:
+Ample never sends telemetry or diagnostics automatically. When contacting [support@isrm.ai](mailto:support@isrm.ai), generate a scrubbed, zero-secret `0600` JSON diagnostic bundle (`ample-receipts-support-bundle-v1`), inspect it yourself, and attach it to your ticket.
+
+The bundle captures package and schema versions, allowlisted non-secret configuration facts, key-file permission metadata (`stat` only — never contents), health check outputs, and fixed service error codes. It refuses to overwrite an existing `--out` path.
 
 <Tabs>
-  <Tab title="Ubuntu VM kit">
+  <Tab title="Ubuntu (receipts-kit)">
     ```bash
     sudo receipts-kit support-bundle /root/support-bundle.json
     ```
   </Tab>
+  <Tab title="macOS / Linux (install.sh)">
+    On macOS (default prefix `~/Library/Application Support/Ample`):
+    ```bash
+    "$HOME/Library/Application Support/Ample/venv/bin/python" -I -m ample_receipts.support bundle --live-database --out "$HOME/ample-support-bundle.json"
+    ample doctor --json > "$HOME/ample-doctor.json"
+    ```
+
+    On Linux (default prefix `~/.local/ample`):
+    ```bash
+    "$HOME/.local/ample/venv/bin/python" -I -m ample_receipts.support bundle --live-database --out "$HOME/ample-support-bundle.json"
+    ample doctor --json > "$HOME/ample-doctor.json"
+    ```
+  </Tab>
+  <Tab title="Docker Compose">
+    Run inside your Docker Compose Kit directory to generate the bundle inside the read-only container's `/tmp` mount and copy it to the host:
+    ```bash
+    docker compose exec ample-receipts /opt/ample/venv/bin/python -I -m ample_receipts.support bundle --live-database --out /tmp/support-bundle.json
+    docker compose cp ample-receipts:/tmp/support-bundle.json ./support-bundle.json
+    ./ample doctor --json > ./docker-doctor.json
+    ```
+  </Tab>
+  <Tab title="Kubernetes (Helm)">
+    Replace `ample-receipts` and `<tenant>` with your namespace and tenant ID:
+    ```bash
+    kubectl exec -n ample-receipts deploy/ample-receipts-api-<tenant> -c api -- /opt/ample/venv/bin/python -I -m ample_receipts.support bundle --live-database --out /tmp/support-bundle.json
+    kubectl exec -n ample-receipts deploy/ample-receipts-api-<tenant> -c api -- cat /tmp/support-bundle.json > ./support-bundle.json
+    kubectl exec -n ample-receipts deploy/ample-receipts-api-<tenant> -c api -- rm -f /tmp/support-bundle.json
+    ```
+  </Tab>
   <Tab title="Direct Python CLI">
     ```bash
-    python -I -m ample_receipts.support bundle \
-      --live-database \
-      --journal-days 7 \
-      --out /tmp/support-bundle.json
+    python3 -I -m ample_receipts.support bundle --live-database --journal-days 7 --out /tmp/support-bundle.json
     ```
-    *(`--journal-days` accepts `1..90`, default `7`.)*
+    *(`--journal-days` accepts `1..90`, default `7`. Pass `--config-dir` if your configuration does not live in `/etc/ample-receipts`.)*
   </Tab>
 </Tabs>
 
-## 03 What never to send to support
+## 04 What never to send to support
 
-Never attach or paste any of the following into a support ticket:
-- Private signing or encryption keys (`client.key`, `salt.key`, `vault.key`, `ledger.key`, `host-weights.key`, `license-signing.key`)
-- Bearer API tokens (`api.token`, `api-keys.json`)
-- PostgreSQL passwords (`pgpass`, `admin.pgpass`) or raw database dumps
-- S3 / MinIO bucket write credentials
+Never attach or paste any of the following into a support ticket, even if asked:
+- Private signing or encryption keys (`client.key`, `salt.key`, `vault.key`, `ledger.key`, `model-proof-host.key`, TLS private keys)
+- Bearer API tokens (`api.token`, `tenant.token`, `readyz.token`, `api-keys.json`) or Portal pull tokens (`ample_dl_v1_...`)
+- PostgreSQL passwords (`pgpass`, `admin.pgpass`), `.env` files, or raw database dumps
+- S3, S3-compatible, or MinIO bucket write credentials
 - Plaintext customer prompts, answers, reasoning vaults, or unredacted receipt reveals
 
-## 04 Note on offline licensing
+## 05 Offline licensing behavior
 
-When `AMPLE_RECEIPTS_LICENSE_REQUIRED` is unset or `false` (default), deployments run with no expiry or license check. When commercial deployments enable offline licensing (`AMPLE_RECEIPTS_LICENSE_REQUIRED=1`), `ample.license.v1` enforces expiry with a non-breaking 30-day grace window (`IN_GRACE`) and never prevents exporting or verifying historical bundles offline. See [Offline licensing](/deployment/offline-licensing).
+All commercial installers and distributions (`install.sh`, Docker Compose Kit, Helm chart, and `receipts-kit`) enable offline license enforcement (`AMPLE_RECEIPTS_LICENSE_REQUIRED=true`) by default, and commercial `ample-receipts-service` wheels embed ISRM Labs' production license public keys to verify `ample.license.v1` locally with zero network calls.
+
+In open-source or local development builds where `AMPLE_RECEIPTS_LICENSE_REQUIRED=false`, the service runs without license checks. When offline licensing is enforced, an expired license enters a non-breaking 30-day grace window (`IN_GRACE`) and never blocks offline export or offline verification of historical bundles. See [Offline licensing](/deployment/offline-licensing).

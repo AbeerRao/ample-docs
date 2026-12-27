@@ -1,87 +1,141 @@
 ---
 title: "Receipt anatomy"
-description: "Field-by-field walkthrough of a real anonymized Ample call receipt and embedded v2 call statement."
+description: "Field-by-field walkthrough of a real anonymized Ample call receipt envelope, ledger link, and embedded v2 call statement."
 ---
 
-Every captured LLM call produces a compact, canonical JSON receipt sealed inside your append-only ledger. Zero prompt or answer plaintext appears inside the receipt — only salted SHA-256 commitments, an RFC 9162 Merkle root, and Ed25519 signatures.
+Every captured LLM call produces a compact, canonical JSON receipt sealed inside your append-only, tamper-evident ledger. Zero prompt or answer plaintext appears inside the receipt — only salted SHA-256 commitments, an RFC 9162 Merkle root, and Ed25519 digital signatures.
 
-## 01 Ledger receipt envelope (`ample-call-receipt-v1`)
+## Ledger link and call receipt envelope (`ample-call-receipt-v1`)
+
+In an exported bundle (or signed service acknowledgement), each sealed call combines a **ledger chain link** (`ledger.jsonl` + `signatures.jsonl`) with a **call receipt payload** (`receipts.jsonl`). The call receipt envelope always uses `"schema_id": "ample-call-receipt-v1"` and `"schema_version": "1"` — whether the embedded statement inside is version `"1"` or version `"2"`.
+
+### Ledger chain link & service signature
 
 ```json
 {
-  "schema": "ample-call-receipt-v1",
-  "receipt_id": "7d1a4c20-8e31-4f90-a4c2-11a2b3c4d5e6",
-  "issuer": "ample-local-macos",
+  "link": {
+    "seq": 42,
+    "receipt_id": "7d1a4c20-8e31-4f90-a4c2-11a2b3c4d5e6",
+    "prev_hash": "5c0b9f12...64-hex-previous-link-chain-hash",
+    "payload_hash": "9a1e3c4b...64-hex-canonical-payload-digest",
+    "chain_hash": "8a4e91f0...64-hex-this-link-chain-hash",
+    "created_at_epoch_us": 1797607839000000
+  },
+  "signature": {
+    "algorithm": "ed25519",
+    "key_id": "ed25519:ec20949b7ba34177cf6be23ef448b7ef",
+    "signature": "4b2c1d9e...128-hex-ledger-ed25519-signature"
+  }
+}
+```
+
+### Call receipt payload (`ample-call-receipt-v1`)
+
+```json
+{
+  "schema_id": "ample-call-receipt-v1",
+  "schema_version": "1",
   "tenant": "default",
-  "seq": 42,
-  "prev_hash": "5c0b9f12...64-hex-previous-link-chain-hash",
-  "chain_hash": "8a4e91f0...64-hex-this-link-chain-hash",
-  "recorded_at_utc": "2026-12-18T15:30:39Z",
   "statement_sha256": "3f9a71c4...64-hex-canonical-statement-digest",
-  "client_key_id": "ed25519:7c19e2a4b8f103d25e6a41b9c8d0e3f1",
-  "client_signature": "9f8e7d6c...128-hex-client-ed25519-signature",
-  "key_id": "ed25519:ec20949b7ba34177cf6be23ef448b7ef",
-  "signature": "4b2c1d9e...128-hex-ledger-ed25519-signature"
+  "statement": "eyJjYXB0dXJlX2Jhc2lzIjoi...canonical-base64url-statement...",
+  "checks": {
+    "client_key": "CURRENT",
+    "sequence": "CONTIGUOUS"
+  },
+  "client_signature": {
+    "algorithm": "ed25519",
+    "key_id": "ed25519:7c19e2a4b8f103d25e6a41b9c8d0e3f1",
+    "rule": "ample-call-client-signature-v1",
+    "signature": "9f8e7d6c...128-hex-client-ed25519-signature"
+  },
+  "producer": {
+    "issuer": "ample-local-macos",
+    "signing": {
+      "algorithm": "ed25519",
+      "key_id": "ed25519:ec20949b7ba34177cf6be23ef448b7ef",
+      "rule": "ample-ledger-signature-v1"
+    }
+  }
 }
 ```
 
 | Field | Meaning |
 |---|---|
-| `schema` | Closed schema identifier (`ample-call-receipt-v1` or `ample-call-receipt-v2`). |
-| `receipt_id` | Lowercase UUID4 uniquely identifying this ledger receipt (`GET /v1/receipts/{receipt_id}`). |
-| `seq` | Strictly monotonically increasing sequence number (`1, 2, 3, ...`) inside the ledger chain. Any gap or reorder is flagged offline. |
-| `prev_hash` / `chain_hash` | SHA-256 hash chain linking `seq` to `seq - 1`. Altering any historical receipt invalidates every subsequent `chain_hash`. |
-| `recorded_at_utc` | Service UTC timestamp when sealed. Independently bounded by `C3` RFC 3161 TSA checkpoints (`ANCHOR_C3`). |
-| `statement_sha256` | SHA-256 digest of the canonical base64url call statement submitted by the client or proxy. |
-| `client_key_id` / `client_signature` | Ed25519 signature created by the client (`client.key`) before submission (`C1`). |
-| `key_id` / `signature` | Ed25519 signature created by the ledger service (`ledger.key`) upon sealing (`C2`). |
+| `schema_id` / `schema_version` | Closed receipt envelope identifier: always `"ample-call-receipt-v1"` and `"1"`. |
+| `link.receipt_id` | Lowercase UUID4 uniquely identifying this ledger receipt (`GET /v1/receipts/{receipt_id}`). |
+| `link.seq` | Strictly monotonically increasing sequence number (`1, 2, 3, ...`) inside the ledger chain. Any gap or reorder is flagged offline. |
+| `link.prev_hash` / `link.chain_hash` | SHA-256 hash chain linking `seq` to `seq - 1`. Altering any historical receipt invalidates every subsequent `chain_hash`. |
+| `link.created_at_epoch_us` | Service UTC epoch microseconds when sealed. Independently upper-bounded by `C3` RFC 3161 TSA checkpoints (`ANCHOR_PUBLISHED` notices). |
+| `statement_sha256` / `statement` | SHA-256 digest and canonical unpadded base64url bytes of the client-signed call statement. |
+| `checks` | Service acceptance checks: `client_key` (`"CURRENT"`) and `sequence` (`"FIRST"`, `"CONTIGUOUS"`, `"GAP"`, or `"CHAIN_BREAK"`). |
+| `client_signature` | Client Ed25519 signature (`client.key`) over `statement_sha256` (`C1`). |
+| `producer` / `signature` | Ledger service identity and Ed25519 signature (`ledger.key`) sealing the chain link (`C2`). |
 
-## 02 Embedded call statement (`schema_version: 2`)
+## Embedded call statement (`schema_version: "2"`)
 
-Decoding the statement referenced by `statement_sha256` reveals the structured zero-plaintext commitments:
+Base64url-decoding `statement` yields exact RFC 8785 JSON Canonicalization Scheme (JCS) bytes containing the 19 closed members of a `CALL` statement. Version `"2"` adds `tool_calls` and `tool_results` (11 ordered parts total) and the `GENERATE_CONTENT` wire kind:
 
 ```json
 {
-  "schema_version": 2,
-  "statement_id": "1d248d85-e33e-4bbd-a7f4-e4a123456789",
+  "schema_id": "ample-call-statement-v1",
+  "schema_version": "2",
+  "kind": "CALL",
   "tenant": "default",
-  "instance_id": "proxy-mac-mini-01",
-  "instance_seq": 14,
-  "wire_kind": "OPENAI_CHAT_COMPLETIONS",
-  "captured_at_utc": "2026-12-18T15:30:38Z",
-  "root_alg": "rfc9162-sha256",
-  "root": "a9c1e4b7...64-hex-merkle-root-over-all-11-parts",
-  "parts": {
-    "request_body":        { "state": "COMMITTED", "form": "DECODED", "sha256": "11a2b3...64-hex" },
-    "request_head":        { "state": "COMMITTED", "sha256": "22b3c4...64-hex" },
-    "upstream":            { "state": "COMMITTED", "sha256": "33c4d5...64-hex" },
-    "response_body":       { "state": "COMMITTED", "form": "DECODED", "sha256": "44d5e6...64-hex" },
-    "response_head":       { "state": "COMMITTED", "sha256": "55e6f7...64-hex" },
-    "upstream_request_id": { "state": "NOT_REPORTED" },
-    "parsed_answer":       { "state": "COMMITTED", "sha256": "66f7a8...64-hex" },
-    "reported_model":      { "state": "COMMITTED", "sha256": "77a8b9...64-hex" },
-    "usage":               { "state": "COMMITTED", "sha256": "88b9c0...64-hex" },
-    "tool_calls":          { "state": "COMMITTED", "sha256": "99c0d1...64-hex" },
-    "tool_results":        { "state": "NOT_REPORTED" }
+  "client_key_id": "ed25519:7c19e2a4b8f103d25e6a41b9c8d0e3f1",
+  "salt_key_id": "hkdf:4e82a10c9d7f5b31a02c8e6f1d4b9a72",
+  "instance_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+  "seq": 14,
+  "prev_statement_sha256": "6e4f2c1a...64-hex-previous-statement-digest",
+  "statement_id": "1d248d85-e33e-4bbd-a7f4-e4a123456789",
+  "capture_basis": "REPORTED_BY_CLIENT_TRANSPORT",
+  "wire_kind": "CHAT_COMPLETIONS",
+  "terminal": "COMPLETED",
+  "hold": "HELD",
+  "claimed_times": {
+    "request_epoch_us": 1797607837500000,
+    "response_epoch_us": 1797607838200000,
+    "end_epoch_us": 1797607838900000,
+    "recorded_epoch_us": 1797607838910000
+  },
+  "library": {
+    "name": "ample-receipts-proxy",
+    "version": "0.7.42"
   },
   "labels": {
-    "agent_run_id": "run-82aff583829a",
+    "agent_run": "run-82aff583829a",
     "agent_step": "3",
     "reasoning_commitment": "c4d5e6...64-hex"
-  }
+  },
+  "parts": [
+    { "name": "request_body",        "state": "COMMITTED", "form": "DECODED", "commitment": "11a2b3...64-hex" },
+    { "name": "request_head",        "state": "COMMITTED", "commitment": "22b3c4...64-hex" },
+    { "name": "upstream",            "state": "COMMITTED", "commitment": "33c4d5...64-hex" },
+    { "name": "response_body",       "state": "COMMITTED", "form": "DECODED", "commitment": "44d5e6...64-hex" },
+    { "name": "response_head",       "state": "COMMITTED", "commitment": "55e6f7...64-hex" },
+    { "name": "upstream_request_id", "state": "NOT_REPORTED" },
+    { "name": "parsed_answer",       "state": "COMMITTED", "commitment": "66f7a8...64-hex" },
+    { "name": "reported_model",      "state": "COMMITTED", "commitment": "77a8b9...64-hex" },
+    { "name": "usage",               "state": "COMMITTED", "commitment": "88b9c0...64-hex" },
+    { "name": "tool_calls",          "state": "COMMITTED", "commitment": "99c0d1...64-hex" },
+    { "name": "tool_results",        "state": "COMMITTED", "commitment": "aa01b2...64-hex" }
+  ],
+  "root": "a9c1e4b7...64-hex-merkle-root-over-committed-parts"
 }
 ```
 
 ### Key statement fields
 
+- **`schema_id` & `schema_version`:** Always `"ample-call-statement-v1"` with string `"1"` (9 parts) or string `"2"` (11 parts). The reserved members `weights` and `tool_record` are explicitly rejected in both versions.
 - **`statement_id`:** Client-generated UUID4 reused to correlate optional local history payloads (`POST /v1/history/payloads`), selective reveals, and detached `C5` model-proof joins.
-- **`instance_id` & `instance_seq`:** Per-client monotonic counter (`1, 2, 3, ...`) so an offline auditor detects dropped calls (`CALL_GAP_UNEXPLAINED`) even before a statement reaches the ledger.
-- **`root` (`rfc9162-sha256`):** Merkle Tree Hash computed over all 11 ordered parts (`request_body` through `tool_results`).
-- **`parts.<name>.state`:** Always one of the 7 closed states (`COMMITTED`, `UNENCODABLE`, `NOT_CAPTURED`, `NO_RESPONSE`, `NOT_REPORTED`, `NOT_APPLICABLE`, `NOT_PARSED`).
-- **`labels`:** Up to 8 short, low-cardinality operational tags (such as `agent_run_id`, `agent_step`, `reasoning_commitment`, or `logprobs_commitment`). Never place raw prompts or PII in labels.
+- **`instance_id`, `seq`, & `prev_statement_sha256`:** Per-client UUID4 and monotonic counter (`1, 2, 3, ...`) chained by statement hash so an offline auditor detects dropped calls even before statements reach the ledger.
+- **`wire_kind`:** Closed set of wire protocols: `"CHAT_COMPLETIONS"`, `"RESPONSES"`, `"MESSAGES"`, `"OPAQUE"`, and (in v2) `"GENERATE_CONTENT"`.
+- **`parts` & `root`:** Fixed-order array of 9 (v1) or 11 (v2) part entries. Every entry carries one of the 7 closed states (`COMMITTED`, `UNENCODABLE`, `NOT_CAPTURED`, `NO_RESPONSE`, `NOT_REPORTED`, `NOT_APPLICABLE`, `NOT_PARSED`). Byte parts (`request_body`, `response_body`) include `"form": "DECODED"` or `"WIRE"` when committed. `root` is the RFC 9162 Merkle Tree Hash over all committed entries in order.
+- **`labels`:** Up to 8 short, low-cardinality operational tags (such as `agent_run`, `agent_step`, `reasoning_commitment`, or `logprobs_commitment`). Never place raw prompts or personal data in labels.
 
-## 03 How `C3`, `C4`, and `C5` attach to receipts
+## How `C3`, `C4`, and `C5` attach to receipts
 
-- **`C3` (RFC 3161 TSA):** The anchor worker appends an `ANCHOR_C3` ledger notice recording the sequence watermark `seq_covered` and stores the signed RFC 3161 timestamp token (`*.tsr`). Every receipt with `seq <= seq_covered` automatically earns `[C3 · TSA]`.
-- **`C4` (WORM Bucket):** The anchor worker uploads the signed checkpoint JSON into your `COMPLIANCE` Object Lock bucket. When verified against `--bucket-listing`, every covered receipt earns `[C4 · WORM]`.
+- **`C3` (RFC 3161 TSA):** The anchor worker appends an **`ANCHOR_PUBLISHED`** notice to the ledger recording the covered sequence watermark and stores the signed RFC 3161 timestamp response token (`*.tsr`). Every call receipt up to that sequence earns `[C3 · TSA]` when verified against `--check-anchors --tsa-cert`.
+- **`C4` (WORM Bucket):** The anchor worker uploads the signed checkpoint JSON into your `COMPLIANCE` Object Lock bucket and records the corresponding `ANCHOR_PUBLISHED` notice. When verified against an auditor's `--bucket-listing`, every covered receipt earns `[C4 · WORM]`.
 - **`C5` / `C5-Lite` (Model Proof):** Detached `SignedLoadRecord` and optional `TOPLOC` / `logprobs` records join to `statement_id` via `ample model-proof join` without modifying the v1/v2 call statement schema.
+
+See [Receipt specification v1 & v2](/verification/receipt-spec-v1) for the full normative schema and commitment formulas.

@@ -1,23 +1,35 @@
 ---
 title: "Service HTTP API"
-description: "Complete HTTP endpoint reference, pre-routing Bearer authentication precedence, scoped tenant API tokens, request/response examples, refusal reasons, and environment variables for ample-receipts-service 0.7.42."
+description: "Complete HTTP endpoint reference, Ample domains, pre-routing Bearer authentication precedence, scoped tenant API tokens, verified curl and JSON examples, refusal tokens, and environment variables for ample-receipts-service 0.7.42."
 ---
 
-`ample-receipts-service` (`0.7.42`) disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with canonical RFC 8785 JSON (`application/json`).
+`ample-receipts-service` (`0.7.42`) listens on **`http://127.0.0.1:8480`** by default (or an optional Unix domain socket via `--uds` / `AMPLE_RECEIPTS_UDS`). It disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with canonical RFC 8785 JSON (`application/json`).
+
+Application workloads normally integrate through [`receipts-proxy`](/sdk/proxy-sidecar) or the [Python SDK](/sdk/python-client) / [TypeScript Edge client](/sdk/typescript-edge-client) rather than hand-crafting base64url statements and Ed25519 signatures directly. For interactive audit browsing and searchable history, use [Ample Console (`ample-console`)](/deployment/console-and-history).
+
+## Ample Domains & Hosts
+
+| Host | Role | Access notes |
+|---|---|---|
+| `portal.isrm.ai` | Ample Customer Portal | Manage offline licenses, pull tokens, billing, and team roles. |
+| `releases.ample.isrm.ai` | Public signed release mirror | Serves public verifier archives, `install.sh`, `check-release.sh`, and `release-signing-key.pub`. |
+| `downloads.ample.isrm.ai` | Commercial release download API | **API-only** — requires a `Bearer` pull token (`ample_dl_v1_...`); returns `404` when opened in a browser. See [Downloads & pull tokens](/portal/downloads-and-tokens). |
+| `registry.ample.isrm.ai` | Commercial OCI container & Helm registry | Hosts digest-pinned commercial Docker images and Helm charts. |
+| `ample.isrm.ai/docs` | Technical documentation | Public reference for architecture, deployment, SDKs, and offline verification. |
 
 ## 01 Pre-routing authentication and status-code precedence
 
 Authentication runs **before** routing on **every** endpoint — including `/readyz` and `/metrics`. Send a single `Authorization: Bearer <token>` header (`>= 32` characters, verified against SHA-256 digests in `AMPLE_RECEIPTS_API_KEY_FILE` via constant-time comparison, re-read on every request for immediate revocation).
 
 Strict response precedence:
-1. **`401 {"error":"UNAUTHENTICATED"}`** — missing/invalid Bearer token, tenant mismatch, or malformed key-file `"scopes"` configuration (pre-routing).
-2. **Authenticated operational routes** (`/readyz`, `/metrics` — `/metrics` also enforces scope check below).
-3. **`404 {"error":"NOT_FOUND"}`** — any method/path outside the supported API endpoints below (or `/metrics` / `/v1/history/payloads` when disabled).
+1. **`401 {"error":"UNAUTHENTICATED"}`** — missing or invalid Bearer token, tenant mismatch, or malformed key-file `"scopes"` configuration (pre-routing).
+2. **Authenticated operational routes** (`/readyz`, `/metrics` — `/metrics` also enforces its scope check below).
+3. **`404 {"error":"NOT_FOUND"}`** — any method or path outside the supported API endpoints below (or `/metrics` / `/v1/history/payloads` when disabled).
 4. **`403 {"error":"INSUFFICIENT_SCOPE"}`** — valid Bearer token does not hold any scope authorized for the matched route (canonical RFC 8785 JSON, zero key/token/digest leakage; evaluated before ledger-readiness and body checks).
-5. **`503 {"error":"LEDGER_NOT_READY"}`** — checked before reading request body.
-6. **`413 {"error":"REQUEST_TOO_LARGE"}`** — body exceeds endpoint cap (`2 MiB` for `/v1/statements`, `4 KiB` for key requests).
-7. **`422 {"error":"MALFORMED_REQUEST"}`** (or `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}` on `/v1/history/payloads`) — invalid JSON envelope or payload digest mismatch.
-8. **`500 {"error":"INTERNAL_ERROR"}`** — unexpected internal failure.
+5. **`503 {"error":"LEDGER_NOT_READY"}`** — checked before reading the request body (or `503 {"error":"license_expired"}` / `503 {"error":"license_invalid"}` on `POST /v1/statements` when commercial licensing is enforced and invalid).
+6. **`413 {"error":"REQUEST_TOO_LARGE"}`** — body exceeds the endpoint cap (for example, `2 MiB` or `> 100` items on `/v1/statements`, `4 KiB` on key requests, `8 KiB` on heartbeats and verdicts, `16 KiB` on alert webhooks, `16 MiB` on history payloads).
+7. **`422 {"error":"MALFORMED_REQUEST"}`** (or `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}` on `/v1/history/payloads`; `400` on heartbeat/webhook validation errors) — invalid JSON envelope or commitment digest mismatch.
+8. **`500 {"error":"INTERNAL_ERROR"}`** — unexpected internal failure (never leaks database DSNs or stack traces).
 
 <Warning>
   `ample-receipts-service` has **no `/healthz` endpoint** (returns `401` unauthenticated, `404` authenticated). Only `receipts-proxy` and `ample-console` expose unauthenticated `/healthz`. For Kubernetes API pod probes, use `exec` (`python -I -m ample_receipts.service check --live-database`) for readiness and `tcpSocket` for liveness.
@@ -28,9 +40,12 @@ Strict response precedence:
 Each key entry in `AMPLE_RECEIPTS_API_KEY_FILE` (`ample.receipts-tenant-api-keys.v1`) supports an optional `"scopes"` array (a sorted, non-empty, duplicate-free list drawn from the closed 8-scope set below):
 
 - **Backward-compatible unscoped keys:** Omitting `"scopes"` preserves legacy unscoped full-access behavior (existing `api-keys.json` files remain byte-identical and authorized on all routes).
-- **Fail-closed validation:** An invalid `"scopes"` value (non-list, empty `[]`, duplicate entries, unknown scope name, or non-string element) fails closed with `TenantAuthenticationUnavailable` on startup/read and `401 {"error":"UNAUTHENTICATED"}` at runtime.
 - **Closed scope set (8 scopes):** `statements:write`, `history:write`, `receipts:read`, `attestation:read`, `verdicts:write`, `proxy:write`, `alerts:admin`, `metrics:read`.
-- **Enforcement:** Unauthenticated or invalid tokens still return `401 {"error":"UNAUTHENTICATED"}` pre-routing. A valid token lacking any scope permitted for the matched route returns **`403 {"error":"INSUFFICIENT_SCOPE"}`** before `503 LEDGER_NOT_READY` or request-body checks.
+- **Enforcement:** Unauthenticated or invalid tokens return `401 {"error":"UNAUTHENTICATED"}` pre-routing. A valid token lacking any scope permitted for the matched route returns **`403 {"error":"INSUFFICIENT_SCOPE"}`** before `503 LEDGER_NOT_READY` or request-body checks.
+
+<Note>
+  **Fail-closed key-file validation:** If an entry in `AMPLE_RECEIPTS_API_KEY_FILE` has a malformed `"scopes"` field (non-list, empty `[]`, duplicate entries, unknown scope name, or non-string element), the resolver fails closed with `TenantAuthenticationUnavailable` on startup/read and returns **`401 {"error":"UNAUTHENTICATED"}`** at runtime until the file is corrected.
+</Note>
 
 ### Route-to-scope matrix
 
@@ -51,21 +66,23 @@ Any listed scope authorizes the route (unscoped keys pass all routes):
 
 ### Minting scoped tokens (`python -m ample_receipts.keys api-key`)
 
-Pass repeatable `--scope` flags (comma-separated values are also accepted; omit `--scope` for a backward-compatible unscoped key). JSON stdout reports `"scopes": [...]` (sorted) or `null` when unscoped and never prints the raw token:
+Pass repeatable `--scope` flags (comma-separated values are also accepted; omit `--scope` for a backward-compatible unscoped key). JSON stdout reports `"scopes": [...]` (sorted) or `null` when unscoped and never prints the raw token.
+
+Example 1 — Email Agent token that can only submit statements and optional history payloads (cannot commit policy verdicts, scrape metrics, or manage alert webhooks):
 
 ```bash
-# Example 1: Email Agent — can submit statements and optional history payloads only
-# (cannot commit policy verdicts, scrape metrics, or manage alert webhooks)
-python -m ample_receipts.keys api-key \
+python3 -I -m ample_receipts.keys api-key \
   --key-file /etc/ample-receipts/keys/api-keys.json \
   --name email-agent \
   --token-out /run/secrets/email-agent.token \
   --scope statements:write \
   --scope history:write
+```
 
-# Example 2: Policy Server — can verify receipts, stream attestation events, and commit verdicts only
-# (cannot submit new statements or upload history payloads)
-python -m ample_receipts.keys api-key \
+Example 2 — Policy Server token that can only verify receipts, stream attestation events, and commit policy verdicts (cannot submit new statements or upload history payloads):
+
+```bash
+python3 -I -m ample_receipts.keys api-key \
   --key-file /etc/ample-receipts/keys/api-keys.json \
   --name policy-server \
   --token-out /run/secrets/policy-server.token \
@@ -73,59 +90,286 @@ python -m ample_receipts.keys api-key \
   --scope verdicts:write
 ```
 
-## 02 Service API endpoints (`/v1/*`)
+## 02 Endpoints by domain
+
+### (a) Ingestion & Client Keys
 
 | Method | Path | Body cap | Purpose & response |
 |---|---|---|---|
-| `POST` | `/v1/statements` | `2,097,152` B (`2 MiB`) | Submits `1..100` signed call statements (`max 8,192 B` each). Returns `200 {"results": [...]}` with per-item `outcome` in `ACKED \| REFUSED \| NOT_PROCESSED` (**stops on first refusal**). |
-| `POST` | `/v1/client-keys/introductions` | `4,096` B | Introduces a new Ed25519 client public key with possession proof. Returns `200 {"ack": ..., "outcome": "ACKED"}` or `200 {"outcome": "REFUSED", "reason": "..."}`. |
-| `POST` | `/v1/client-keys/rotations` | `4,096` B | Rotates from a current client key to a successor key. Same `ACKED` / `REFUSED` response shape. |
-| `GET` | `/v1/receipts/{receipt_id}` | — | Fetches one canonical receipt by lowercase UUID4 (`200 {"ack": ...}` or `404 {"error":"NOT_FOUND"}`). |
-| `GET` | `/v1/keys` | — | Returns active client keys and ledger public keys (`200 {"client_keys": [...], "ledger_keys": {...}, "trust_anchor": false}`). |
-| `POST` | `/v1/history/payloads` | Configured history cap | Optional customer-local searchable history ingestion (active when `AMPLE_HISTORY_STORE_PAYLOADS=1`). Verifies submitted plaintext against the receipt's salted commitment before storing (`200 {"stored": true}` or `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}`). Never modifies the immutable ledger. |
-| `POST` | `/v1/proxy/heartbeat` | `4,096` B | Accepts Ed25519-signed `ample.proxy_heartbeat.v1` liveness pings from `receipts-proxy`, upserts `proxy_heartbeats`, and emits a `PROXY_RECOVERED` ledger notice if recovering from `offline`. Rejects bad signatures, unknown/rotated keys, or `> 300s` clock skew (`400`/`401`). |
+| `POST` | `/v1/statements` | `2,097,152` B (`2 MiB`) | Submits `1..100` signed call statements (`max 8,192 B` decoded each). Returns `200 {"results": [...]}` with per-item `outcome` in `ACKED \| REFUSED \| NOT_PROCESSED` (**stops on first refusal**). |
+| `POST` | `/v1/client-keys/introductions` | `4,096` B | Introduces a new Ed25519 client public key with a signed possession proof. Returns `200 {"ack": "...", "outcome": "ACKED"}` or `200 {"outcome": "REFUSED", "reason": "..."}`. |
+| `POST` | `/v1/client-keys/rotations` | `4,096` B | Rotates from a current client key to a successor key (authorized by the outgoing key). Same `ACKED` / `REFUSED` response shape. |
+| `GET` | `/v1/receipts/{receipt_id}` | — | Fetches one canonical acknowledgement string by lowercase UUID4 (`200 {"ack": "..."}` or `404 {"error":"NOT_FOUND"}`). |
+| `GET` | `/v1/keys` | — | Returns active client keys and ledger public keys (`200 {"client_keys": [...], "ledger_keys": {...}, "trust_anchor": false}`). Convenience only — never a trust anchor. |
+
+### (b) Searchable History
+
+| Method | Path | Body cap | Purpose & response |
+|---|---|---|---|
+| `POST` | `/v1/history/payloads` | `16,777,216` B (`16 MiB`) | Optional customer-local searchable history ingestion (enabled when `AMPLE_HISTORY_STORE_PAYLOADS=true`). Verifies submitted plaintext and `part_salts` against the receipt's salted commitments before storing (`200 {"blob_count": ..., "compression": "zstd"\|"zlib", "statement_id": "...", "status": "STORED", "verified": true}` or `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}`). Never modifies the immutable ledger. |
+
+### (c) Runtime Attestation & Policy Verdicts
+
+| Method | Path | Body cap | Purpose & response |
+|---|---|---|---|
+| `GET` | `/v1/attestation/verify` (alias: `/v1/attestation/lookup`) | — | Exact path aliases for synchronous single-receipt local verification by `receipt_id`, `statement_id`, or `run_id` (+ optional `step` or `step_index`). Returns `c2_verified`, `chain_status`, observed `anchor_recorded`, `model_proof_tier` (`c5\|c5-lite\|none`), `trust_anchor: false`, ledger head, and bound verdict summaries (zero plaintext; never claims out-of-band `C3`/`C4`). |
+| `GET` | `/v1/attestation/feed` | — | **Live Server-Sent Events (SSE)** stream (`text/event-stream`) backed by Postgres `LISTEN/NOTIFY` for inline gateways. Emits `event: snapshot`, `event: receipt`, `event: verdict`, and `: keepalive` frames. Supports `?after_seq=` replay and `?max_events=`. |
+| `GET` | `/v1/attestation/events` | — | **Synchronous JSON cursor poll** (`application/json`) — not an SSE alias of `/feed`. Accepts `?after_seq=` and `?limit=1..500` (default `100`) and returns `{"events": [...], "has_more": ..., "ledger_head_hash": ..., "ledger_head_seq": ..., "next_after_seq": ..., "trust_anchor": false}`. |
+| `POST` | `/v1/attestation/verdicts` | `8,192` B | Records a ledger-signed additive `ample-verdict-commitment-v1` policy/supervisor commitment (`ALLOW\|DENY\|ESCALATE`) bound to a receipt's `receipt_id`, `statement_id`, `chain_hash`, and `seq`. Returns `201 {"commitment": {...}, "trust_anchor": false}` (`409 DUPLICATE_VERDICT`, `409 VERDICT_BINDING_MISMATCH`, or `409 TARGET_RECEIPT_INVALID` on conflict). |
+| `GET` | `/v1/attestation/verdicts` | — | Lists stored verdict commitments filtered by optional `receipt_id`, `statement_id`, `run_id`, `step`/`step_index`, and `limit` (`1..500`). Returns `200 {"count": ..., "trust_anchor": false, "verdicts": [...]}`. |
+
+### (d) Proxy & Alerts
+
+| Method | Path | Body cap | Purpose & response |
+|---|---|---|---|
+| `POST` | `/v1/proxy/heartbeat` | `8,192` B | Accepts Ed25519-signed `ample.proxy_heartbeat.v1` liveness pings from `receipts-proxy`, upserts `proxy_heartbeats`, and appends a tamper-evident `PROXY_RECOVERED` ledger notice if recovering from `offline`. Rejects bad signatures (`401 INVALID_SIGNATURE`), unknown/rotated keys (`401 UNKNOWN_CLIENT_KEY`), or `> 300s` clock skew (`400 TIMESTAMP_SKEW`). |
 | `GET` | `/v1/proxy/status` | — | Returns per-proxy liveness summary (`proxies`, `any_offline`, `offline_count`, `online_count`, `total_count`, `checked_at`). |
-| `GET` / `POST` | `/v1/alerts/webhooks` | `4,096` B | Lists configured outbound alert webhooks (masked URLs, `db` + `env` sources) or registers a new HTTPS webhook (`generic\|slack\|teams\|pagerduty`, SSRF-validated). |
+| `GET` / `POST` | `/v1/alerts/webhooks` | `16,384` B | Lists configured outbound alert webhooks (masked URLs from `db` and `env`) or registers a new HTTPS webhook (`generic\|slack\|teams\|pagerduty`, SSRF-validated; returns `201 {"webhook": {...}}`). |
 | `DELETE` | `/v1/alerts/webhooks/{id}` | — | Deletes a DB-stored alert webhook (`200 {"deleted": true, "id": "..."}` or `404`). |
-| `POST` | `/v1/alerts/test` | `4,096` B | Sends a synchronous test alert to a specific `webhook_id`, candidate `url`, or all enabled webhooks and returns per-target delivery results. |
-| `GET` | `/v1/attestation/verify` (`/lookup`) | — | Synchronous local verification by `statement_id`, `receipt_id`, or `run_id` (+ optional `step`). Returns observed `c2_verified`, `anchor_recorded`, `model_proof_tier` (`c5\|c5-lite\|none`), `trust_anchor: false`, ledger head, and bound verdict summaries (zero plaintext; never claims out-of-band `C3`/`C4`). |
-| `GET` | `/v1/attestation/feed` (`/events`) | — | Live zero-plaintext SSE attestation stream (`event: snapshot\|receipt\|verdict`) and cursor poll (`?after_seq=`) backed by Postgres `LISTEN/NOTIFY` for inline gateways. |
-| `POST` / `GET` | `/v1/attestation/verdicts` | `8,192` B | Records or lists additive `ample-verdict-commitment-v1` policy/supervisor commitments (`ALLOW\|DENY\|ESCALATE`, `policy_id`, `policy_version`, `verdict_source_id`, `verdict_payload_sha256`) bound to a receipt/step and optionally exported to `verdicts.jsonl` for offline verification. |
+| `POST` | `/v1/alerts/test` | `16,384` B | Sends a synchronous test alert to a specific `webhook_id`, candidate `url`, or all enabled webhooks and returns per-target delivery results. |
 
-### Example requests and responses
+### (e) Operations
 
-#### `POST /v1/statements`
+| Method | Path | Auth | Response |
+|---|---|---|---|
+| `GET` | `/readyz` | **Bearer token** (any valid tenant key) | `200` if ledger is ready (and license valid when enforced), else `503`. |
+| `GET` | `/metrics` | **Bearer token** (`metrics:read` or `alerts:admin`) | `200` (`text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`) with all 16 Prometheus metrics when `AMPLE_RECEIPTS_METRICS_ENABLED=true` (default); `404` when disabled. See [Observability](/deployment/observability). |
 
-```json Request
-{
-  "statements": [
-    {
-      "client_signature": "9f8e7d6c5b4a...128-lower-hex-ed25519-signature",
-      "statement": "eyJzY2hlbWFfdmVyc2lvbiI6Miwic3RhdGVtZW50X2lkIjoiLi4uIn0"
-    }
-  ]
-}
+## 03 Verified `curl` & JSON examples
+
+### `POST /v1/statements`
+
+Each item's `"statement"` field must be **canonical base64url-encoded (unpadded) RFC 8785 JCS JSON** signed by a currently introduced client Ed25519 key. Use [`receipts-proxy`](/sdk/proxy-sidecar) or the [Python SDK](/sdk/python-client) in production so statement canonicalization, HKDF salting, and durable spooling are handled automatically.
+
+```bash
+curl -fsS -X POST http://127.0.0.1:8480/v1/statements \
+  -H "Authorization: Bearer $AMPLE_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "statements": [
+      {
+        "client_signature": "9f8e7d6c5b4a...128-lower-hex-ed25519-signature",
+        "statement": "eyJzY2hlbWFfaWQiOiJhbXBsZS1jYWxsLXN0YXRlbWVudC12MSIsInNjaGVtYV92ZXJzaW9uIjoiMiIsInN0YXRlbWVudF9pZCI6Ii4uLiJ9"
+      }
+    ]
+  }'
 ```
+
+Each `ACKED` item returns its `statement_sha256` and an `"ack"` field containing a canonical JCS JSON string (`ample-call-ack-v1` with `link`, `row`, and `signature`):
 
 ```json Response (200 OK)
 {
   "results": [
     {
+      "ack": "{\"ack_rule\":\"ample-call-ack-v1\",\"link\":{\"chain_hash\":\"8a4e91f0...64-hex\",\"created_at_epoch_us\":1766840000123456,\"payload_hash\":\"3c9b...64-hex\",\"prev_hash\":\"7f1e...64-hex\",\"receipt_id\":\"7d1a4c20-8e31-4f90-a4c2-11a2b3c4d5e6\",\"seq\":42},\"row\":{\"canonical_payload\":\"...\",\"schema_id\":\"ample-call-receipt-v1\",\"schema_version\":\"1\"},\"signature\":{\"algorithm\":\"ed25519\",\"key_id\":\"ed25519:ec20949b7ba34177cf6be23ef448b7ef\",\"signature\":\"4b2c1d...128-hex\"}}",
       "outcome": "ACKED",
-      "ack": {
-        "schema": "ample-call-receipt-v1",
-        "receipt_id": "7d1a4c20-8e31-4f90-a4c2-11a2b3c4d5e6",
-        "seq": 42,
-        "chain_hash": "8a4e91f0...64-hex",
-        "key_id": "ed25519:ec20949b7ba34177cf6be23ef448b7ef",
-        "signature": "4b2c1d...128-hex"
-      }
+      "statement_sha256": "5e2a8c...64-hex"
     }
   ]
 }
 ```
 
-#### `GET /v1/keys`
+### `POST /v1/client-keys/introductions`
+
+Introduces an Ed25519 client public key before submitting statements. `possession_proof` is the client key's 128-hex Ed25519 signature over `ample-call-key-introduction-v1\0<tenant>\0<key_id>`.
+
+```bash
+curl -fsS -X POST http://127.0.0.1:8480/v1/client-keys/introductions \
+  -H "Authorization: Bearer $AMPLE_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "key": {
+      "algorithm": "ed25519",
+      "key_id": "ed25519:7c19e2a4b8f103d25e6a41b9c8d0e3f1",
+      "public_key": "a1b2c3...64-hex"
+    },
+    "possession_proof": "f0e1d2...128-hex",
+    "tenant": "acme-prod"
+  }'
+```
+
+```json Response (200 OK)
+{
+  "ack": "{\"ack_rule\":\"ample-call-ack-v1\",\"link\":{\"chain_hash\":\"2b90...64-hex\",\"created_at_epoch_us\":1766839900000000,\"payload_hash\":\"9a41...64-hex\",\"prev_hash\":\"1c0f...64-hex\",\"receipt_id\":\"4a8e2b10-1b2c-4d3e-8f90-aabbccddeeff\",\"seq\":2},\"row\":{\"canonical_payload\":\"...\",\"schema_id\":\"ample-call-key-notice-v1\",\"schema_version\":\"1\"},\"signature\":{\"algorithm\":\"ed25519\",\"key_id\":\"ed25519:ec20949b7ba34177cf6be23ef448b7ef\",\"signature\":\"7e3d...128-hex\"}}",
+  "outcome": "ACKED"
+}
+```
+
+### `GET /v1/attestation/verify` (alias: `/v1/attestation/lookup`)
+
+Performs a synchronous zero-plaintext local verification of a receipt by `statement_id`, `receipt_id`, or `run_id` (+ optional `step` / `step_index`):
+
+```bash
+curl -fsS \
+  -H "Authorization: Bearer $AMPLE_API_TOKEN" \
+  "http://127.0.0.1:8480/v1/attestation/verify?statement_id=1d248d85-e33e-4bbd-a7f4-e4a123456789"
+```
+
+```json Response (200 OK)
+{
+  "anchor_recorded": true,
+  "c2_verified": true,
+  "chain_status": "INTACT",
+  "found": true,
+  "ledger_head_hash": "8a4e91f0...64-hex",
+  "ledger_head_seq": 42,
+  "model_proof_tier": "c5-lite",
+  "receipt_hash": "8a4e91f0...64-hex",
+  "receipt_id": "7d1a4c20-8e31-4f90-a4c2-11a2b3c4d5e6",
+  "run_id": "run-82aff583829a",
+  "seq": 42,
+  "statement_hash": "5e2a8c...64-hex",
+  "statement_id": "1d248d85-e33e-4bbd-a7f4-e4a123456789",
+  "step_index": 0,
+  "trust_anchor": false,
+  "tsa_anchor_recorded": true,
+  "verdicts": [],
+  "worm_anchor_recorded": true
+}
+```
+
+<Note>
+  **Why `"trust_anchor": false` is always returned:** HTTP responses from `ample-receipts-service` are runtime convenience lookups generated by the service itself. A compromised server could lie about its own API answers, so `"trust_anchor": false` explicitly reminds callers that HTTP verification never replaces [offline verification](/verification/offline-verifier) against out-of-band pinned ledger keys, TSA certificates, and WORM bucket listings.
+</Note>
+
+### `GET /v1/attestation/feed` (SSE)
+
+Streams live zero-plaintext `snapshot`, `receipt`, and `verdict` events over Server-Sent Events (pass `?after_seq=<N>` to replay missed sequence numbers first):
+
+```bash
+curl -N -fsS \
+  -H "Authorization: Bearer $AMPLE_API_TOKEN" \
+  "http://127.0.0.1:8480/v1/attestation/feed?after_seq=41"
+```
+
+```text SSE stream frames
+retry: 5000
+event: snapshot
+data: {"ledger_head_hash":"8a4e91f0...64-hex","ledger_head_seq":42,"trust_anchor":false}
+
+event: receipt
+id: 42
+data: {"chain_hash":"8a4e91f0...64-hex","event_type":"RECEIPT_ACKED","policy_id":null,"policy_version":null,"receipt_id":"7d1a4c20-8e31-4f90-a4c2-11a2b3c4d5e6","run_id":"run-82aff583829a","seq":42,"statement_hash":"5e2a8c...64-hex","statement_id":"1d248d85-e33e-4bbd-a7f4-e4a123456789","step_index":0,"timestamp_utc":"2026-12-27T12:00:00.123456Z","trust_anchor":false,"verdict":null,"verdict_id":null,"verdict_payload_sha256":null,"verdict_source_id":null}
+
+event: verdict
+id: 9b3e1a44-5c12-4d91-9b0a-778899001122
+data: {"chain_hash":"8a4e91f0...64-hex","event_type":"VERDICT_COMMITTED","policy_id":"outbound-email-guard","policy_version":"2026.12","receipt_id":"7d1a4c20-8e31-4f90-a4c2-11a2b3c4d5e6","run_id":"run-82aff583829a","seq":42,"statement_hash":null,"statement_id":"1d248d85-e33e-4bbd-a7f4-e4a123456789","step_index":0,"timestamp_utc":"2026-12-27T12:00:01.000000Z","trust_anchor":false,"verdict":"ALLOW","verdict_id":"9b3e1a44-5c12-4d91-9b0a-778899001122","verdict_payload_sha256":"c0ffee...64-hex","verdict_source_id":"policy-engine-eu-1"}
+
+: keepalive
+```
+
+### `POST /v1/attestation/verdicts`
+
+Commits a zero-plaintext policy verdict (`ALLOW`, `DENY`, or `ESCALATE`) cryptographically bound to an existing call receipt (supply `receipt_id`, `statement_id`, or both):
+
+```bash
+curl -fsS -X POST http://127.0.0.1:8480/v1/attestation/verdicts \
+  -H "Authorization: Bearer $AMPLE_POLICY_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "receipt_id": "7d1a4c20-8e31-4f90-a4c2-11a2b3c4d5e6",
+    "verdict": "ALLOW",
+    "policy_id": "outbound-email-guard",
+    "policy_version": "2026.12",
+    "verdict_source_id": "policy-engine-eu-1",
+    "verdict_payload_sha256": "c0ffee0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
+  }'
+```
+
+```json Response (201 Created)
+{
+  "commitment": {
+    "chain_hash": "8a4e91f0...64-hex",
+    "committed_at_epoch_us": 1766840001000000,
+    "policy_id": "outbound-email-guard",
+    "policy_version": "2026.12",
+    "receipt_id": "7d1a4c20-8e31-4f90-a4c2-11a2b3c4d5e6",
+    "run_id": "run-82aff583829a",
+    "schema_id": "ample-verdict-commitment-v1",
+    "schema_version": "1",
+    "seq": 42,
+    "signature": {
+      "algorithm": "ed25519",
+      "key_id": "ed25519:ec20949b7ba34177cf6be23ef448b7ef",
+      "rule": "ample-verdict-commitment-v1",
+      "signature": "6d5c4b...128-hex"
+    },
+    "statement_id": "1d248d85-e33e-4bbd-a7f4-e4a123456789",
+    "step_index": 0,
+    "tenant": "acme-prod",
+    "verdict": "ALLOW",
+    "verdict_id": "9b3e1a44-5c12-4d91-9b0a-778899001122",
+    "verdict_payload_sha256": "c0ffee0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+    "verdict_source_id": "policy-engine-eu-1"
+  },
+  "trust_anchor": false
+}
+```
+
+### `POST /v1/alerts/webhooks`
+
+Registers an outbound HTTPS alert webhook (requires `alerts:admin` scope). Supported `kind` values: `generic`, `slack`, `teams`, `pagerduty`, or `auto` (default). Supported `events`: `PROXY_OFFLINE`, `PROXY_RECOVERED`, `ANCHOR_STALE`, `INTEGRITY_ERROR`.
+
+```bash
+curl -fsS -X POST http://127.0.0.1:8480/v1/alerts/webhooks \
+  -H "Authorization: Bearer $AMPLE_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Security Ops Slack",
+    "url": "https://hooks.slack.com/services/<WORKSPACE_ID>/<CHANNEL_ID>/<WEBHOOK_TOKEN>",
+    "kind": "slack",
+    "enabled": true,
+    "events": ["PROXY_OFFLINE", "PROXY_RECOVERED", "ANCHOR_STALE", "INTEGRITY_ERROR"]
+  }'
+```
+
+```json Response (201 Created)
+{
+  "webhook": {
+    "created_at": "2026-12-27T12:05:00Z",
+    "enabled": true,
+    "events": [
+      "PROXY_OFFLINE",
+      "PROXY_RECOVERED",
+      "ANCHOR_STALE",
+      "INTEGRITY_ERROR"
+    ],
+    "id": "3f8a12c0-9d4e-4b7a-81e2-556677889900",
+    "kind": "slack",
+    "last_error": null,
+    "last_sent_at": null,
+    "last_status": null,
+    "name": "Security Ops Slack",
+    "source": "db",
+    "url_masked": "https://hooks.slack.com/services/***"
+  }
+}
+```
+
+### `GET /readyz`
+
+Checks ledger readiness and offline license status (accepts any valid tenant Bearer token):
+
+```bash
+curl -fsS \
+  -H "Authorization: Bearer $AMPLE_READYZ_TOKEN" \
+  http://127.0.0.1:8480/readyz
+```
+
+```json Response (200 OK)
+{
+  "license": {
+    "clock_rollback_detected": false,
+    "days_remaining": 44,
+    "state": "VALID",
+    "valid": true
+  },
+  "ready": true,
+  "status": "ready"
+}
+```
+
+### `GET /v1/keys`
 
 ```bash
 curl -fsS \
@@ -144,65 +388,123 @@ curl -fsS \
     }
   ],
   "ledger_keys": {
-    "schema": "ample.public-keys.v1",
     "keys": [
       {
         "algorithm": "ed25519",
         "key_id": "ed25519:ec20949b7ba34177cf6be23ef448b7ef",
         "public_key": "d4e5f6...64-hex"
       }
-    ]
+    ],
+    "schema": "ample.public-keys.v1"
   },
   "trust_anchor": false
 }
 ```
 
-#### `POST /v1/history/payloads` (optional history store)
+### `POST /v1/history/payloads` (optional searchable history store)
 
 ```json Request
 {
   "statement_id": "1d248d85-e33e-4bbd-a7f4-e4a123456789",
-  "model": "Qwen4-35B-A3B",
+  "reported_model": "Qwen4-35B-A3B",
   "request_body": "{\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}",
   "response_body": "{\"choices\":[{\"message\":{\"content\":\"Hi there.\"}}]}",
-  "salts": {
+  "part_salts": {
     "request_body": "0123456789abcdef...64-hex",
     "response_body": "fedcba9876543210...64-hex"
   }
 }
 ```
 
-If the supplied bytes and salts do not reproduce the committed digests already sealed in the immutable ledger, the service refuses storage with `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}`.
+```json Response (200 OK)
+{
+  "blob_count": 0,
+  "compression": "zstd",
+  "statement_id": "1d248d85-e33e-4bbd-a7f4-e4a123456789",
+  "status": "STORED",
+  "verified": true
+}
+```
 
-### Refusal reason tokens
+If the supplied bytes and `part_salts` do not reproduce the committed digests already sealed in the immutable ledger, storage is refused with `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}`.
 
-- **`POST /v1/statements`:** `STATEMENT_TOO_LARGE`, `MALFORMED_STATEMENT`, `TENANT_MISMATCH`, `CLIENT_KEY_NOT_INTRODUCED`, `CLIENT_KEY_ROTATED_OUT`, `BAD_CLIENT_SIGNATURE`, `STATEMENT_ID_REUSED`.
-- **`POST /v1/client-keys/{introductions,rotations}`:** `MALFORMED_CLIENT_KEY_NOTICE`, `TENANT_MISMATCH`, `CLIENT_KEY_ID_MISMATCH`, `WEAK_CLIENT_KEY`, `BAD_POSSESSION_PROOF`, `CLIENT_KEY_REINTRODUCED`, `CLIENT_ROTATION_FROM_UNKNOWN_KEY`, `BAD_ROTATION_AUTHORISATION`.
+## 04 Refusal reason tokens
 
-## 03 Authenticated operational endpoints
+When a request passes HTTP envelope validation (`200 OK`), individual statement items or client-key requests can still be refused with `"outcome": "REFUSED"` and one of these exact tokens:
 
-| Method | Path | Auth | Response |
-|---|---|---|---|
-| `GET` | `/readyz` | **Bearer token** | `200` if ledger is ready else `503`. Body: `{"ready": true, "status": "ready", "license": {"clock_rollback_detected": false, "days_remaining": 44, "state": "VALID", "valid": true}}`. |
-| `GET` | `/metrics` | **Bearer token** | `200` (`text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`) with all 16 service, license, proxy-heartbeat, anchor, and alert Prometheus metrics when `AMPLE_RECEIPTS_METRICS_ENABLED` is truthy (`true` default); `404` when disabled. |
+### Statement refusals (`POST /v1/statements`)
 
-## 04 Service environment variables (`ample_receipts.service.process`)
+| Token | Cause & fix |
+|---|---|
+| `STATEMENT_TOO_LARGE` | Decoded statement exceeds the `8,192 B` cap. Trim labels or verify your client builds compact v1/v2 statements (never embed raw prompt/response text). |
+| `MALFORMED_STATEMENT` | Statement bytes are not canonical RFC 8785 JCS JSON, fail schema/format validation, omit required part entries, name reserved fields (`weights`, `tool_record`), or have a Merkle `root` mismatch. Generate statements with the SDK or `receipts-proxy`. |
+| `TENANT_MISMATCH` | Statement `"tenant"` does not match the tenant authenticated by the Bearer token. Align client `tenant` config with `AMPLE_RECEIPTS_TENANT`. |
+| `CLIENT_KEY_NOT_INTRODUCED` | Statement's `client_key_id` has never been introduced on this ledger. Call `POST /v1/client-keys/introductions` (or run `ample-receipts init`) first. |
+| `CLIENT_KEY_ROTATED_OUT` | Statement was signed by a client key that has already been superseded by a rotation notice. Sign new statements with the active successor key. |
+| `BAD_CLIENT_SIGNATURE` | The 128-hex `client_signature` failed Ed25519 verification against the stated `client_key_id` and `statement_sha256`. Confirm the client signs the exact canonical statement bytes with the matching private key. |
+| `STATEMENT_ID_REUSED` | A different statement payload reused an already-chained `statement_id` UUID4. Always mint a fresh UUID4 per unique call (idempotent retries must resend the exact original statement bytes). |
+
+### Client-key notice refusals (`POST /v1/client-keys/{introductions,rotations}`)
+
+| Token | Cause & fix |
+|---|---|
+| `MALFORMED_CLIENT_KEY_NOTICE` | Request JSON is missing required members, has extra members, or fails field formatting (`algorithm: "ed25519"`, valid `key_id`, 64-hex `public_key`, 128-hex proofs). |
+| `TENANT_MISMATCH` | Request `"tenant"` does not match the authenticated tenant. Use the same tenant ID as the API token. |
+| `CLIENT_KEY_ID_MISMATCH` | `key.key_id` does not match the canonical `ed25519:<32-hex>` ID derived from `key.public_key`. Recompute `key_id` from the raw 32-byte public key. |
+| `WEAK_CLIENT_KEY` | Supplied Ed25519 public key is a low-order or non-canonical Edwards curve point. Generate a fresh Ed25519 keypair with a standard library (`cryptography` or `ample-receipts`). |
+| `BAD_POSSESSION_PROOF` | `possession_proof` failed Ed25519 verification under the new `key.public_key`. Sign the exact domain-separated introduction or rotation message with the new private key. |
+| `CLIENT_KEY_REINTRODUCED` | That `key_id` was already introduced on this ledger with a different notice payload. Generate a fresh Ed25519 keypair instead of reusing a retired key. |
+| `CLIENT_ROTATION_FROM_UNKNOWN_KEY` | `previous_key_id` is not a currently active client key on this ledger (unknown or already rotated out). Verify the active key via `GET /v1/keys`. |
+| `BAD_ROTATION_AUTHORISATION` | `rotation_authorisation` failed Ed25519 verification under `previous_key_id`. Sign `ample-call-key-rotation-authorisation-v1\0<tenant>\0<previous_key_id>\0<key_id>` with the outgoing private key. |
+
+## 05 Service environment variables
+
+Configuration is read strictly from environment variables (never CLI `argv`) so database DSNs and key paths never appear in `ps`.
+
+<Note>
+  **Port `5432` safety interlock (`--live-database`):** Whenever `AMPLE_RECEIPTS_DATABASE_URL` resolves to PostgreSQL's default port `5432`, `ample_receipts.service` refuses to connect unless `--live-database` is explicitly passed. This prevents dev or test runs from accidentally mutating a live ledger; all commercial kits and entrypoints pass `--live-database` automatically.
+</Note>
+
+### Core / Required
 
 | Variable | Required | Default / notes |
 |---|---|---|
-| `AMPLE_RECEIPTS_DATABASE_URL` | Yes | `postgresql+psycopg://...` (CLI requires `--live-database` whenever effective PG port is `5432`) |
-| `AMPLE_RECEIPTS_TENANT` | Yes | Tenant identifier |
-| `AMPLE_RECEIPTS_API_KEY_FILE` | Yes | Absolute path, mode `0600` (`ample.receipts-tenant-api-keys.v1`) |
-| `AMPLE_RECEIPTS_LEDGER_KEY_FILE` | Yes | Absolute path, mode `0600` (`ample.ledger-signing-key.v1`) |
-| `AMPLE_RECEIPTS_ISSUER` | Yes | Ledger issuer identifier |
-| `AMPLE_RECEIPTS_DATABASE_ROLE` | No | Bare lower-case PostgreSQL role name (`SET ROLE` on connect) |
-| `AMPLE_RECEIPTS_METRICS_ENABLED` | No | `true` (`1/true/yes/on`, `0/false/no/off`) |
-| `AMPLE_RECEIPTS_LICENSE_FILE` | No | Absolute path to `ample-license.json` (`ample.license.v1`) |
-| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Optional override; `0.7.42` embeds ISRM Labs' production Key A & Key B public keys automatically |
-| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | No | `false`; if `true`, startup fails closed on missing, invalid, or expired license |
-| `AMPLE_HISTORY_STORE_PAYLOADS` | No | `0` (strictly commitments-only) or `1` (enables `POST /v1/history/payloads` for customer-local Console search) |
-| `AMPLE_HISTORY_PAYLOAD_TTL_DAYS` | No | Optional positive integer (`1..36500`); unset = unlimited retention. When set, invalid/non-positive values fail closed and `ample-console` runs `BackgroundPayloadTtlWorker` (interval `AMPLE_HISTORY_PAYLOAD_TTL_INTERVAL_SECONDS`, default `3600`, range `60..604800`) |
-| `AMPLE_PROXY_OFFLINE_THRESHOLD_SECONDS` | No | Overrides default offline watchdog threshold (`max(2 * interval_seconds, 120)`) before emitting `PROXY_OFFLINE` |
-| `AMPLE_ALERT_WEBHOOK_URLS` | No | Comma-separated outbound HTTPS alert webhook URLs (`Slack`, `Teams`, `PagerDuty`, or generic JSON) |
-| `AMPLE_ALLOW_INSECURE_WEBHOOKS` | No | `0` (default; strictly enforces HTTPS + blocks private/loopback IPs); set `1` only for local dev/tests targeting `http://127.0.0.1` |
-| `AMPLE_RECEIPTS_UDS` | No | Optional Unix domain socket path (`--uds`) for local loopback-free gateway attestation & submission |
+| `AMPLE_RECEIPTS_DATABASE_URL` | Yes | `postgresql+psycopg://...` connection URL for this tenant's receipts database. |
+| `AMPLE_RECEIPTS_TENANT` | Yes | Tenant identifier (`[a-z0-9]` and hyphens, up to 64 chars). |
+| `AMPLE_RECEIPTS_API_KEY_FILE` | Yes | Absolute path, mode `0600` (`ample.receipts-tenant-api-keys.v1`). Re-read on every request. |
+| `AMPLE_RECEIPTS_LEDGER_KEY_FILE` | Yes | Absolute path, mode `0600` (`ample.ledger-signing-key.v1`). |
+| `AMPLE_RECEIPTS_ISSUER` | Yes | Ledger `producer.issuer` identifier embedded in receipts. |
+| `AMPLE_RECEIPTS_DATABASE_ROLE` | No | Bare lower-case PostgreSQL role name (`SET ROLE` on connect). |
+| `AMPLE_RECEIPTS_METRICS_ENABLED` | No | `true` (`true`/`false`); enables `GET /metrics`. |
+| `AMPLE_RECEIPTS_UDS` | No | Optional absolute Unix domain socket path (`--uds`) for loopback-free local attestation and submission. |
+
+### Licensing
+
+| Variable | Required | Default / notes |
+|---|---|---|
+| `AMPLE_RECEIPTS_LICENSE_FILE` | Commercial: Yes | Absolute path to offline Ed25519-signed `ample-license.json` (`ample.license.v1`). |
+| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | No | `false` in source/dev runs; commercial release wheels and installers enforce offline licensing (`true`) by default and fail closed on missing, invalid, or expired licenses. |
+| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Optional override; commercial `0.7.42` builds embed ISRM Labs' production license public keys automatically. |
+
+### Searchable History & TTL
+
+| Variable | Required | Default / notes |
+|---|---|---|
+| `AMPLE_HISTORY_STORE_PAYLOADS` | No | `false` (strictly commitments-only) or `true` (enables `POST /v1/history/payloads` for customer-local Console search). |
+| `AMPLE_HISTORY_PAYLOAD_TTL_DAYS` | No | Optional positive integer (`1..36500`); unset keeps payloads indefinitely. Invalid or non-positive values fail closed. |
+| `AMPLE_HISTORY_PAYLOAD_TTL_INTERVAL_SECONDS` | No | Background TTL sweep interval used by `ample-console` when `AMPLE_HISTORY_PAYLOAD_TTL_DAYS` is set. Default `3600` seconds (range `60..604800`). |
+| `AMPLE_HISTORY_BLOB_STORE` | No | `local_fs` (default) or `s3` for externalized payload blobs larger than `256 KiB`. Pair with `AMPLE_HISTORY_BLOB_DIR` (default `/var/lib/ample-receipts/blobs`) or `AMPLE_HISTORY_BLOB_S3_BUCKET`, `AMPLE_HISTORY_BLOB_S3_PREFIX`, `AMPLE_HISTORY_BLOB_S3_ENDPOINT_URL`, and `AMPLE_HISTORY_BLOB_S3_REGION`. |
+
+<Note>
+  **History payload body cap (`16 MiB`):** `POST /v1/history/payloads` enforces a fixed `16 MiB` (`16,777,216 B`) request body cap (`HISTORY_PAYLOAD_BODY_CAP`) in `ample-receipts-service`; payloads over `256 KiB` are automatically spilled to the configured blob store without modifying ledger rows.
+</Note>
+
+### Proxy & Alerts
+
+| Variable | Required | Default / notes |
+|---|---|---|
+| `AMPLE_PROXY_OFFLINE_THRESHOLD_SECONDS` | No | Overrides the default proxy offline watchdog threshold (`max(2 * interval_seconds, 120)`) before emitting `PROXY_OFFLINE`. |
+| `AMPLE_PROXY_WATCHDOG_PERIOD_SECONDS` | No | Watchdog sweep interval in seconds (default `15`). |
+| `AMPLE_ANCHOR_STALE_THRESHOLD_SECONDS` | No | Optional threshold in seconds after which stale external anchors trigger an `ANCHOR_STALE` alert. |
+| `AMPLE_ALERT_WEBHOOK_URLS` | No | Comma-separated outbound HTTPS alert webhook URLs (`Slack`, `Teams`, `PagerDuty`, or generic JSON). |
+| `AMPLE_ALLOW_INSECURE_WEBHOOKS` | No | `false` (default; strictly enforces HTTPS and blocks private/loopback/metadata IPs). Set `true` only for local dev/tests targeting `http://127.0.0.1`. |
