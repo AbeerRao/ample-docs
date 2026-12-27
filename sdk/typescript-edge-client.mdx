@@ -3,13 +3,15 @@ title: "TypeScript & Edge Client SDK"
 description: "Zero-plaintext TypeScript client for Cloudflare Workers, Deno, Vercel Edge, Lovable, and Node.js with runtime attestation."
 ---
 
-`@isrm/ample-receipts-client` (`0.1.0`, Apache-2.0) is a zero-plaintext TypeScript client built for serverless and edge runtimes (**Cloudflare Workers / `workerd`**, **Lovable `runner.server.ts`**, **Deno**, **Vercel Edge**, **Supabase Edge Functions**, and **Node.js 20+**).
+`@isrm/ample-receipts-client` (`0.1.0`, Apache-2.0) is a zero-plaintext, tamper-evident TypeScript client built for serverless and edge runtimes (**Cloudflare Workers / `workerd`**, **Lovable `runner.server.ts`**, **Deno**, **Vercel Edge**, **Supabase Edge Functions**, and **Node.js 20+**).
 
 Its runtime uses **zero Node built-ins** and requires **zero `nodejs_compat` flags** — it relies solely on standard Web Crypto (`crypto.subtle`), `fetch`, `TextEncoder`, and `crypto.randomUUID()`, with `@noble/ed25519` inlined into the single-file edge bundle.
 
 ## Install & bundle delivery
 
-Obtain the signed single-file edge archive (`ample-receipts-edge-0.1.0.tar.gz` and `ample-receipts-edge-0.1.0.tar.gz.sha256`) or the local npm tarball (`isrm-ample-receipts-client-0.1.0.tgz`) from your Ample release artifacts.
+`@isrm/ample-receipts-client` is **not published on the public npm registry** and is **not hosted on `releases.ample.isrm.ai`** (which hosts `ample-receipts-verifier` and `install.sh`). Today, obtain `ample-receipts-edge-0.1.0.tar.gz` and `ample-receipts-edge-0.1.0.tar.gz.sha256` directly from **ISRM Labs onboarding / customer release assets**, or build the deterministic archive yourself from `sdk/typescript` via `npm run pack:edge` if you have repository access.
+
+Always verify the `.sha256` checksum before copying `ample-receipts-edge.mjs` and `ample-receipts-edge.d.mts` into your application:
 
 <Tabs>
   <Tab title="Single-file edge bundle (Recommended — Workers, Lovable, Deno)">
@@ -30,7 +32,7 @@ Obtain the signed single-file edge archive (`ample-receipts-edge-0.1.0.tar.gz` a
     ```
   </Tab>
   <Tab title="Local npm tarball (Node 20+, monorepos, bundlers)">
-    Install the release tarball directly in your application repository:
+    If your ISRM Labs release assets include `isrm-ample-receipts-client-0.1.0.tgz` (or you built it with `npm pack` in `sdk/typescript`), install the local tarball directly — do not run `npm install @isrm/ample-receipts-client` against public npm:
 
     ```bash
     npm install ./isrm-ample-receipts-client-0.1.0.tgz
@@ -53,30 +55,41 @@ Obtain the signed single-file edge archive (`ample-receipts-edge-0.1.0.tar.gz` a
   This outputs `dist/ample-receipts-edge-0.1.0.tar.gz` and `dist/ample-receipts-edge-0.1.0.tar.gz.sha256`. Run `npm pack` in `sdk/typescript` to build `isrm-ample-receipts-client-0.1.0.tgz`.
 </Accordion>
 
-## One-time key generation & introduction (`ample-ts-init`)
+## One-time key generation & introduction (`ample-ts-init.mjs`)
 
-Generate an Ed25519 client signing key and 32-byte tenant `SaltKey` once from a trusted admin workstation, introduce the public key to your `ample-receipts-service`, and store the secrets in your edge runtime's secret manager:
+Generate an Ed25519 client signing key and 32-byte tenant `SaltKey` once from a trusted admin workstation with Node.js 20+, introduce the public key to your `ample-receipts-service`, and store the secrets in your edge runtime's secret manager.
+
+Run the standalone, zero-dependency `ample-ts-init.mjs` CLI packed right inside `ample-receipts-edge-0.1.0.tar.gz` — no `npm install` or `npx` is required:
 
 ```bash
-npx ample-ts-init \
+cd ample-receipts-edge-0.1.0
+node ./ample-ts-init.mjs \
   --tenant acme-eu \
-  --service-url https://receipts.internal.example \
+  --service-url https://receipts.example.com/receipts/t/acme-eu/ \
   --api-key-file ./api.token \
   --out ./ample-keys
 ```
 
-What `ample-ts-init` does:
+What `ample-ts-init.mjs` does:
 - Generates a fresh Ed25519 client key pair and 32-byte tenant `SaltKey`.
 - With `--out <dir>`, verifies none of the target files exist, writes `client-signing-key.json`, `salt-key.json`, and `client-keys.json` with `0600` permissions (refusing to overwrite existing files or follow symlinks, and flushing safely to disk) **before** introducing the key, and suppresses private/salt secrets from stdout unless `--print-secrets` is passed.
 - Sends a signed `ample-call-key-introduction-v1` possession proof to `POST /v1/client-keys/introductions` (skip with `--no-introduce`; add `--json` for machine-readable output).
 - When `--out` is omitted or `--print-secrets` is passed, prints `AMPLE_TENANT`, `AMPLE_CLIENT_PRIVATE_KEY`, and `AMPLE_SALT_KEY` for your runtime secret manager.
+
+<Tip>
+  **Direct API / programmatic fallback:** You can also register or rotate client keys without the CLI by calling `POST /v1/client-keys/introductions` directly against the service API (see [Service HTTP API](/api/service-endpoints)), or programmatically from any JS runtime using `client.introduceClientKey()` and `client.rotateClientKey(newPrivateKey)`.
+</Tip>
+
+<Warning>
+  **Trailing slash required behind Ubuntu `receipts-kit` nginx (`301` redirect):** Ubuntu `receipts-kit` configures nginx with `location = /receipts/t/<tenant> { return 301 .../; }`. Because `AmpleEdgeClient` refuses all `3xx` redirects fail-closed (`redirect: "manual"`) so Bearer tokens never leak, you **must** include the trailing slash (`https://receipts.example.com/receipts/t/<tenant>/`) whenever routing through nginx path-prefix URLs. When Caddy or a load balancer proxies directly to `:8480` at the host root, use the root URL (`https://receipts.example.com`).
+</Warning>
 
 <Warning>
   Never pass `--print-secrets` in CI logs or shared terminals. Always provide your API key via `--api-key-file` or `AMPLE_API_KEY` rather than `--api-key` so tokens never appear in process lists or shell history.
 </Warning>
 
 <Note>
-  **Edge prerequisites:** Serverless runtimes require an **HTTPS** endpoint in front of `ample-receipts-service` (`AmpleEdgeClient` rejects non-loopback `http:` unless `allowInsecureHttp: true` is set, and rejects HTTP redirects fail-closed so Bearer tokens never leak). `ample-ts-init` is Node-only and is never bundled into `ample-receipts-edge.mjs`; you can also introduce or rotate keys programmatically with `client.introduceClientKey()` and `client.rotateClientKey(newPrivateKey)`.
+  **Edge prerequisites:** Serverless runtimes require an **HTTPS** endpoint in front of `ample-receipts-service` (`AmpleEdgeClient` rejects non-loopback `http:` unless `allowInsecureHttp: true` is set, and rejects HTTP redirects fail-closed). `ample-ts-init.mjs` is Node-only and is never imported into your edge bundle (`ample-receipts-edge.mjs`).
 </Note>
 
 ## Zero-plaintext hashing (`recordTurn`) & Cloudflare Workers
@@ -166,6 +179,12 @@ Key `recordTurn()` guarantees:
 - **Full provider & streaming parity (`schema_version: "2"`):** Auto-classifies `CHAT_COMPLETIONS`, `RESPONSES`, `MESSAGES`, native Google Vertex / Gemini `GENERATE_CONTENT` (blocking JSON, `?alt=sse`, and chunked JSON-array streams), or `OPAQUE`, including unified `{"id", "sha256"}` `tool_results` matching the Python SDK and `receipts-proxy` byte-for-byte.
 - **Hardened defaults:** Private keys live in ES2022 `#private` fields and are omitted from `toString()` / `toJSON()`. Pass `response: null` on upstream transport failures (`TRANSPORT_FAILURE`); `4xx`/`5xx` statuses record `HTTP_ERROR`. Bodies exceeding `captureLimitBytes` (minimum `16 MiB`) record `NOT_CAPTURED`.
 
+<Note>
+  **Expected latency & `result.seq` vs. ledger sequence:**
+  - **Overhead:** Local HKDF-SHA256 hashing, Ed25519 signing, and submission take **~5–20 ms** inside the same VPC or host, plus cross-region RTT when calling from an edge POP. Wrapping `recordTurn()` in `ctx.waitUntil(...)` with `timeoutMs: 7_000` keeps user-facing response latency completely unaffected.
+  - **`result.seq` vs. ledger `seq`:** `result.seq` is the **client's per-instance sequence number** — in default ephemeral edge mode (without a `SequenceStore`), every invocation starts a fresh `instance_id` and returns `result.seq === 1`. The **global append-only ledger sequence number** assigned by `ample-receipts-service` lives inside the returned acknowledgement: `JSON.parse(result.ack).link.seq`.
+</Note>
+
 ### Opt-in payload upload (`storePayload` / `uploadHistoryPayload`)
 
 By default (`storePayload: false`), `recordTurn()` never calls `POST /v1/history/payloads`. When searchable Console history is enabled (`AMPLE_HISTORY_STORE_PAYLOADS=true`), either set `storePayload: true` in `recordTurn()` or call `ample.uploadHistoryPayload({ statementId, requestBody, responseBody, ... })` afterward.
@@ -253,4 +272,4 @@ Statements emitted by `@isrm/ample-receipts-client` (`schema_version: "2"`, `cap
 | `InMemorySequenceStore` / `SequenceStore` | Optional contiguous per-instance sequence chaining across invocations. |
 | `SaltKey`, `generateClientKeyPair`, `signStatement`, `checkReveal`, `contentRoot`, `jcsEncode` | Low-level cryptographic, commitment, Merkle, and restricted-JCS primitives for custom tooling. |
 
-See [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr), [Ample Receipt Spec v1.0.0](/verification/receipt-spec-v1), and [Service HTTP API](/api/service-endpoints).
+See [Data residency, commitments-only mode & GDPR](/architecture/data-residency-and-gdpr), [Ample Receipt Spec v1.1.0](/verification/receipt-spec-v1), and [Service HTTP API](/api/service-endpoints).

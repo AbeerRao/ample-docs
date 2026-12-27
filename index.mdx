@@ -33,8 +33,8 @@ When an enterprise AI system answers a customer, generates analysis, or triggers
   <Card title="1. Quickstart (2 minutes)" icon="terminal" href="/quickstart">
     Download your license, install via the signed 1-line installer or Docker Compose, and inspect your first live receipt.
   </Card>
-  <Card title="2. How Ample works & compliance" icon="shield-check" href="/architecture/compliance-mapping">
-    Plain-English Proof Ladder (C1–C5), EU AI Act & DORA mapping, data boundary, and honest cryptographic limits.
+  <Card title="2. Understand how Ample works" icon="shield-check" href="/architecture/overview">
+    System layers, G1–G5 design pillars, data and trust boundaries, canonical signing, and optional C5 model proof.
   </Card>
   <Card title="3. Capture from agents, engines & Python" icon="cpu" href="/sdk/proxy-sidecar">
     Wire agent harnesses via the capture proxy sidecar, integrate the Apache-2.0 Python SDK, or use the TypeScript Edge Client.
@@ -51,6 +51,7 @@ When an enterprise AI system answers a customer, generates analysis, or triggers
 | **Workstation / single host (Docker)** | Standalone `ample-docker-kit` with `bash setup.sh` and bundled `ample` CLI | [Docker Compose](/deployment/docker-compose) |
 | **macOS Apple Silicon (`arm64`)** | Signed 1-line installer + native `launchd` services & `ample setup` | [Quickstart](/quickstart) · [macOS guide](/deployment/macos) |
 | **Ubuntu 24.04 Linux VM** | Signed 1-line installer or `receipts-kit` systemd deployment | [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit) |
+| **Cloud / Edge app (Lovable, Cloudflare Workers, Vercel, Deno)** | Zero-dependency TypeScript Edge Client sending commitments to self-hosted Docker on GCE / AWS / VM | [TypeScript Edge Client](/sdk/typescript-edge-client) · [GCP guide](/deployment/gcp) · [Docker Compose](/deployment/docker-compose) |
 | **Kubernetes / GCP production** | Rootless Helm v3 chart, raw manifests, or GCP reference architecture | [Deployment overview](/deployment/overview) |
 
 See [Deployment overview](/deployment/overview) for a full comparison across workstations, VMs, Docker Compose, and Kubernetes.
@@ -75,10 +76,10 @@ flowchart LR
 | Component | Package / path | Current version | License | Distribution | Role |
 |---|---|---|---|---|---|
 | **Receipts Service, CLI & Console** | `ample-receipts-service` | **`0.7.42`** | Proprietary | `downloads.ample.isrm.ai` (`service-`) | Append-only, tamper-evident PostgreSQL ledger (`C2`), `ample` CLI & setup wizard, anchor worker (`C3` TSA + `C4` WORM), optional customer-local searchable history, self-hosted **Ample Console**, built-in **Model Proof**, and offline licensing. |
-| **Capture Proxy Sidecar** | `receipts-proxy` | **`0.7.42`** | Proprietary | Bundled in `service-` & `docker-kit` | Transparent OpenAI / Anthropic / Ollama capture proxy with automatic Agent Run & nested subagent threading, structured reasoning & tool extraction, and `--model-proof` integration. |
+| **Capture Proxy Sidecar** | `receipts-proxy` | **`0.7.42`** | Proprietary | Bundled in `service-` & `docker-kit` | Transparent OpenAI / Anthropic / Vertex AI / Gemini / Ollama capture proxy out of the box with automatic Agent Run & nested subagent threading, structured reasoning & tool extraction, and `--model-proof` integration. |
 | **Deployment Kits** | Docker Compose (`ample-docker-kit`), Helm v3, K8s, Ubuntu VM, macOS `arm64` | **`0.7.42`** | Proprietary | `downloads.ample.isrm.ai` | Signed 1-line installer (`install.sh`), standalone Docker Compose kit, rootless Helm v3 chart, raw Kubernetes kit, Ubuntu 24.04 systemd kit (`receipts-kit`), and native macOS Apple Silicon `launchd` kit. |
-| **Python Client SDK** | `ample-receipts-client` | **`0.5.1`** *(PyPI)* / **`0.7.42`** *(bundled)* | Apache-2.0 | PyPI & `service-` bundle | In-process SDK for `openai`, `anthropic` (`[httpx2]`), and `httpx` with local spooling, `AgentRun`, P2 tool records, and opt-in encrypted local `Vault`. |
-| **Offline Verifier** | `ample-receipts-verifier` | **`0.5.1`** *(PyPI)* / **`0.7.42`** *(bundled)* | Apache-2.0 | PyPI, `releases.ample.isrm.ai` & `service-` bundle | Zero-dependency offline verifier for `bundle` (`C1`–`C4`), `reveal-call`, `agent-run`, `genesis-pin`, `weights`, `fingerprint`, and self-contained HTML `--report`. |
+| **Python Client SDK** | `ample-receipts-client` | **`0.5.1`** *(PyPI today; matching wheel bundled in `service-v0.7.43+`)* | Apache-2.0 | PyPI *(and `service-v0.7.43+`)* | In-process SDK for `openai`, `anthropic` (`[httpx2]`), and `httpx` with local spooling, `AgentRun`, P2 tool records, and opt-in encrypted local `Vault`. (`receipts-proxy` `0.7.42` already handles native OpenAI / Vertex / Gemini capture out of the box.) |
+| **Offline Verifier** | `ample-receipts-verifier` | **`0.5.1`** *(PyPI)* | Apache-2.0 | PyPI & `releases.ample.isrm.ai` | Zero-dependency offline verifier for `bundle` (`C1`–`C4`), `reveal-call`, `agent-run`, `genesis-pin`, `weights`, `fingerprint`, and self-contained HTML `--report`. |
 
 <Note>
   Every receipt bundle is **tamper-evident, not tamper-proof**. Independent reviewers verify bundles offline using `ample-receipts-verifier` and public keys pinned out of band. Need help? See our [Support policy](/releases/support-policy) or contact [`support@isrm.ai`](mailto:support@isrm.ai).

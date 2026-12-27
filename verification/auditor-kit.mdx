@@ -16,17 +16,66 @@ description: "Run a zero-network verification of intact and 1-byte tampered call
 
 ## Install the offline verifier
 
-The standalone verifier (`ample-receipts-verifier`, Apache-2.0) has **zero third-party runtime dependencies** and makes zero network requests. Install it from PyPI (or use `ample verify` if `ample-receipts-service` is already installed on the host):
+The standalone verifier (`ample-receipts-verifier`, Apache-2.0) has **zero third-party runtime dependencies** and makes zero network requests. Install it from PyPI (or use `ample verify` directly on hosts where `ample-receipts-service` is installed):
 
 ```bash
 pip install ample-receipts-verifier==0.5.1
 ```
 
+## Option A: Verify a real bundle exported from your Ample install (runnable today)
+
+Export a zero-plaintext `ample-receipt-bundle-v1` directly from your running Ample deployment, copy your out-of-band `ledger-public.json`, and run the offline verifier to generate an HTML audit report.
+
+### 1. Export a bundle and pinned ledger keys
+
+<Tabs>
+  <Tab title="Docker Compose">
+    Export the bundle inside `ample-receipts`, copy it to your workstation, and extract the pinned `ledger-public.json` (or click **Export bundle** in Ample Console at `http://127.0.0.1:8081`):
+
+    ```bash
+    docker compose exec -T ample-receipts bash -c 'AMPLE_RECEIPTS_DATABASE_URL="postgresql+psycopg://${AMPLE_DB_APP_USER}:${AMPLE_DB_APP_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" /opt/ample/venv/bin/python -I -m ample_receipts.export --out /tmp/ample-bundle --keys /var/lib/ample/keys/ledger/ledger-public.json --live-database' && docker compose cp ample-receipts:/tmp/ample-bundle ./my-bundle && docker compose exec -T ample-receipts rm -rf /tmp/ample-bundle
+    docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/ledger-public.json > ./ledger-public.json
+    ```
+  </Tab>
+  <Tab title="Ubuntu VM kit (receipts-kit)">
+    Export the tenant bundle directly with `receipts-kit` and copy the tenant's pinned ledger public keys:
+
+    ```bash
+    sudo receipts-kit export /tmp/my-bundle
+    sudo cp /var/lib/ample-receipts/<tenant>/keys/ledger-public.json ./ledger-public.json
+    ```
+  </Tab>
+  <Tab title="macOS / Linux native (install.sh)">
+    Source your service environment file and export a snapshot (replace `PREFIX` with `/opt/ample` on Ubuntu `install.sh` or `~/Library/Application Support/Ample` on macOS, or click **Export bundle** in Console at `http://127.0.0.1:8081`):
+
+    ```bash
+    PREFIX="$HOME/Library/Application Support/Ample"
+    set -a && source "$PREFIX/etc/receipts.env" && set +a && "$PREFIX/venv/bin/python" -I -m ample_receipts.export --out ./my-bundle --keys "$PREFIX/etc/keys/ledger-public.json" --live-database
+    cp "$PREFIX/etc/keys/ledger-public.json" ./ledger-public.json
+    ```
+  </Tab>
+</Tabs>
+
+### 2. Verify offline and write an HTML report
+
+Run `ample verify bundle` (or `python3 -I -B -m ample_replay.verify bundle` on an air-gapped auditor workstation with `ample-receipts-verifier==0.5.1`):
+
+```bash
+mkdir -p /tmp/ample-audit-out
+python3 -I -B -m ample_replay.verify bundle ./my-bundle \
+  --keys ./ledger-public.json \
+  --report /tmp/ample-audit-out/report.html
+```
+
+To raise verified receipts from `C2` to `C3`/`C4` and check client signatures and held acknowledgements, pass your out-of-band `--client-keys ./client-keys.json`, `--held-acks ./held-acks.jsonl`, `--check-anchors --tsa-cert ./tsa-cert.der`, `--genesis-pin ./genesis-pin.json`, and `--bucket-listing ./bucket-listing`. See [Offline verifier and HTML report](/verification/offline-verifier) for the full subcommand and flag reference.
+
+## Option B: Pre-built intact/tampered sample kit
+
 <Note>
-  **About the sample auditor kit:** The fixture package used below (`bundle-intact/`, `bundle-tampered/`, `agent-run-reveal/`, and synthetic trust anchors) is distributed with Ample release packages (and at `docs/auditor-kit/` in a source checkout). Every key, certificate, and salt in the sample kit is a synthetic demo fixture; in a real audit, always obtain trust anchors out of band.
+  **Availability:** Neither `ample-receipts-verifier==0.5.1` nor `service-v0.7.42` ships the `auditor-kit/` sample fixtures yet. The synthetic fixture package (`bundle-intact/`, `bundle-tampered/`, `agent-run-reveal/`, and demo trust anchors) will be bundled starting in upcoming `verifier` / `service` release tarballs and is available today at `docs/auditor-kit/` in a repository checkout. Every key, certificate, and salt in the sample kit is synthetic — in a real audit, always obtain trust anchors out of band.
 </Note>
 
-## What is in the sample kit
+### What is in the sample kit
 
 Two key terms you will see throughout verification:
 - **`held-acks` (`held-acks.jsonl`):** Service acknowledgements saved locally by the customer's client at call time, used to prove the ledger did not silently drop or rewrite acknowledged receipts.
@@ -40,9 +89,9 @@ Two key terms you will see throughout verification:
 | `ledger-keys.json`, `client-keys.json`, `tsa-cert.der`, `held-acks.jsonl`, `genesis-pin.json` | Out-of-band pinned auditor trust anchors and held service acknowledgements. |
 | `run-audit.sh` | One-command offline verification script generating all three HTML audit reports. |
 
-## Run the full offline audit
+### Run the sample kit
 
-From your unpacked auditor kit directory, run:
+From the `auditor-kit` directory (from an upcoming release tarball or `docs/auditor-kit/` in the repository), run:
 
 ```bash
 ./run-audit.sh /tmp/ample-audit-out
@@ -53,7 +102,7 @@ Expected results (completes in under 2 seconds on a laptop):
 2. **`bundle-tampered/` (`exit 1`):** `verdict: FINDINGS (4 finding(s))` naming `RECEIPT_TEXT_MISMATCH`, `MANIFEST_DIGEST_MISMATCH`, `CALL_STATEMENT_HASH_DIFFERS`, and `HELD_ACK_DIFFERS`. Writes `report-tampered.html`.
 3. **`agent-run` (`exit 0`):** `run run-q1-auditor-kit-001: steps 2 tool-receipts 1 unplaced 0` and `result: DEFECTS 0 NOTES 0`. Writes `report-agent-run.html`.
 
-## Manual copy-paste commands
+### Manual sample-kit commands
 
 Run the intact bundle check directly in isolated Python mode (`-I -B` ignores ambient site-packages and bytecode):
 

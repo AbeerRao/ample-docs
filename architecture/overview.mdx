@@ -19,11 +19,11 @@ Ample specifications use five shorthand labels (`G1`–`G5`) across CLI help, sp
 
 | Code | Name | Meaning |
 |---|---|---|
-| **G1** | Claim ladder (`C1`–`C4`, `NONE`) | The verifier never prints a bare pass; every call receipt receives an explicit level from `NONE` to `C4` based on which independent trust anchors were verified. |
-| **G2** | Write-once object-store anchor | Checkpoint storage backed by S3-compatible versioning and Object Lock in `COMPLIANCE` mode (`C4` when owned independently of the ledger operator). |
-| **G3** | Durable-before-delivery hold | Optional client-side hold (`hold=True`, `hold_deadline_ms=250` in `1..10000` ms) that waits for the statement to be durably written to local SQLite spool storage before returning the response to application code (fails open and records `HELD`, `MISSED`, or `OFF`). |
-| **G4** | Declared-loss statements | When a spool cannot record or submit a call (`NOT_SPOOLED`, `SPOOL_DAMAGED`, `REFUSED_BY_SERVICE`), the client emits a signed `DECLARED_LOSS` statement rather than leaving an unexplained sequence gap. |
-| **G5** | Opt-in local encrypted vault | Client-side AES-256-GCM encrypted store (`Vault`) for keeping `request_body` and `response_body` bytes on the client host for later selective reveal. Off by default. |
+| **G1** | Claim ladder (`C1`–`C4`, `NONE`) | The verifier never prints a bare pass; every call receipt receives an explicit verification level from `NONE` to `C4` based on which independent trust anchors were verified. |
+| **G2** | Write-once object-store anchor | Independent `COMPLIANCE` Object Lock checkpoint storage backing `C4` proofs so checkpoints cannot be overwritten or shortened before retention expires. |
+| **G3** | Durable-before-delivery hold | Optional client-side hold (`hold=True`, `hold_deadline_ms=250` in `1..10000` ms) waiting for the statement to be durably written to local SQLite spool storage before returning the response to application code (fails open and records `HELD`, `MISSED`, or `OFF`). |
+| **G4** | Declared-loss statements | Signed `DECLARED_LOSS` statements emitted when a spool cannot record or submit a call (`NOT_SPOOLED`, `SPOOL_DAMAGED`, `REFUSED_BY_SERVICE`) so gaps are explicit rather than silent. |
+| **G5** | Opt-in local encrypted vault | Client-side AES-256-GCM encrypted store (`Vault`) storing raw prompt and response bytes (`request_body`, `response_body`) strictly on the client host for later Selective Reveal (off by default). |
 
 ## Data and trust boundaries
 

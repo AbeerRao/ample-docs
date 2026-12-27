@@ -123,6 +123,46 @@ Point any OpenAI-compatible client at `http://127.0.0.1:8080/v1`, and open the C
   **Connecting to an inference engine on a Linux host:** On macOS/Windows Docker Desktop, `host.docker.internal` reaches host loopback automatically. On Linux, `host.docker.internal` resolves to the Docker bridge gateway (typically `172.17.0.1`). Bind your host engine to the bridge gateway (for example `OLLAMA_HOST=172.17.0.1:11434`) and restrict the port to `172.16.0.0/12` — never bind an unauthenticated engine to `0.0.0.0`.
 </Note>
 
+## Extract credentials & keys for SDKs and Edge clients
+
+The default Docker Compose tenant is **`default`** (`AMPLE_RECEIPTS_TENANT=default` in `.env`).
+
+### 1. Extract the default tenant token and pinned ledger public keys
+
+Pull the default (unscoped) tenant bearer token and the pinned Ed25519 ledger public key set (`ledger-public.json`) from `ample-proxy`:
+
+```bash
+docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/tenant.token > ./api.token && chmod 600 ./api.token
+docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/ledger-public.json > ./ledger-public.json
+```
+
+### 2. Mint least-privilege scoped API tokens
+
+For production SDKs, Cloudflare Workers, or split Agent / Policy Server architectures, mint separate scoped keys instead of sharing the unscoped default token.
+
+Because `ample_keys_ledger` is mounted read-only (`:ro`) on `ample-receipts` and read-write on `ample-init`, run `ample_receipts.keys api-key` through a one-shot `ample-init` container (running it via `docker compose exec ample-receipts` fails with `Read-only file system`):
+
+```bash
+docker compose run --rm -T --no-deps --entrypoint /bin/sh ample-init -c \
+  '/opt/ample/venv/bin/python -m ample_receipts.keys api-key --key-file /var/lib/ample/keys/ledger/api-keys.json --name edge-agent --scope statements:write --scope history:write --token-out /tmp/edge-agent.token >&2 && cat /tmp/edge-agent.token' \
+  > ./agent.token && chmod 600 ./agent.token
+
+docker compose run --rm -T --no-deps --entrypoint /bin/sh ample-init -c \
+  '/opt/ample/venv/bin/python -m ample_receipts.keys api-key --key-file /var/lib/ample/keys/ledger/api-keys.json --name policy-server --scope attestation:read --scope verdicts:write --token-out /tmp/policy-server.token >&2 && cat /tmp/policy-server.token' \
+  > ./policy-server.token && chmod 600 ./policy-server.token
+```
+
+`ample-receipts` re-reads `/var/lib/ample/keys/ledger/api-keys.json` on every request, so newly minted keys work immediately with no container restart. To revoke a key on the next request, run:
+
+```bash
+docker compose run --rm --no-deps --entrypoint /opt/ample/venv/bin/python ample-init \
+  -m ample_receipts.keys api-key-revoke \
+  --key-file /var/lib/ample/keys/ledger/api-keys.json \
+  --name edge-agent
+```
+
+To expose `ample-receipts` (`:8480`) over HTTPS for external edge or cloud SDKs, see the copy-paste `docker-compose.https.yml` and Caddy setup in [Google Cloud Platform (GCE & GKE)](/deployment/gcp#5-expose-ample-receipts-and-console-over-https-with-caddy).
+
 ## Commitments-only mode and payload TTL
 
 By default, fresh Docker Compose installs store searchable prompt/answer history locally in PostgreSQL (`AMPLE_HISTORY_STORE_PAYLOADS=true`) with unlimited retention.

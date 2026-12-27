@@ -23,7 +23,7 @@ Sign in to [`portal.isrm.ai`](https://portal.isrm.ai), download `ample-license.j
 curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
 ```
 
-`install.sh` pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the `service-v0.7.42` Linux tarball, verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, installs under `/opt/ample`, places your license at `/opt/ample/etc/license.json` (`0600`), initializes PostgreSQL 16 + the ledger, and launches interactive `ample setup`.
+`install.sh` pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the `service-v0.7.42` Linux tarball, verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, installs under `/opt/ample`, places your license at `/opt/ample/etc/license.json` (`0600`), initializes PostgreSQL 16 + the ledger (writing the pinned ledger public key set to `/opt/ample/etc/keys/ledger-public.json`), and launches interactive `ample setup`.
 
 Interactive `ample setup` configures:
 - **Inference engine (`C5` / `C5-Lite` or hosted):** Auto-discovers running local inference servers (`vLLM`, `SGLang`, `Unsloth`, `llama.cpp`, `Ollama`) or hosted APIs.
@@ -79,7 +79,7 @@ Copy `./receipts-kit/customer.toml.example` to `./customer.toml` and fill in eve
 - **`[backup]`:** Uncomment one `[backup]` block — either OpenSSL 3 CMS (`AES-256-GCM`) encrypted `.tar.cms` backups using a public recipient certificate (plus optional off-site S3 upload) or explicit opt-out.
 - **`[monitor]`:** Enabled by default (14 local health checks writing private `0640` `status.json`, plus optional dead-man's-switch ping URLs in `/etc/ample-receipts/monitor-ping.env`).
 - **`[model_proof]`:** Built-in Model Proof toggle (`enabled = false`, `engine = "sglang"` | `"vllm"` | `"unsloth"` | `"llama.cpp"` | `"ollama"`). Run `sudo receipts-kit model-proof-env` to print the inference-host install command.
-- **`[history]`:** Searchable history & blob store (`store_payloads = true` in `customer.toml.example` for fresh installs, `blob_backend = "local_fs"` | `"s3"`, `blob_dir`, and optional `payload_ttl_days = <1..36500>`). Pre-existing `customer.toml` files omitting `[history]` remain commitments-only (`store_payloads = false`) on upgrade.
+- **`[history]`:** Searchable history & blob store (`blob_backend = "local_fs"` | `"s3"`, `blob_dir`, and optional `payload_ttl_days = <1..36500>`). Fresh installs that include `[history]` in `customer.toml` default to `store_payloads = true` (set `store_payloads = false` for commitments-only). Upgraded `customer.toml` files that omit `[history]` altogether stay in strict commitments-only mode (`store_payloads = false`) until you opt in.
 - **`[console]`:** Self-hosted Ample Console systemd unit (`ample-console@<tenant>.service`) with nginx `/console/` and SSE `/console/api/stream` routes (`enabled = true`, `listen_port = 8081`, `auth_mode = "local"` | `"proxy_header"`, `background_integrity_check = false` by default).
 
 ### 4. Validate, install, and provision
@@ -95,6 +95,12 @@ sudo receipts-kit provision prod-api /root/prod-api.token
 ```
 
 *(If `[postgresql] mode = "tcp"` is enabled, stage the server CA certificate at `sslrootcert` and the `0600` root-owned `admin_passfile` before running `provision`. If using an S3 anchor bucket without an instance role, write `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` into `/etc/ample-receipts/tenants/<tenant>-bucket.env` at mode `0600` and run `sudo receipts-kit bucket-check` before `provision`.)*
+
+`provision` writes the tenant's pinned Ed25519 ledger public key set to `/var/lib/ample-receipts/<tenant>/keys/ledger-public.json` — copy this file out of band to SDK clients and offline auditors.
+
+<Note>
+  **Always include the trailing slash in SDK URLs:** `receipts-kit`'s rendered `nginx` config issues a `301` redirect from `/receipts/t/<tenant>` to `/receipts/t/<tenant>/`, which can strip `Authorization` headers or convert `POST` requests to `GET`. Always set `service_url` / `serviceUrl` with a trailing slash (for example `https://receipts.example.com/receipts/t/<tenant>/`).
+</Note>
 
 Verify host health, run an anchor pass, issue additional API keys, or export a bundle for offline verification:
 

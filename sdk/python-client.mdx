@@ -10,11 +10,11 @@ description: "Capture tamper-evident AI call receipts in-process with ample-rece
 Base dependencies are `httpx>=0.27,<0.29` and `cryptography>=50.0.0,<51`. Add the `[httpx2]` extra (`httpx2>=2.16.0,<2.17`) when wrapping the official `openai` or `anthropic` Python SDKs.
 
 <Note>
-  **PyPI vs. `0.7.42` wheel:** Public PyPI currently publishes `ample-receipts-client==0.5.1`. Features introduced in `0.7.42` — such as native Google Vertex AI / Gemini REST (`GENERATE_CONTENT`) capture — ship in the `0.7.42` wheel distributed with your Ample release artifacts (or built from a source checkout).
+  **PyPI (`0.5.1`) vs. native Vertex/Gemini (`0.7.42+`):** Public PyPI currently publishes `ample-receipts-client==0.5.1`, which covers OpenAI, Anthropic, and `OPAQUE` capture. Native Google Vertex AI / Gemini REST (`GENERATE_CONTENT`) capture in the Python SDK ships in the `ample_receipts_client` wheel included in **`service-v0.7.43+` release bundles** (or built from `sdk/python/` if you have repository access) — `service-v0.7.42` bundles do not ship that wheel. If you need native Vertex/Gemini capture today with zero Python SDK upgrade, route traffic through [`receipts-proxy` (`0.7.42`)](/sdk/proxy-sidecar), which already captures native Vertex/Gemini out of the box.
 </Note>
 
 <Tabs>
-  <Tab title="PyPI (0.5.1 — OpenAI, Anthropic, httpx)">
+  <Tab title="PyPI (0.5.1 — OpenAI, Anthropic, OPAQUE)">
     ```bash
     pip install "ample-receipts-client[httpx2]==0.5.1"
     ```
@@ -25,19 +25,53 @@ Base dependencies are `httpx>=0.27,<0.29` and `cryptography>=50.0.0,<51`. Add th
     pip install "ample-receipts-client==0.5.1"
     ```
   </Tab>
-  <Tab title="Release wheel (0.7.42 — adds native Vertex/Gemini)">
+  <Tab title="service-v0.7.43+ wheel / source build (adds native Vertex/Gemini)">
+    Install the wheel included in `service-v0.7.43+` release bundles (or built from `sdk/python/`):
+
     ```bash
-    pip install "./ample_receipts_client-0.7.42-py3-none-any.whl[httpx2]"
+    pip install "./ample_receipts_client-0.7.43-py3-none-any.whl[httpx2]"
     ```
   </Tab>
 </Tabs>
 
 ## Initialize the receipts folder (`ample-receipts` CLI)
 
-Before running `ample-receipts init`, obtain two files from the operator running your `ample-receipts-service`:
+Before running `ample-receipts init`, obtain two files from your `ample-receipts-service` deployment:
 
 - **`./api.token` (`0600`):** Your tenant API bearer token provisioned when the tenant was created on `ample-receipts-service`.
-- **`./ledger-public.json`:** The receipts service's pinned ledger public keys (`ample.ledger-public-keys.v1`), obtained out-of-band from your service setup (for example, exported from the service's keys directory and verified out-of-band rather than fetched blindly over an unverified network).
+- **`./ledger-public.json`:** The receipts service's pinned ledger public keys (`ample.ledger-public-keys.v1`), obtained out-of-band from your service setup (never fetched blindly over an unverified network).
+
+<Tabs>
+  <Tab title="Docker Compose">
+    Extract both files from the running `ample-proxy` container (the default Docker Compose tenant name is **`default`**):
+
+    ```bash
+    docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/tenant.token > ./api.token
+    docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/ledger-public.json > ./ledger-public.json
+    chmod 600 ./api.token
+    ```
+  </Tab>
+  <Tab title="macOS (install.sh)">
+    Copy the token and pinned ledger public keys from your default macOS installation prefix (`~/Library/Application Support/Ample`):
+
+    ```bash
+    cp "$HOME/Library/Application Support/Ample/etc/keys/tenant.token" ./api.token
+    cp "$HOME/Library/Application Support/Ample/etc/keys/ledger-public.json" ./ledger-public.json
+    chmod 600 ./api.token
+    ```
+  </Tab>
+  <Tab title="Ubuntu (receipts-kit / install.sh)">
+    On **Ubuntu VM kit (`receipts-kit`)**, mint a client token and copy the tenant's pinned ledger public keys:
+
+    ```bash
+    sudo receipts-kit api-key my-app ./api.token
+    sudo cp /var/lib/ample-receipts/<tenant>/keys/ledger-public.json ./ledger-public.json
+    chmod 600 ./api.token
+    ```
+
+    On **1-line `install.sh`** installs under `/opt/ample`, copy `/opt/ample/etc/keys/tenant.token` and `/opt/ample/etc/keys/ledger-public.json`.
+  </Tab>
+</Tabs>
 
 Initialize your local receipts folder and verify connectivity:
 
@@ -45,10 +79,14 @@ Initialize your local receipts folder and verify connectivity:
 ample-receipts init \
   --dir ./receipts \
   --tenant my-tenant \
-  --service-url https://ample.example.com/receipts/t/my-tenant \
+  --service-url https://ample.example.com/receipts/t/my-tenant/ \
   --api-key-file ./api.token \
   --ledger-keys ./ledger-public.json
 ```
+
+<Note>
+  **Include the trailing slash behind Ubuntu nginx:** Ubuntu `receipts-kit` nginx returns a `301` redirect when `/receipts/t/<tenant>` omits its trailing slash (`location = /receipts/t/<tenant> { return 301 .../; }`). Always pass `https://ample.example.com/receipts/t/<tenant>/` with a trailing slash behind nginx path-prefix routing (or `http://127.0.0.1:8480` when connecting directly to the service on loopback).
+</Note>
 
 Pass `--ca-file ./internal-ca.pem` if your service uses a private CA. Check folder health and spool counters at any time (add `--offline` to skip the network check):
 
@@ -104,7 +142,7 @@ For raw `httpx` or async workloads, call `receipts.httpx_client()`, `receipts.as
 
 ## Google Vertex AI & Gemini REST (`GENERATE_CONTENT`)
 
-With the `0.7.42` client wheel and `statement_version=2`, `ample-receipts-client` captures both native Google Vertex AI / Gemini REST endpoints and Vertex's OpenAI-compatible endpoint:
+With the `service-v0.7.43+` client wheel (or a source build from `sdk/python/`) and `statement_version=2`, `ample-receipts-client` captures both native Google Vertex AI / Gemini REST endpoints and Vertex's OpenAI-compatible endpoint. If you are on `ample-receipts-client==0.5.1` from PyPI today, [`receipts-proxy` (`0.7.42`)](/sdk/proxy-sidecar) already captures native Vertex/Gemini `GENERATE_CONTENT` out of the box with no Python SDK upgrade required.
 
 | Endpoint pattern | `wire_kind` | Required `statement_version` | Structured extraction |
 |---|---|---|---|
@@ -267,7 +305,7 @@ vault = open_vault(
      --spool ./spool.sqlite \
      --salt-key ./receipts/salt.key \
      --client-key ./receipts/client.key \
-     --service https://ample.example.com/receipts/t/my-tenant \
+     --service https://ample.example.com/receipts/t/my-tenant/ \
      --api-key-file ./api.token \
      --ledger-keys ./ledger-public.json
    ```

@@ -8,7 +8,7 @@ import InstallCommand from '/snippets/install-command.mdx';
 Commercial Ample distributions (`ample-receipts-service`, self-hosted Console, built-in Model Proof startup hook, standalone `ample-docker-kit`, deployment kits, and capture proxy sidecar) are served from **`https://downloads.ample.isrm.ai`** — and container images from **`registry.ample.isrm.ai`** — using short-lived, revocable pull tokens created in **02 Downloads & Tokens** of [`portal.isrm.ai`](https://portal.isrm.ai).
 
 <Note>
-  **`downloads.ample.isrm.ai` is an API-only endpoint.** Opening `https://downloads.ample.isrm.ai` directly in a web browser returns `404`. Access it via `install.sh`, `curl`, or CI with `Authorization: Bearer <PULL_TOKEN>`. *(Apache-2.0 packages — `ample-receipts-client` and `ample-receipts-verifier` — remain publicly available on PyPI at `0.5.1` and at [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) without a pull token.)*
+  **`downloads.ample.isrm.ai` is an API-only endpoint.** Opening `https://downloads.ample.isrm.ai` directly in a web browser returns `404`. Access it via `install.sh`, `curl`, or CI with `Authorization: Bearer <PULL_TOKEN>`. *(Apache-2.0 packages — `ample-receipts-client` and `ample-receipts-verifier` — are publicly available on PyPI at `0.5.1` and at [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) without a pull token. `service-v0.7.42` does not bundle an `ample_receipts_client` wheel; bundled client wheels start in `service-v0.7.43+`.)*
 </Note>
 
 ## 1-Line Quick Install (recommended)
@@ -51,9 +51,9 @@ Requests for an artifact outside your token's allowed prefixes return `403 Forbi
   Pull token secrets are displayed **exactly once**. The portal stores only a one-way cryptographic hash. If a token is lost, revoke it and create a replacement.
 </Warning>
 
-## Downloading the Docker Compose kit (`ample-docker-kit-0.7.42.tar.gz`)
+## Downloading the Docker Compose kit
 
-To fetch and cryptographically verify the latest standalone Docker Compose kit (`kind == "docker-kit"`, currently `ample-docker-kit-0.7.42.tar.gz`) directly from `downloads.ample.isrm.ai`:
+To fetch and cryptographically verify the latest standalone Docker Compose kit (`kind == "docker-kit"` or tag `service-docker-kit-*` in `/v1/catalog`) directly from `downloads.ample.isrm.ai`:
 
 ```bash
 export AMPLE_PULL_TOKEN="ample_dl_v1_REPLACE_WITH_TOKEN"

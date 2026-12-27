@@ -84,11 +84,118 @@ sudo systemctl restart docker
 
 Follow the [Docker Compose Kit](/deployment/docker-compose) guide to download `ample-docker-kit-0.7.42.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai`, run `ssh-keygen -Y verify` **before** unpacking `tar -xzf` and running `check-release.sh`, log in to `registry.ample.isrm.ai`, and run `bash setup.sh` (or headless `configure.sh`).
 
-### 5. GCP firewall and HTTPS reverse-proxy perimeter
+### 5. Expose `ample-receipts` and Console over HTTPS with Caddy
 
-- **Keep loopback binds:** Leave `AMPLE_CONSOLE_BIND=127.0.0.1:8081` and `AMPLE_PROXY_BIND=127.0.0.1:8080` unchanged. Docker published ports bypass `ufw`, both ports speak plain HTTP, and `ample-proxy` has no built-in login.
-- **Console access:** Reach the Console over an IAP SSH port-forward (`gcloud compute ssh "${VM_NAME}" --tunnel-through-iap -- -L 8081:127.0.0.1:8081`), or front it with a GCP HTTPS Load Balancer + IAP / nginx / Caddy and set `AMPLE_CONSOLE_SECURE_COOKIES=true` and `AMPLE_CONSOLE_ALLOWED_ORIGINS=https://console.example.com`.
-- **External SDK callers (`POST /v1/statements`):** If services outside the VM (Cloud Run, Cloudflare Workers, or another GCP VPC subnet) submit statements directly, expose `ample-receipts` only on loopback (`127.0.0.1:8480:8480`), terminate TLS on `:443` with nginx/Caddy or a GCP HTTPS Load Balancer, and restrict VPC firewall ingress on TCP `443` to your application egress CIDRs. `ample-receipts-service` enforces pre-routing Bearer authentication on every route.
+Leave `AMPLE_CONSOLE_BIND=127.0.0.1:8081` and `AMPLE_PROXY_BIND=127.0.0.1:8080` on loopback. Docker published ports bypass `ufw`, both ports speak plain HTTP, and `ample-proxy` has no built-in login. If you only need private operator access to the Console, use an IAP SSH port-forward (`gcloud compute ssh "${VM_NAME}" --tunnel-through-iap -- -L 8081:127.0.0.1:8081`).
+
+To let external cloud or edge applications (Cloudflare Workers, Lovable, Cloud Run, Vercel, or another VPC) submit tamper-evident receipts to `ample-receipts` (`:8480`) — and optionally expose `ample-console` (`:8081`) over HTTPS — complete the four steps below.
+
+#### 5a. Configure DNS and GCP VPC firewall
+
+Assign a static external IP to your GCE VM and create DNS `A` records pointing `receipts.example.com` (and optionally `console.example.com`) to that IP. Open TCP `80` (for Let's Encrypt HTTP-01 issuance and HTTP-to-HTTPS redirects) and TCP `443` in the GCP VPC firewall while keeping `8080`, `8081`, and `8480` loopback-only on the VM:
+
+```bash
+gcloud compute firewall-rules create allow-https-ample \
+  --project="${PROJECT_ID}" \
+  --direction=INGRESS \
+  --action=ALLOW \
+  --rules=tcp:80,tcp:443 \
+  --source-ranges=0.0.0.0/0 \
+  --target-tags=ample-receipts
+```
+
+`ample-receipts` enforces pre-routing Bearer authentication on every route. If your external callers use fixed egress IP ranges, restrict `--source-ranges` on TCP `443` to those CIDRs (or terminate TLS on a GCP HTTPS Load Balancer + Cloud Armor).
+
+#### 5b. Publish `ample-receipts` on loopback with `docker-compose.https.yml`
+
+In the base `docker-compose.yml`, `ample-receipts` is attached only to the internal networks `ample_db` and `ample_backend` with no published host port. Create `docker-compose.https.yml` in your Docker Compose kit directory to publish `127.0.0.1:8480:8480` and attach `ample_edge` alongside `ample_db` and `ample_backend`:
+
+```yaml
+services:
+  ample-receipts:
+    ports:
+      - "127.0.0.1:8480:8480"
+    networks:
+      - ample_db
+      - ample_backend
+      - ample_edge
+```
+
+If you are also exposing `console.example.com`, add these two lines to `.env` so `__Host-` session cookies and CSRF origin checks match your HTTPS domain:
+
+```dotenv
+AMPLE_CONSOLE_SECURE_COOKIES=true
+AMPLE_CONSOLE_ALLOWED_ORIGINS=https://console.example.com
+```
+
+Apply the override (add `COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml` to `.env` if you want `./ample restart` and `./ample update` to include it automatically):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.https.yml up -d
+```
+
+#### 5c. Terminate TLS with Caddy (automatic Let's Encrypt)
+
+Install Caddy on the Ubuntu 24.04 GCE VM:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y caddy
+```
+
+Write `/etc/caddy/Caddyfile` to proxy `receipts.example.com` directly to `127.0.0.1:8480` (zero subpath rewriting and zero trailing-slash `301` redirects, with `flush_interval -1` for the `/v1/attestation/feed` SSE stream) and optionally `console.example.com` to `127.0.0.1:8081` (with `flush_interval -1` for `/console/api/stream`). Omit the `console.example.com` block if you access the Console strictly via IAP SSH port-forwarding:
+
+```caddyfile
+receipts.example.com {
+    handle /v1/attestation/feed {
+        reverse_proxy 127.0.0.1:8480 {
+            flush_interval -1
+        }
+    }
+
+    handle {
+        reverse_proxy 127.0.0.1:8480
+    }
+}
+
+console.example.com {
+    handle /console/api/stream {
+        reverse_proxy 127.0.0.1:8081 {
+            flush_interval -1
+        }
+    }
+
+    handle {
+        reverse_proxy 127.0.0.1:8081
+    }
+}
+```
+
+Reload Caddy to obtain Let's Encrypt certificates automatically:
+
+```bash
+sudo systemctl reload caddy
+```
+
+#### 5d. Mint scoped API tokens and pull `ledger-public.json`
+
+The default Docker Compose tenant is **`default`** (`AMPLE_RECEIPTS_TENANT=default`). Because `ample_keys_ledger` is mounted read-only (`:ro`) on `ample-receipts` and read-write on `ample-init`, mint least-privilege scoped API tokens via `ample-init` — one for your edge/cloud agent (`statements:write`, `history:write`) and one for your policy server (`attestation:read`, `verdicts:write`) — and pull `ledger-public.json` from `ample-proxy`:
+
+```bash
+docker compose run --rm -T --no-deps --entrypoint /bin/sh ample-init -c \
+  '/opt/ample/venv/bin/python -m ample_receipts.keys api-key --key-file /var/lib/ample/keys/ledger/api-keys.json --name edge-agent --scope statements:write --scope history:write --token-out /tmp/edge-agent.token >&2 && cat /tmp/edge-agent.token' \
+  > ./agent.token && chmod 600 ./agent.token
+
+docker compose run --rm -T --no-deps --entrypoint /bin/sh ample-init -c \
+  '/opt/ample/venv/bin/python -m ample_receipts.keys api-key --key-file /var/lib/ample/keys/ledger/api-keys.json --name policy-server --scope attestation:read --scope verdicts:write --token-out /tmp/policy-server.token >&2 && cat /tmp/policy-server.token' \
+  > ./policy-server.token && chmod 600 ./policy-server.token
+
+docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/ledger-public.json > ./ledger-public.json
+
+curl -fsS -H "Authorization: Bearer $(cat ./agent.token)" https://receipts.example.com/readyz
+```
+
+`ample-receipts` reloads `/var/lib/ample/keys/ledger/api-keys.json` on every request, so new and revoked keys take effect immediately with no restart. Configure your edge or cloud SDK with `serviceUrl: "https://receipts.example.com"`, `tenant: "default"`, the appropriate scoped token, and the contents of `./ledger-public.json`.
 
 ## Off-host C4 WORM anchoring on GCP
 

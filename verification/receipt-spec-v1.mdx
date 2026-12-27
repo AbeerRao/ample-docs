@@ -1,5 +1,5 @@
 ---
-title: "Ample Receipt Spec v1.0.0"
+title: "Ample Receipt Spec v1.1.0"
 description: "Normative specification for Ample tamper-evident call receipts (v1/v2), canonicalization, ledger chaining, C1–C4 levels, C5 model proof, and agent runs."
 ---
 
@@ -7,7 +7,7 @@ description: "Normative specification for Ample tamper-evident call receipts (v1
   <img src="/images/steps_1.jpg" alt="Ample abstract disc render on obsidian background" />
   <div className="ample-hero-body">
     <div className="ample-hero-label">04 &nbsp; Open receipt specification</div>
-    <div className="ample-hero-title">Ample Receipt Specification v1.0.0</div>
+    <div className="ample-hero-title">Ample Receipt Specification v1.1.0</div>
     <p className="ample-hero-lead">
       Versioned wire and verification contract for tamper-evident, zero-plaintext enterprise AI call receipts, multi-step agent tool proofs, self-hosted model identity proofs, and proxy liveness notices.
     </p>
@@ -15,7 +15,7 @@ description: "Normative specification for Ample tamper-evident call receipts (v1
 </div>
 
 <Note>
-  **Specification version `1.0.0` (with additive `v1.1.0` `GENERATE_CONTENT` wire kind in `schema_version: "2"`), aligned with Ample `v0.7.42`.** This page summarizes the normative wire formats, canonicalization rules, verification levels, and non-claims enforced identically across `ample-receipts-service`, the Python and TypeScript SDKs, `receipts-proxy`, and the Apache-2.0 stdlib offline verifier (`ample_replay.verify`).
+  **Specification version `1.1.0` (backward-compatible extension of `v1.0.0` adding the `GENERATE_CONTENT` wire kind in `schema_version: "2"`), aligned with Ample `v0.7.42`.** This page summarizes the normative wire formats, canonicalization rules, verification levels, and non-claims enforced identically across `ample-receipts-service`, the Python and TypeScript SDKs, `receipts-proxy`, and the Apache-2.0 stdlib offline verifier (`ample_replay.verify`).
 </Note>
 
 ## Core invariants

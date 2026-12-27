@@ -5,7 +5,7 @@ description: "Ample domains at a glance, how to sign in to portal.isrm.ai, navig
 
 The **Ample Customer Portal** at [`portal.isrm.ai`](https://portal.isrm.ai) is where your team manages signed offline licenses, private download pull tokens, optional zero-plaintext monthly usage reports, billing, and team access.
 
-Ample's self-hosted service **never phones home** to the portal. You use the portal to download your signed `ample-license.json` file, pull signed release kits from `downloads.ample.isrm.ai` or container images from `registry.ample.isrm.ai`, and manage subscriptions or teammates.
+Ample's self-hosted service **never phones home** to the portal. You use the portal to download your signed `ample-license.json` file, pull signed release kits from `downloads.ample.isrm.ai` or container images from `registry.ample.isrm.ai`, and manage subscriptions or teammates. For a 60-second product overview and platform selector, see [Ample documentation](/); for the canonical Day-1 install runbook, go straight to [Quickstart](/quickstart).
 
 ## Ample domains at a glance
 
@@ -70,10 +70,16 @@ If your email belongs to more than one Ample organization (for example, a stagin
 ## Next steps
 
 <CardGroup cols={2}>
-  <Card title="From signed license to first verified receipt" icon="rocket" href="/portal/from-license-to-receipts">
-    Step-by-step Day-1 walkthrough: license download, pull token, deployment, capture, and offline verification.
+  <Card title="Quickstart (Day-1 install runbook)" icon="terminal" href="/quickstart">
+    The canonical 3-step install runbook for macOS, Ubuntu, Docker Compose, and Python SDK capture.
+  </Card>
+  <Card title="From signed license to production checklist" icon="rocket" href="/portal/from-license-to-receipts">
+    Bridge Portal tabs (license + pull token) to deployment, offline verification, and monthly usage reports.
   </Card>
   <Card title="Pull tokens & private downloads" icon="key" href="/portal/downloads-and-tokens">
     How to query /v1/catalog, download release or Docker kits, and verify signatures before installing.
+  </Card>
+  <Card title="Billing, team roles & FAQ" icon="users" href="/portal/billing-team-and-roles">
+    Manage Stripe Checkout, invoices, least-privilege portal roles, and OEM graduation.
   </Card>
 </CardGroup>

@@ -36,7 +36,7 @@ Disable history payload storage for your deployment method:
     ```
   </Tab>
   <Tab title="Ubuntu 24.04 VM kit (receipts-kit)">
-    In `customer.toml.example`, the `[history]` section is commented out: omitting `[history]` keeps `store_payloads = false`, whereas uncommenting `[history]` defaults `store_payloads = true` unless set to `false`. Set it explicitly in `customer.toml` and re-apply:
+    In `receipts-kit`, fresh installs that include `[history]` in `customer.toml` default to `store_payloads = true` (set `store_payloads = false` explicitly for commitments-only); pre-existing configs that omit `[history]` altogether stay `store_payloads = false` on upgrade. Set it explicitly in `customer.toml` and re-apply:
 
     ```toml
     [history]
@@ -80,7 +80,7 @@ Every storage and anchoring location is chosen and controlled by you:
   **Not legal advice:** This guide describes Ample's technical data flows and cryptographic properties; confirm your GDPR obligations, lawful basis, and retention controls with your DPO or legal counsel. Never send unredacted personal data, prompts, or key material to `support@isrm.ai`.
 </Note>
 
-For standard **self-hosted deployments**, **ISRM Labs is not a GDPR data processor** for your AI inference traffic or end-user personal data:
+Because Ample runs strictly **self-hosted inside your own infrastructure**, **ISRM Labs is not a GDPR data processor** for your AI inference traffic or end-user personal data:
 
 1. **No access or custody:** ISRM Labs operates no shared SaaS ingestion pipeline for receipts. All LLM prompts, emails, documents, tool outputs, commitments, keys, and optional history payloads remain exclusively inside infrastructure owned and controlled by you.
 2. **Commercial account data only on `portal.isrm.ai`:** The only data ISRM Labs receives is standard B2B customer account, billing, and licensing administration data for your portal users — never end-user inference traffic.
@@ -93,18 +93,5 @@ For standard **self-hosted deployments**, **ISRM Labs is not a GDPR data process
   - **Automatic payload TTL (`AMPLE_HISTORY_PAYLOAD_TTL_DAYS`):** Set a positive integer `1..36500` (unset = unlimited; invalid or non-positive values fail closed). Expired unredacted payloads are automatically redacted (`redacted_by = "system:ttl-purge"`, `redaction_reason = "TTL_EXPIRED"`) and unreferenced large blobs are purged continuously by `ample-console` (polling every `AMPLE_HISTORY_PAYLOAD_TTL_INTERVAL_SECONDS`, default `3600`, range `60..604800`), or on demand via `python -m ample_receipts.history.purge [--ttl-days N] [--dry-run] [--limit N] [--live-database]`.
   - **Client-side encrypted vault (`G5`):** When keeping plaintext exclusively on the client host instead of in PostgreSQL history, the Python SDK's opt-in AES-256-GCM `Vault` supports bounded retention policies (`Retention.for_days(...)`, `Retention.for_seconds(...)`, `Retention.until_deleted()`) and periodic `.sweep()` runs aligned with your erasure schedule. See [Self-hosted Console & Searchable History](/deployment/console-and-history).
 </Accordion>
-
-## Temporary ISRM-hosted evaluation VM caveat
-
-<Warning>
-  **The non-processor boundary applies strictly to customer-hosted deployments.** If ISRM Labs temporarily provisions an **ISRM-hosted single-tenant evaluation VM** for a proof of concept or pilot, ISRM Labs operates that host infrastructure and therefore **does** sit in the infrastructure boundary for any traffic sent to that VM.
-</Warning>
-
-Before sending any non-synthetic or production-derived commitments to a temporary ISRM-hosted evaluation VM:
-
-1. **Execute a Data Processing Agreement (DPA)** with ISRM Labs covering the temporary evaluation environment (use synthetic, non-personal test data only prior to DPA execution).
-2. **Enforce commitments-only mode on both the evaluation VM and every client:** Set `AMPLE_HISTORY_STORE_PAYLOADS=false` on the evaluation VM (so `POST /v1/history/payloads` returns `404`) **and** disable history transmission on every client (`--no-store-history` or `RECEIPTS_PROXY_STORE_HISTORY=false` on `receipts-proxy`, or keep the TypeScript Edge Client's default `storePayload: false`) so plaintext is never transmitted in transit.
-3. **Keep `salt.key` and any plaintext exclusively inside your own boundary** (never upload `salt.key` or plaintext history to the temporary VM), and avoid putting personal data in statement `labels`.
-4. **Migrate to a customer-hosted deployment** (your own VPC, Kubernetes cluster, or regional VM) before moving to production.
 
 See [Data boundary, zero-plaintext ledger & vaults](/architecture/zero-plaintext), [Compliance & Proof Ladder mapping](/architecture/compliance-mapping), and [From signed license to first verified receipt](/portal/from-license-to-receipts).

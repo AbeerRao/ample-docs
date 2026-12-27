@@ -104,7 +104,7 @@ To capture calls directly in Python (Apache-2.0) and verify an exported receipt 
 
 <Steps>
   <Step title="Install the Apache-2.0 client SDK and offline verifier">
-    Both packages require Python `3.12+` and are published on PyPI at **`0.5.1`** (`0.7.42` wheels are also bundled inside the `v0.7.42` service release). Include `[httpx2]` when wrapping the official `openai` or `anthropic` Python SDKs.
+    Both packages require Python `3.12+` and are published on PyPI at **`0.5.1`** today (a matching client wheel will be bundled starting in `service-v0.7.43+`; `receipts-proxy` `0.7.42` already handles native OpenAI, Anthropic, Vertex AI, and Gemini capture out of the box). Include `[httpx2]` when wrapping the official `openai` or `anthropic` Python SDKs.
 
     <CodeGroup>
     ```bash pip (OpenAI / Anthropic SDK support)
@@ -120,10 +120,22 @@ To capture calls directly in Python (Apache-2.0) and verify an exported receipt 
   <Step title="Prepare your ledger public key and client API token">
     `ample-receipts init` needs two files from your running service:
 
-    - **`ledger-public.json`:** Already written during install at `~/Library/Application Support/Ample/etc/keys/ledger-public.json` (macOS default user prefix) or `/etc/ample-receipts/keys/ledger-public.json` (Ubuntu VM kit).
+    - **`ledger-public.json`:** Already written during install at:
+      - **Ubuntu `receipts-kit`:** `/var/lib/ample-receipts/<tenant>/keys/ledger-public.json`
+      - **Ubuntu `install.sh`:** `/opt/ample/etc/keys/ledger-public.json`
+      - **macOS `install.sh` (default user prefix):** `~/Library/Application Support/Ample/etc/keys/ledger-public.json`
+      - **Docker Compose:** `/var/lib/ample/keys/proxy/ledger-public.json` inside the `ample-proxy` container (see extraction commands below)
     - **`api.token`:** A single-line file (`chmod 600`) containing an active tenant bearer token registered in your service's `api-keys.json` (see [Python Client SDK](/sdk/python-client) for the full key and token provisioning walkthrough).
 
-    Initialize your local client folder (creates `0600` `client.key`, `salt.key`, and `receipts.json`):
+    If you are running **Docker Compose** (where the default tenant is **`default`** via `AMPLE_RECEIPTS_TENANT`), extract both files directly from `ample-proxy` from your `ample-docker-kit` directory:
+
+    ```bash
+    docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/tenant.token > ./api.token
+    chmod 600 ./api.token
+    docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/ledger-public.json > ./ledger-public.json
+    ```
+
+    Initialize your local client folder (creates `0600` `client.key`, `salt.key`, and `receipts.json`; use `--tenant default` for default Docker Compose stacks or your configured tenant ID):
 
     ```bash
     ample-receipts init \
