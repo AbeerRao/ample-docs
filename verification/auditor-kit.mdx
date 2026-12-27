@@ -18,7 +18,7 @@ description: "Run a zero-network verification of intact and 1-byte tampered call
 
 The standalone verifier (`ample-receipts-verifier`, Apache-2.0) has **zero third-party runtime dependencies** and makes zero network requests.
 
-- **Current signed release (`0.8.0`, recommended — includes `auditor-kit/`):** Download and verify `verifier-v0.8.0` from [`https://releases.ample.isrm.ai/releases/verifier-v0.8.0/`](https://releases.ample.isrm.ai/releases/verifier-v0.8.0/) (see Option B below) and install `./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl` offline.
+- **Current signed release (`0.8.0`, recommended — includes `auditor-kit/`):** Download and verify `verifier-v0.8.0` from [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (see Option B below) and install `./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl` offline.
 - **Public PyPI (`0.5.1`):** Install directly via `pip install ample-receipts-verifier==0.5.1`.
 - **Service hosts (`0.8.0`):** On hosts where `ample-receipts-service` (`0.8.0`) is installed, the exact same verifier is already available as `ample verify ...` (and `auditor-kit/` ships inside `ample-receipts-service-0.8.0.tar.gz`).
 
@@ -72,7 +72,7 @@ To raise verified receipts from `C2` to `C3`/`C4` and check client signatures an
 ## Option B: Pre-built intact/tampered sample kit (self-serve via `releases.ample.isrm.ai`)
 
 <Note>
-  **100% self-serve today:** The pre-built `auditor-kit/` fixtures (`bundle-intact/`, `bundle-tampered/`, `agent-run-reveal/`, `run-audit.sh`, and demo trust anchors) ship directly inside the public signed **`verifier-v0.8.0`** archive at [`https://releases.ample.isrm.ai/releases/verifier-v0.8.0/`](https://releases.ample.isrm.ai/releases/verifier-v0.8.0/) (no pull token required) **and** inside commercial **`ample-receipts-service-0.8.0.tar.gz`** bundles on `downloads.ample.isrm.ai`. Every key, certificate, and salt in the sample kit is synthetic — in a real audit, always obtain trust anchors out of band.
+  **100% self-serve today:** The pre-built `auditor-kit/` fixtures (`bundle-intact/`, `bundle-tampered/`, `agent-run-reveal/`, `run-audit.sh`, and demo trust anchors) ship directly inside the public signed **`verifier-v0.8.0`** archive at [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (no pull token required) **and** inside commercial **`ample-receipts-service-0.8.0.tar.gz`** bundles on `downloads.ample.isrm.ai`. Every key, certificate, and salt in the sample kit is synthetic — in a real audit, always obtain trust anchors out of band.
 </Note>
 
 ### 1. Download and verify `verifier-v0.8.0` before unpacking
