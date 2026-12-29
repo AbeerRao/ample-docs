@@ -52,7 +52,7 @@ Before starting, keep these three items distinct:
     Once your stack is healthy and Ample Console is live at `http://127.0.0.1:8081`, pick your capture integration:
 
     - **Zero-code capture proxy:** Point OpenAI-, Anthropic-, Vertex AI-, Gemini-, or Ollama-compatible clients and agent harnesses at `receipts-proxy` (`0.8.0` handles native OpenAI, Anthropic, Vertex AI, and Gemini capture out of the box with automatic Agent Run threading). See [Capture Proxy Sidecar](/sdk/proxy-sidecar).
-    - **In-process Python SDK:** Install `ample_receipts_client-0.8.0-py3-none-any.whl` bundled inside `service-v0.8.0` (or `ample-receipts-client[httpx2]==0.5.1` from PyPI for OpenAI/Anthropic/`OPAQUE`). See [Python Client SDK](/sdk/python-client).
+    - **In-process Python SDK:** Install `ample-receipts-client[httpx2]==0.8.0` from PyPI (or the byte-identical wheel bundled inside `service-v0.8.0`). See [Python Client SDK](/sdk/python-client).
     - **Cloud & Edge apps (Lovable, Cloudflare Workers, Vercel Edge, Deno):** Use the zero-dependency `ample-receipts-edge.mjs` client talking to your self-hosted Docker stack on GCE, AWS, or a VM (`storePayload` defaults to `false`). See [TypeScript & Edge Client SDK](/sdk/typescript-edge-client).
     - **Inspect live receipts:** Open **Ample Console** (`http://127.0.0.1:8081`) to inspect multi-badge proof rows (`[C2] [C3 · TSA] [C4 · WORM]` and optional `[C5-Lite]` / `[C5]`). See [Self-hosted Console & Searchable History](/deployment/console-and-history).
   </Step>

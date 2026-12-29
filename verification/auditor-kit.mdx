@@ -19,7 +19,7 @@ description: "Run a zero-network verification of intact and 1-byte tampered call
 The standalone verifier (`ample-receipts-verifier`, Apache-2.0) has **zero third-party runtime dependencies** and makes zero network requests.
 
 - **Current signed release (`0.8.0`, recommended — includes `auditor-kit/`):** Download and verify `verifier-v0.8.0` from [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (see Option B below) and install `./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl` offline.
-- **Public PyPI (`0.5.1`):** Install directly via `pip install ample-receipts-verifier==0.5.1`.
+- **Public PyPI (`0.8.0`):** Install directly via `pip install ample-receipts-verifier==0.8.0`.
 - **Service hosts (`0.8.0`):** On hosts where `ample-receipts-service` (`0.8.0`) is installed, the exact same verifier is already available as `ample verify ...` (and `auditor-kit/` ships inside `ample-receipts-service-0.8.0.tar.gz`).
 
 ## Option A: Verify a real bundle exported from your Ample install (runnable today)
@@ -58,7 +58,7 @@ Export a zero-plaintext `ample-receipt-bundle-v1` directly from your running Amp
 
 ### 2. Verify offline and write an HTML report
 
-Run `ample verify bundle` (or `python3 -I -B -m ample_replay.verify bundle` on an air-gapped auditor workstation with `ample-receipts-verifier` `0.8.0` from `releases.ample.isrm.ai` or `0.5.1` from PyPI):
+Run `ample verify bundle` (or `python3 -I -B -m ample_replay.verify bundle` on an air-gapped auditor workstation with `ample-receipts-verifier` `0.8.0` from PyPI or `releases.ample.isrm.ai`):
 
 ```bash
 mkdir -p /tmp/ample-audit-out

@@ -104,15 +104,15 @@ To capture calls directly in Python (Apache-2.0) and verify an exported receipt 
 
 <Steps>
   <Step title="Install the Apache-2.0 client SDK and offline verifier">
-    Both packages require Python `3.12+` and are published on PyPI at **`0.5.1`** today. For the current **`0.8.0`** builds (adding native Vertex/Gemini SDK capture and the pre-built `auditor-kit/`), install `ample_receipts_client-0.8.0-py3-none-any.whl` bundled inside `service-v0.8.0` and `ample_receipts_verifier-0.8.0-py3-none-any.whl` from [`releases.ample.isrm.ai` (`verifier-v0.8.0`)](/verification/offline-verifier) — `receipts-proxy` `0.8.0` also handles native OpenAI, Anthropic, Vertex AI, and Gemini capture out of the box. Include `[httpx2]` when wrapping the official `openai` or `anthropic` Python SDKs.
+    Both packages require Python `3.12+` and are published on PyPI at **`0.8.0`** (including native Vertex/Gemini SDK capture; signed offline archives with the pre-built `auditor-kit/` are also at [`releases.ample.isrm.ai` (`verifier-v0.8.0`)](/verification/offline-verifier)). Include `[httpx2]` when wrapping the official `openai` or `anthropic` Python SDKs.
 
     <CodeGroup>
     ```bash pip (OpenAI / Anthropic SDK support)
-    pip install "ample-receipts-client[httpx2]==0.5.1" ample-receipts-verifier==0.5.1
+    pip install "ample-receipts-client[httpx2]==0.8.0" ample-receipts-verifier==0.8.0
     ```
 
     ```bash uv
-    uv pip install "ample-receipts-client[httpx2]==0.5.1" ample-receipts-verifier==0.5.1
+    uv pip install "ample-receipts-client[httpx2]==0.8.0" ample-receipts-verifier==0.8.0
     ```
     </CodeGroup>
   </Step>

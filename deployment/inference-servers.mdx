@@ -233,7 +233,7 @@ ample-splash launch \
 Closed-weight cloud APIs do not expose model weights or hidden states, so receipts reach up to **`C4`** (plus agent tool-run verification) and intentionally omit `C5`.
 
 - **Proxy sidecar:** Point `receipts-proxy` at the provider base URL with `RECEIPTS_PROXY_MODEL_PROOF=false` (see [Proxy sidecar](/sdk/proxy-sidecar)).
-- **Python SDK:** Install the `0.8.0` client wheel (`ample_receipts_client-0.8.0-py3-none-any.whl`) bundled inside your `service-v0.8.0` release tarball for native Vertex/Gemini `GENERATE_CONTENT`, or install `ample-receipts-client[httpx2]==0.5.1` from PyPI for OpenAI/Anthropic/`OPAQUE` capture (see [Python client SDK](/sdk/python-client)).
+- **Python SDK:** Install `ample-receipts-client[httpx2]==0.8.0` from PyPI (or the byte-identical `ample_receipts_client-0.8.0-py3-none-any.whl` bundled in `service-v0.8.0`) for native Vertex/Gemini `GENERATE_CONTENT`, OpenAI, Anthropic, and `OPAQUE` capture (see [Python client SDK](/sdk/python-client)).
 - **TypeScript / Edge SDK:** See [TypeScript & Edge Client SDK](/sdk/typescript-edge-client).
 
 ## Next steps
