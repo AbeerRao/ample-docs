@@ -8,7 +8,7 @@ import InstallCommand from '/snippets/install-command.mdx';
 Commercial Ample distributions (`ample-receipts-service`, self-hosted Console, built-in Model Proof startup hook, standalone `ample-docker-kit`, deployment kits, and capture proxy sidecar) are served from **`https://downloads.ample.isrm.ai`** — and container images from **`registry.ample.isrm.ai`** — using short-lived, revocable pull tokens created in **02 Downloads & Tokens** of [`portal.isrm.ai`](https://portal.isrm.ai).
 
 <Note>
-  **`downloads.ample.isrm.ai` is an API-only endpoint.** Opening `https://downloads.ample.isrm.ai` directly in a web browser returns `404`. Access it via `install.sh`, `curl`, or CI with `Authorization: Bearer <PULL_TOKEN>`. *(Apache-2.0 public archives — `verifier-v0.8.1` with `auditor-kit/` and `edge-client-v0.1.0` — are publicly available at [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) without a pull token; `ample-receipts-client==0.8.1` / `ample-receipts-verifier==0.8.1` are published on PyPI, and `ample-receipts-client@0.1.0` is published on npm. Commercial `service-v0.8.1` tarballs also ship `ample_receipts_client-0.8.1-py3-none-any.whl` and `auditor-kit/` directly inside the signed archive.)*
+  **`downloads.ample.isrm.ai` is an API-only endpoint.** Opening `https://downloads.ample.isrm.ai` directly in a web browser returns `404`. Access it via `install.sh`, `curl`, or CI with `Authorization: Bearer <PULL_TOKEN>`. *(Apache-2.0 public archives — `verifier-v0.8.2` with `auditor-kit/` and `edge-client-v0.1.0` — are publicly available at [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) without a pull token; `ample-receipts-client==0.8.2` / `ample-receipts-verifier==0.8.2` are published on PyPI, and `ample-receipts-client@0.1.0` is published on npm. Commercial `service-v0.8.2` tarballs also ship `ample_receipts_client-0.8.2-py3-none-any.whl` and `auditor-kit/` directly inside the signed archive.)*
 </Note>
 
 ## 1-Line Quick Install (recommended)
@@ -17,7 +17,7 @@ On **01 Overview & License** in [`portal.isrm.ai`](https://portal.isrm.ai), clic
 
 <InstallCommand />
 
-`install.sh` pins ISRM Labs' OpenSSH release signing public key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), queries `/v1/catalog` for the latest `service-v0.8.1` bundle matching your OS and architecture, verifies `SHA256SUMS.sig` with `ssh-keygen -Y verify` and `check-release.sh` fail-closed before executing any installer, mounts `--license` (`0600`), initializes PostgreSQL and local services, and launches interactive `ample setup`.
+`install.sh` pins ISRM Labs' OpenSSH release signing public key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), queries `/v1/catalog` for the latest `service-v0.8.2` bundle matching your OS and architecture, verifies `SHA256SUMS.sig` with `ssh-keygen -Y verify` and `check-release.sh` fail-closed before executing any installer, mounts `--license` (`0600`), initializes PostgreSQL and local services, and launches interactive `ample setup`.
 
 For Docker Compose, air-gapped environments, or explicit step-by-step verification, expand the manual download and verification walkthrough below.
 
@@ -102,13 +102,13 @@ printf '%s\n' "${AMPLE_PULL_TOKEN}" | docker login registry.ample.isrm.ai -u amp
   curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" https://downloads.ample.isrm.ai/v1/catalog | jq .
   ```
 
-  Download the `v0.8.1` tarball, `SHA256SUMS`, and `SHA256SUMS.sig` for your platform:
+  Download the `v0.8.2` tarball, `SHA256SUMS`, and `SHA256SUMS.sig` for your platform:
 
   <Tabs>
     <Tab title="macOS Apple Silicon (arm64)">
       ```bash
-      REL="service-v0.8.1-macos-arm64"
-      FILE="ample-receipts-service-0.8.1-macos-arm64.tar.gz"
+      REL="service-v0.8.2-macos-arm64"
+      FILE="ample-receipts-service-0.8.2-macos-arm64.tar.gz"
       curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
       curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS" -o SHA256SUMS
       curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS.sig" -o SHA256SUMS.sig
@@ -116,8 +116,8 @@ printf '%s\n' "${AMPLE_PULL_TOKEN}" | docker login registry.ample.isrm.ai -u amp
     </Tab>
     <Tab title="Ubuntu 24.04 Linux (x86_64)">
       ```bash
-      REL="service-v0.8.1"
-      FILE="ample-receipts-service-0.8.1.tar.gz"
+      REL="service-v0.8.2"
+      FILE="ample-receipts-service-0.8.2.tar.gz"
       curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/${FILE}" -o "${FILE}"
       curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS" -o SHA256SUMS
       curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL}/SHA256SUMS.sig" -o SHA256SUMS.sig

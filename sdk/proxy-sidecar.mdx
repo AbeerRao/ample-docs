@@ -12,7 +12,7 @@ By default, `receipts-proxy` emits `ample-call-statement-v1` statements with `sc
 In most deployments, `receipts-proxy` is already configured and managed for you:
 
 - **One-command installer (`install.sh`) / macOS kit:** Automatically installs and manages `ample-proxy` (`ample start` / `ample status` on Linux systemd or macOS `launchd`).
-- **Docker Compose Kit:** Runs the `ample-proxy` service (`registry.ample.isrm.ai/ample/ample-receipts-proxy:0.8.1`) wired to `ample-receipts` automatically.
+- **Docker Compose Kit:** Runs the `ample-proxy` service (`registry.ample.isrm.ai/ample/ample-receipts-proxy:0.8.2`) wired to `ample-receipts` automatically.
 - **Helm v3 chart:** Enable with `--set proxy.enabled=true` (`mode: "deployment"` or `"sidecar"`).
 
 To launch `receipts-proxy` standalone (for example against a local inference engine or hosted API):
@@ -23,7 +23,7 @@ To launch `receipts-proxy` standalone (for example against a local inference eng
     docker run --rm -p 127.0.0.1:8080:8080 \
       -v /var/lib/ample-receipts-proxy:/var/lib/ample-receipts-proxy \
       -v /etc/ample/keys:/etc/ample/keys:ro \
-      registry.ample.isrm.ai/ample/ample-receipts-proxy:0.8.1 \
+      registry.ample.isrm.ai/ample/ample-receipts-proxy:0.8.2 \
       --listen-host 0.0.0.0 \
       --listen-port 8080 \
       --upstream http://host.docker.internal:11434 \

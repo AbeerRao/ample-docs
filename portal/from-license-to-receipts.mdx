@@ -28,7 +28,7 @@ Before starting, keep these three items distinct:
 <Steps>
   <Step title="Download ample-license.json and create a pull token in Portal">
     1. If your organization does not yet have an active license, open **04 Billing & Team** in [`portal.isrm.ai`](https://portal.isrm.ai), choose a plan, and complete Stripe Checkout.
-    2. On **01 Overview & License**, click **Download** next to your active license. It saves as `~/Downloads/ample-license.json` (`ample-receipts-service 0.8.1` embeds ISRM Labs' production licensing public keys and verifies offline automatically).
+    2. On **01 Overview & License**, click **Download** next to your active license. It saves as `~/Downloads/ample-license.json` (`ample-receipts-service 0.8.2` embeds ISRM Labs' production licensing public keys and verifies offline automatically).
     3. Create a pull token (`ample_dl_v1_...`) in **02 Downloads & Tokens** (or click **Create install command** in **01 Overview & License**). Save it immediately — secrets are shown once. For catalog API queries and manual SSHSIG verification, see [Pull tokens & private downloads](/portal/downloads-and-tokens).
   </Step>
 
@@ -51,14 +51,14 @@ Before starting, keep these three items distinct:
   <Step title="Connect your apps and inspect live proofs in Console">
     Once your stack is healthy and Ample Console is live at `http://127.0.0.1:8081`, pick your capture integration:
 
-    - **Zero-code capture proxy:** Point OpenAI-, Anthropic-, Vertex AI-, Gemini-, or Ollama-compatible clients and agent harnesses at `receipts-proxy` (`0.8.1` handles native OpenAI, Anthropic, Vertex AI, and Gemini capture out of the box with automatic Agent Run threading). See [Capture Proxy Sidecar](/sdk/proxy-sidecar).
-    - **In-process Python SDK:** Install `ample-receipts-client[httpx2]==0.8.1` from PyPI (or the byte-identical wheel bundled inside `service-v0.8.1`). See [Python Client SDK](/sdk/python-client).
+    - **Zero-code capture proxy:** Point OpenAI-, Anthropic-, Vertex AI-, Gemini-, or Ollama-compatible clients and agent harnesses at `receipts-proxy` (`0.8.2` handles native OpenAI, Anthropic, Vertex AI, and Gemini capture out of the box with automatic Agent Run threading). See [Capture Proxy Sidecar](/sdk/proxy-sidecar).
+    - **In-process Python SDK:** Install `ample-receipts-client[httpx2]==0.8.2` from PyPI (or the byte-identical wheel bundled inside `service-v0.8.2`). See [Python Client SDK](/sdk/python-client).
     - **Cloud & Edge apps (Lovable, Cloudflare Workers, Vercel Edge, Deno):** Use the zero-dependency `ample-receipts-edge.mjs` client talking to your self-hosted Docker stack on GCE, AWS, or a VM (`storePayload` defaults to `false`). See [TypeScript & Edge Client SDK](/sdk/typescript-edge-client).
     - **Inspect live receipts:** Open **Ample Console** (`http://127.0.0.1:8081`) to inspect multi-badge proof rows (`[C2] [C3 · TSA] [C4 · WORM]` and optional `[C5-Lite]` / `[C5]`). See [Self-hosted Console & Searchable History](/deployment/console-and-history).
   </Step>
 
   <Step title="Export a bundle and verify it offline">
-    Export client public keys and held acknowledgements (`ample-receipts handover`), export a ledger bundle ZIP from **Ample Console → 03 Audit**, and verify offline with zero network calls using `ample-receipts-verifier==0.8.1` (from PyPI or signed `verifier-v0.8.1` on `releases.ample.isrm.ai`; Apache-2.0).
+    Export client public keys and held acknowledgements (`ample-receipts handover`), export a ledger bundle ZIP from **Ample Console → 03 Audit**, and verify offline with zero network calls using `ample-receipts-verifier==0.8.2` (from PyPI or signed `verifier-v0.8.2` on `releases.ample.isrm.ai`; Apache-2.0).
 
     See [Quickstart (Step 5)](/quickstart#5-step-quickstart) for the exact command, or [Offline Auditor Guide & 2-Minute Kit](/verification/auditor-kit) and [Offline Verifier](/verification/offline-verifier) for selective reveal (`ample_replay.verify.audit`), agent-run verification, and `C4` bucket listings.
   </Step>

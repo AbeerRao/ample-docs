@@ -22,10 +22,10 @@ Every container and initContainer enforces:
 
 ### 1. Unpack the chart and create namespace + secrets
 
-Obtain the Helm chart archive (`ample-receipts-0.8.1.tgz` or the `charts/ample-receipts/` directory from your release distribution), unpack it, and create the namespace, your `regcred` registry pull Secret for `registry.ample.isrm.ai`, and your offline license Secret:
+Obtain the Helm chart archive (`ample-receipts-0.8.2.tgz` or the `charts/ample-receipts/` directory from your release distribution), unpack it, and create the namespace, your `regcred` registry pull Secret for `registry.ample.isrm.ai`, and your offline license Secret:
 
 ```bash
-tar -xzf ample-receipts-0.8.1.tgz
+tar -xzf ample-receipts-0.8.2.tgz
 
 kubectl create namespace ample-receipts --dry-run=client -o yaml | kubectl apply -f -
 
@@ -42,12 +42,12 @@ kubectl -n ample-receipts create secret generic ample-receipts-license \
 
 ### 2. Resolve and verify signed OCI container images with Cosign
 
-Release images (`0.8.1+`) are signed keyless with Cosign by GitHub Actions. First resolve each tag's immutable `@sha256:<digest>` (using `docker buildx imagetools inspect` after `docker login registry.ample.isrm.ai -u ample`, or `crane digest`), then verify with `cosign verify` before rollout:
+Release images (`0.8.2+`) are signed keyless with Cosign by GitHub Actions. First resolve each tag's immutable `@sha256:<digest>` (using `docker buildx imagetools inspect` after `docker login registry.ample.isrm.ai -u ample`, or `crane digest`), then verify with `cosign verify` before rollout:
 
 ```bash
 # Resolve immutable digests for the current tags:
-docker buildx imagetools inspect registry.ample.isrm.ai/ample/ample-receipts-service:0.8.1
-docker buildx imagetools inspect registry.ample.isrm.ai/ample/ample-receipts-proxy:0.8.1
+docker buildx imagetools inspect registry.ample.isrm.ai/ample/ample-receipts-service:0.8.2
+docker buildx imagetools inspect registry.ample.isrm.ai/ample/ample-receipts-proxy:0.8.2
 docker buildx imagetools inspect docker.io/library/postgres:16
 
 cosign verify \
