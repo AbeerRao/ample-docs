@@ -5,26 +5,6 @@ description: "System layers, G1 through G5 design pillars, canonical encoding, a
 
 Ample is split into decoupled layers so no single component has to be trusted blindly: your client or capture proxy holds private keys and prompt text, the receipts service appends hash-chained commitments to an append-only, tamper-evident PostgreSQL ledger, independent external anchors bound time and prevent silent rewrites, and an offline open-source verifier checks every signature and digest with zero network access.
 
-## Key terms in plain English
-
-- **Ed25519:** A fast, modern public-key digital signature algorithm used to sign receipts, ledger links, licenses, and model load records so tampering with even one byte breaks verification.
-- **JCS (JSON Canonicalization Scheme, RFC 8785):** A deterministic way of formatting JSON objects so two different machines always produce the exact same bytes and cryptographic hash.
-- **RFC 3161 TSA (Time-Stamp Authority):** An independent third-party notary (such as DigiCert) that cryptographically stamps a 32-byte ledger digest with a verifiable UTC time, preventing silent backdating.
-- **WORM (Write-Once-Read-Many) storage:** Object storage configured with S3 Object Lock in `COMPLIANCE` mode so checkpoint files cannot be overwritten or deleted — even by an administrator — until the retention period expires.
-- **TOPLOC:** A cryptographic hidden-state activation proof method used on supported self-hosted open-weight engines to verify which model weights produced a response.
-
-## Core design pillars (`G1`–`G5`)
-
-Ample specifications use five shorthand labels (`G1`–`G5`) across CLI help, specs, and audit reports:
-
-| Code | Name | Meaning |
-|---|---|---|
-| **G1** | Claim ladder (`C1`–`C4`, `NONE`) | The verifier never prints a bare pass; every call receipt receives an explicit verification level from `NONE` to `C4` based on which independent trust anchors were verified. |
-| **G2** | Write-once object-store anchor | Independent `COMPLIANCE` Object Lock checkpoint storage backing `C4` proofs so checkpoints cannot be overwritten or shortened before retention expires. |
-| **G3** | Durable-before-delivery hold | Optional client-side hold (`hold=True`, `hold_deadline_ms=250` in `1..10000` ms) waiting for the statement to be durably written to local SQLite spool storage before returning the response to application code (fails open and records `HELD`, `MISSED`, or `OFF`). |
-| **G4** | Declared-loss statements | Signed `DECLARED_LOSS` statements emitted when a spool cannot record or submit a call (`NOT_SPOOLED`, `SPOOL_DAMAGED`, `REFUSED_BY_SERVICE`) so gaps are explicit rather than silent. |
-| **G5** | Opt-in local encrypted vault | Client-side AES-256-GCM encrypted store (`Vault`) storing raw prompt and response bytes (`request_body`, `response_body`) strictly on the client host for later Selective Reveal (off by default). |
-
 ## Data and trust boundaries
 
 ```mermaid
@@ -64,6 +44,28 @@ flowchart TB
   Spool -->|"for-auditor/ (public keys + held-acks)"| Verify
   Bucket -->|"Auditor's own read-only listing"| Verify
 ```
+
+## Key terms in plain English
+
+- **Ed25519:** A fast, modern public-key digital signature algorithm used to sign receipts, ledger links, licenses, and model load records so tampering with even one byte breaks verification.
+- **JCS (JSON Canonicalization Scheme, RFC 8785):** A deterministic way of formatting JSON objects so two different machines always produce the exact same bytes and cryptographic hash.
+- **RFC 3161 TSA (Time-Stamp Authority):** An independent third-party notary (such as DigiCert) that cryptographically stamps a 32-byte ledger digest with a verifiable UTC time, preventing silent backdating.
+- **WORM (Write-Once-Read-Many) storage:** Object storage configured with S3 Object Lock in `COMPLIANCE` mode so checkpoint files cannot be overwritten or deleted — even by an administrator — until the retention period expires.
+- **TOPLOC:** A cryptographic hidden-state activation proof method used on supported self-hosted open-weight engines to verify which model weights produced a response.
+
+See the [Glossary](/reference/glossary) for every term and acronym used across Ample.
+
+## Core design pillars (`G1`–`G5`)
+
+Ample specifications use five shorthand labels (`G1`–`G5`) across CLI help, specs, and audit reports:
+
+| Code | Name | Meaning |
+|---|---|---|
+| **G1** | Claim ladder (`C1`–`C4`, `NONE`) | The verifier never prints a bare pass; every call receipt receives an explicit verification level from `NONE` to `C4` based on which independent trust anchors were verified. |
+| **G2** | Write-once object-store anchor | Independent `COMPLIANCE` Object Lock checkpoint storage backing `C4` proofs so checkpoints cannot be overwritten or shortened before retention expires. |
+| **G3** | Durable-before-delivery hold | Optional client-side hold (`hold=True`, `hold_deadline_ms=250` in `1..10000` ms) waiting for the statement to be durably written to local SQLite spool storage before returning the response to application code (fails open and records `HELD`, `MISSED`, or `OFF`). |
+| **G4** | Declared-loss statements | Signed `DECLARED_LOSS` statements emitted when a spool cannot record or submit a call (`NOT_SPOOLED`, `SPOOL_DAMAGED`, `REFUSED_BY_SERVICE`) so gaps are explicit rather than silent. |
+| **G5** | Opt-in local encrypted vault | Client-side AES-256-GCM encrypted store (`Vault`) storing raw prompt and response bytes (`request_body`, `response_body`) strictly on the client host for later Selective Reveal (off by default). |
 
 ## Canonical serialization and signing
 

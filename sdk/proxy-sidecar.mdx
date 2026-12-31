@@ -115,12 +115,12 @@ Whenever `store_history=true` (even when `model_proof=false`), `receipts-proxy` 
 
 - **Reasoning & tools:** Extracts `delta.reasoning_content` / `<think>` blocks, assistant `tool_calls` (JSON and SSE), and `role="tool"` / Anthropic `tool_result` entries, submitting them to `POST /v1/history/payloads`.
 - **Native Vertex AI / Gemini REST (`GENERATE_CONTENT`):** On the four explicit Vertex/Gemini paths above, emits `schema_version: "2"` statements extracting `modelVersion` (`reported_model`), `usageMetadata` (`usage`, plus the `cached_tokens` label from `cachedContentTokenCount`), `candidates[].content.parts[].functionCall` (`tool_calls`), and request `contents[].parts[].functionResponse` (`tool_results` using the unified `{"id", "sha256"}` schema).
-- **Credential masking & fallback:** Strips `Authorization` and `x-goog-api-key` headers from commitments and masks `?key=` query parameters automatically. Vertex AI's OpenAI-compatible `/endpoints/openapi/chat/completions` route is captured as `CHAT_COMPLETIONS`; tuned `/endpoints/{id}:generateContent` and `/cachedContents` routes return `404` on `receipts-proxy` (and fall back to `OPAQUE` in SDKs).
+- **Credential masking & unsupported Vertex routes:** Strips `Authorization` and `x-goog-api-key` headers from commitments and masks `?key=` query parameters automatically. Vertex AI's OpenAI-compatible `/endpoints/openapi/chat/completions`, tuned `/endpoints/{id}:generateContent`, and `/cachedContents` routes return `404` on `receipts-proxy` (use [`ample-receipts-client`](/sdk/python-client) in-process if you call those Vertex routes directly).
 
 ### Post-terminal SSE drain, 7-engine parity & spool pruning
 
 - **Post-terminal SSE drain:** When a client disconnects right after `finish_reason` or `[DONE]`, the proxy drains upstream for up to **`2.0s`** or **`256 KiB`** to capture trailing `usage`, `timings.cache_n`, and `cached_tokens` chunks. Mid-stream disconnects before a terminal signal cancel upstream immediately and record `OUTCOME_UNKNOWN`.
-- **Cached token precedence:** Extracts cached token counts strictly in order (`usage.prompt_tokens_details.cached_tokens > usage.prompt_cache_hit_tokens > timings.cache_n > usage.cache_read_input_tokens`) without fabricating `0` or putting floats into JCS-committed `usage`.
+- **Cached token precedence:** Extracts cached token counts strictly in order (`usage.prompt_tokens_details.cached_tokens > usage.prompt_cache_hit_tokens > timings.cache_n > usage.cache_read_input_tokens`) — or `usageMetadata.cachedContentTokenCount` on `GENERATE_CONTENT` — without fabricating `0` or putting floats into JCS-committed `usage`.
 - **7-engine capture parity:** Normalizes `mlx_lm.server` flat `token_logprobs` dicts, guards empty `logprobs.content`, tracks `system_fingerprint`, enforces deterministic `token_id` tie-breaking in quantized logprobs vaults, and captures `reasoning_content`, `reasoning`, and chunk-split `<think>...</think>` blocks across **vLLM**, **SGLang**, **Unsloth**, **Apple MLX**, **llama.cpp**, **Ollama**, and **Splash**.
 - **SQLite `logprobs_proofs` pruning:** `--logprobs-proof-retention-hours` (default `24.0`, `0` disables) prunes only the `logprobs_proofs` SQLite BLOB column on already-`ACKED` rows inside `spool.db`. It does **not** delete files in `--logprobs-vault-dir` or `--reasoning-vault-dir` — rotate or archive those directories separately on your volume.
 
@@ -128,12 +128,12 @@ Whenever `store_history=true` (even when `model_proof=false`), `receipts-proxy` 
 
 | CLI flag | Environment variable | Default / notes |
 |---|---|---|
-| `--listen-host` | `RECEIPTS_PROXY_LISTEN_HOST` | `127.0.0.1` (container CMD sets `0.0.0.0`) |
+| `--listen-host` | `RECEIPTS_PROXY_LISTEN_HOST` | `127.0.0.1` (`Dockerfile.proxy` sets `ENV RECEIPTS_PROXY_LISTEN_HOST=0.0.0.0`) |
 | `--listen-port` | `RECEIPTS_PROXY_LISTEN_PORT` | **`8080`** |
 | `--upstream` | `RECEIPTS_PROXY_UPSTREAM` | Required upstream base URL |
 | *(env only)* | `RECEIPTS_PROXY_UPSTREAM_API_KEY` (fallback `AMPLE_UPSTREAM_API_KEY`) | Optional shared secret for upstream engine lockdown; strips client `Authorization` and injects `Authorization: Bearer <key>` on every upstream call and `ByoModelAttester` probe (never logged or written to receipts) |
 | `--heartbeat-interval` | `RECEIPTS_PROXY_HEARTBEAT_INTERVAL_SECONDS` | `60` s (`0` disables); sends Ed25519-signed `ample.proxy_heartbeat.v1` liveness pings to `POST /v1/proxy/heartbeat` |
-| `--proxy-id` | `RECEIPTS_PROXY_ID` | Stable proxy identifier used in signed heartbeats, Prometheus labels, and `PROXY_OFFLINE`/`PROXY_RECOVERED` notices (defaults to `<hostname>-<key_id[:8]>`) |
+| `--proxy-id` | `RECEIPTS_PROXY_ID` | Stable proxy identifier used in signed heartbeats, Prometheus labels, and `PROXY_OFFLINE`/`PROXY_RECOVERED` notices (auto-derived from hostname and client key when omitted) |
 | `--emit-run-labels` / `--no-emit-run-labels` | `RECEIPTS_PROXY_EMIT_RUN_LABELS` | `True` when `--receipts-service` is set, `False` in local spool-only mode; emits `agent_run` and 1-based `agent_step` labels onto call statements for `ample verify agent-run` |
 | `--spool` | `RECEIPTS_PROXY_SPOOL` | `/var/lib/ample-receipts-proxy/spool.db` |
 | `--salt-key` | `RECEIPTS_PROXY_SALT_KEY` | Required (`0600` `ample.call-salt-key.v1`) |
@@ -155,10 +155,13 @@ Whenever `store_history=true` (even when `model_proof=false`), `receipts-proxy` 
 | `--strip-reasoning` | `RECEIPTS_PROXY_STRIP_REASONING` | `False` (strips reasoning before replying to client) |
 | `--reasoning-vault-dir` | `RECEIPTS_PROXY_REASONING_VAULT_DIR` | `None` (`0700` dir, `0600` plaintext vault files) |
 | `--reasoning-proofs-dir` | `RECEIPTS_PROXY_REASONING_PROOFS_DIR` | `None` (signed `ample-reasoning-proof-v1`) |
-| `--forward-sglang-rid` | `RECEIPTS_PROXY_FORWARD_SGLANG_RID` | `False` (injects `"rid": "<statement_id>"` for SGLang; enabled automatically when `--model-proof` targets SGLang) |
+| `--forward-sglang-rid` | `RECEIPTS_PROXY_FORWARD_SGLANG_RID` | `False` (pass explicitly to inject `"rid": "<statement_id>"` for SGLang TOPLOC correlation) |
 | `--max-body-bytes` | `RECEIPTS_PROXY_MAX_BODY_BYTES` | `67108864` (`64 MiB`) |
+| `--request-body-timeout` | `RECEIPTS_PROXY_REQUEST_BODY_TIMEOUT` | Timeout in seconds while reading the inbound client request body |
 | `--upstream-timeout` | `RECEIPTS_PROXY_UPSTREAM_TIMEOUT` | `300.0` s |
 | `--receipts-timeout` | `RECEIPTS_PROXY_RECEIPTS_TIMEOUT` | `15.0` s |
+| `--weights-dir`, `--weights-file` | `RECEIPTS_PROXY_WEIGHTS_DIR`, `RECEIPTS_PROXY_WEIGHTS_FILE` | Optional weight directory or file path for `ByoModelAttester` `C5-Lite` live process weight verification |
+| `--version` | *(flag only)* | Print `receipts-proxy` version and exit |
 | `--label NAME=VALUE` | *(flag only)* | Repeatable; shares 8-label cap with reserved proxy labels (`cached_tokens`, `logprobs_commitment`, `reasoning_commitment`) |
 | `--tls-cert`, `--tls-key`, `--tls-client-ca` | *(flags only)* | Inbound TLS / mTLS |
 | `--upstream-ca`, `--upstream-cert`, `--upstream-key` | *(flags only)* | Outbound TLS / mTLS to inference server |
@@ -171,21 +174,25 @@ When `--capture-reasoning`, `--reasoning-vault-dir`, and `--reasoning-proofs-dir
 
 <Tabs>
   <Tab title="Docker Compose / container">
+    First export the proxy's public client key set (`ample.call-client-keys.v1`) from `client-signing-key.json`, then run `reasoning-reveal` and `reasoning-verify` (pass `--commitment <proof.json>` only if you also configured `--reasoning-proofs-dir` on `ample-proxy`):
+
     ```bash
+    docker compose exec -T ample-proxy /opt/ample/venv/bin/python -c \
+      'import json; d=json.load(open("/var/lib/ample/keys/proxy/client-signing-key.json")); print(json.dumps({"schema":"ample.call-client-keys.v1","keys":[{"algorithm":"ed25519","key_id":d["key_id"],"public_key":d["public_key"]}]}, sort_keys=True))' \
+      > ./client-public-keys.json
+
     docker compose exec ample-proxy /opt/ample/venv/bin/python /app/proxy.py reasoning-reveal \
       --vault-dir /var/lib/ample/vaults/reasoning \
       --spool /var/lib/ample/spool/proxy-spool.db \
       --statement-id <STATEMENT_UUID> \
       --out /tmp/call-reveal.json \
       --receipt-out /tmp/call-receipt.json
-    ```
 
-    ```bash
+    docker compose cp ./client-public-keys.json ample-proxy:/tmp/client-public-keys.json
     docker compose exec ample-proxy /opt/ample/venv/bin/python /app/proxy.py reasoning-verify \
       --reveal /tmp/call-reveal.json \
       --receipt /tmp/call-receipt.json \
-      --client-keys /var/lib/ample/keys/proxy/client-public-keys.json \
-      --commitment /var/lib/ample/vaults/reasoning-proofs/<STATEMENT_UUID>.reasoning-proof.json
+      --client-keys /tmp/client-public-keys.json
     ```
   </Tab>
   <Tab title="Host install (Linux / macOS)">

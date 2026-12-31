@@ -46,15 +46,28 @@ description: "Verify which model weights served each call across vLLM, SGLang, U
 
 ## Startup weights manifest, `SignedLoadRecord`, and offline check
 
-### 1. Generate the host signing keypair
+### 1. Generate the host signing keypair and pinned host-keys file
 
-Use absolute paths for all keys and manifests:
+Use absolute paths for all keys and manifests. On native macOS/Linux (`ample-ctl init-keys` / `ample setup`) and Docker Compose (`ample-init`), `model-proof-host.key` and `model-proof-host-keys.json` (schema `ample.weights-host-keys.v1`) are generated automatically.
+
+To generate a standalone host signing keypair manually (note that `model-proof-host-keys.json` uses schema **`ample.weights-host-keys.v1`**, distinct from ledger keys' `ample.ledger-public-keys.v1`):
 
 ```bash
-python -m ample_receipts.keys generate --out /etc/ample/keys/model-proof-host.key
-python -m ample_receipts.keys public \
-  --key-file /etc/ample/keys/model-proof-host.key \
-  --out /etc/ample/keys/model-proof-host-keys.json
+python3 -c '
+from pathlib import Path
+from ample.evidence.signing import PublicKeySet, generate_signing_key, write_signing_key_file
+from ample.evidence.weights.statement import host_keys_bytes
+import os
+
+key_path = Path("/etc/ample/keys/model-proof-host.key")
+pub_path = Path("/etc/ample/keys/model-proof-host-keys.json")
+key = generate_signing_key()
+write_signing_key_file(key, key_path)
+os.chmod(key_path, 0o600)
+pub_path.write_bytes(host_keys_bytes(PublicKeySet((key.public,))))
+os.chmod(pub_path, 0o644)
+print(key.key_id)
+'
 ```
 
 ### 2. Compute the offline weights manifest
@@ -101,7 +114,7 @@ Re-check a local model directory against its pinned manifest (`0=MATCH`, `1=MISM
 
 ```bash
 ample verify weights \
-  --receipt /var/lib/ample/receipts/receipt-01.json \
+  --receipt /var/lib/ample/receipts/receipt-01.txt \
   --manifest /var/lib/ample/manifests/weights-manifest.json \
   --dir /data/models/my-model
 ```

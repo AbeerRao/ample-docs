@@ -23,7 +23,7 @@ Ample Portal uses passwordless authentication — there is no password to create
 
 <Steps>
   <Step title="Enter your work email">
-    Open [`portal.isrm.ai/login`](https://portal.isrm.ai/login) and enter your work email address. Click **Send sign-in link**.
+    Open [`portal.isrm.ai/login`](https://portal.isrm.ai/login) and enter your work email address. Click **Email me a sign-in link**.
   </Step>
   <Step title="Confirm sign-in from your inbox">
     Open the sign-in email (valid for **10 minutes**). Click **Sign in to Ample Portal**, then click the confirmation button on the verification page.
@@ -36,7 +36,7 @@ Ample Portal uses passwordless authentication — there is no password to create
 </Steps>
 
 <Note>
-  **Step-up freshness (15 minutes):** Normal browsing sessions remain active for up to 7 days. Sensitive actions — creating pull tokens, opening Stripe Billing Portal, starting checkout, changing team roles, graduating an OEM organization, or revoking all pull tokens — require a session signed in within the last **15 minutes**. When prompted, click **Re-confirm sign-in** in the alert banner to refresh your session.
+  **Session lifetimes & step-up freshness (15 minutes):** Normal browsing sessions expire after **24 hours of inactivity** or **7 days absolute**, whichever comes first. Sensitive actions — creating pull tokens, opening Stripe Billing Portal, starting checkout, changing team roles, graduating an OEM organization, or revoking all pull tokens — require a session signed in within the last **15 minutes**. When prompted, click **Re-confirm sign-in** in the alert banner to refresh your session.
 </Note>
 
 ## Portal navigation map
@@ -45,10 +45,10 @@ The left sidebar gives you access to four sections, your active organization swi
 
 | Portal section | What you do here | Who can make changes |
 |---|---|---|
-| **01 Overview & License** | Check organization status and entitlements, track your Getting Started checklist, download `ample-license.json`, click **Create install command** to mint a pull token and copy a ready-to-paste 1-line install command, and view registered systems. | `Owner`, `Admin` can mint install commands; all roles can download active licenses |
-| **02 Downloads & Tokens** | Create, inspect, and revoke scoped pull tokens (`ample_dl_v1_...`) for `downloads.ample.isrm.ai` and `registry.ample.isrm.ai`, inspect exact expiry dates, and review the download audit log. | `Owner`, `Admin` (`Viewer` / `Billing` read-only) |
-| **03 Usage Reports** | Register your deployment's Ed25519 reporting public key and upload zero-plaintext monthly reports (`ample.usage-report.v1`) generated from Ample Console or `ample usage-report`. | `Owner`, `Admin` (`Viewer` / `Billing` read-only) |
-| **04 Billing & Team** | Subscribe via Stripe Checkout, open Stripe Billing Portal for invoices and cards, graduate an OEM organization to direct billing, and invite or manage team members by role. | Billing: `Owner`, `Billing`; Team: `Owner`, `Admin` |
+| **01 Overview & License** | Check organization status and entitlements, track your **Setup checklist**, download `ample-license.json`, generate a ready-to-paste install command, and view registered systems. | `Owner`, `Admin` can mint install commands; `Owner`, `Admin`, `Viewer` can download active licenses (`Billing` sees billing status only — no license download) |
+| **02 Downloads & Tokens** | Create, inspect, and revoke scoped pull tokens (`ample_dl_v1_...`) for `downloads.ample.isrm.ai` and `registry.ample.isrm.ai`, inspect exact expiry dates, and review the download audit log. | `Owner`, `Admin` (`Viewer` read-only; hidden for `Billing`) |
+| **03 Usage Reports** | Register your deployment's Ed25519 reporting public key and upload zero-plaintext monthly reports (`ample.usage-report.v1`) generated with `ample usage-report generate`. | `Owner`, `Admin` (`Viewer` / `Billing` read-only) |
+| **04 Billing & Team** | Subscribe via Stripe Checkout, open Stripe Billing Portal for invoices and cards, graduate an OEM organization to direct billing, and invite or manage team members by role. | Billing: `Owner`, `Billing`; Team: `Owner`, `Admin` (`Admin` manages `Viewer` and `Admin` roles only) |
 
 <Tip>
   Need a quick visual walkthrough inside the portal? Click **Tour** in the bottom-left sidebar at any time to step through every section in 60 seconds.

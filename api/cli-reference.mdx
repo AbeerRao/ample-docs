@@ -24,8 +24,8 @@ Packaged in `ample-receipts-service` (`0.8.0`) and the Model Proof wheel (`ample
 | `ample status [--json]` | Displays the active Proof Ladder (`C2 → C3 → C4 → C5/C5-Lite`), license status, ledger readiness, and every Ample service (`running`, `starting`, or `stopped`). |
 | `ample doctor [--json]` | Runs end-to-end health, compliance, and security diagnostics covering keys, offline license, PostgreSQL, ledger readiness, capture proxy upstream, TSA/WORM anchoring, wired harnesses, Trust Boundary checks, and Engine Lockdown (`401`/`403`) probing. |
 | `ample open` | Opens the self-hosted Ample Console (`http://127.0.0.1:8081/console`) in your default browser. |
-| `ample logs [service] [-f] [-n N]` | Streams or tails logs for `receipts`, `console`, `proxy`, `anchor`, `minio`, or `engine`. |
-| `ample start \| stop \| restart` | Starts, stops, or restarts Ample services (`--keep-engine` preserves a running inference server during restarts). |
+| `ample logs [service] [--no-follow] [-n N]` *(native)* / `./ample logs [service] [-f] [-n N]` *(Docker)* | Streams or tails logs for `receipts`, `console`, `proxy`, `anchor`, `minio`, or `engine`. Native `ample logs` follows by default (pass `--no-follow` to print and exit); Docker `./ample logs` prints recent lines by default (pass `-f` to follow). |
+| `ample start \| stop \| restart` | Starts, stops, or restarts Ample services (respects Bring-Your-Own engines; on native macOS `ample-ctl restart --keep-engine` preserves a managed inference server). |
 | `ample update [--force] [--with-setup]` | Downloads and verifies the latest signed `service-v*` release using your saved pull token, runs database migrations, and restarts services while preserving keys, license, receipts, and running engines. See [Update & uninstall](/deployment/update-and-uninstall). |
 | `ample uninstall [--purge-data] [--drop-db]` | Stops Ample services, restores `*.ample.bak` agent harness configs, and removes Ample runtime files while **preserving** keys, license, and receipts by default (pass `--purge-data` to delete the installation directory completely). |
 | `ample setup [flags]` | Interactive 5-step setup wizard: BYO-engine or managed engine, automatic agent harness wiring with `*.ample.bak` backups, `C3` TSA, `C4` WORM S3 / S3-compatible Object Lock or local MinIO/RustFS, Console admin bootstrap, and health check. |
@@ -40,7 +40,7 @@ Packaged in `ample-receipts-service` (`0.8.0`) and the Model Proof wheel (`ample
 | [`ample-mlx-server <fingerprint\|launch\|canary>`](/verification/model-proof) | Fail-closed Apple Silicon MLX inference launcher that hashes weights (and optional LoRA adapters), emits a signed startup `LoadRecord`, captures per-call activation proofs, and runs deterministic canary checks. |
 | [`ample-llama-server <launch\|fingerprint\|ingest-toploc>`](/verification/model-proof) | Fail-closed `llama.cpp` launcher that hashes GGUF model files, records a signed `C5-Lite` `LoadRecord`, and ingests optional per-call TOPLOC sidecars for `C5`. |
 | [`ample-ollama <fingerprint\|launch\|canary\|verify-running>`](/verification/model-proof) | Fail-closed Ollama `C5-Lite` wrapper that verifies on-disk model blobs via SHA-256, writes a signed `LoadRecord`, checks the running model digest, and runs deterministic canary checks. |
-| [`ample-splash <fingerprint\|launch\|canary>`](/verification/model-proof) | Fail-closed Splash (Inco AI) `C5-Lite` launcher that hashes model weights (and optional draft model weights), stages Hugging Face caches cleanly, enforces offline loading, and runs canary checks. |
+| [`ample-splash <fingerprint\|launch\|canary\|ingest-toploc>`](/verification/model-proof) | Fail-closed Splash (Inco AI) `C5-Lite` launcher that hashes model weights (and optional draft model weights), stages Hugging Face caches cleanly, enforces offline loading, runs canary checks, and ingests authenticated target-verified TOPLOC dumps. |
 
 Check live service health and Proof Ladder coverage, or run a full offline bundle check:
 
@@ -52,7 +52,7 @@ ample doctor --json
 Verify an exported audit bundle offline with pinned keys:
 
 ```bash
-ample verify bundle ./audit-bundle --ledger-keys ./ledger-public.json --client-keys ./client-keys.json
+ample verify bundle ./audit-bundle --keys ./ledger-public.json --client-keys ./client-keys.json
 ```
 
 ### `ample setup` scriptable flags (`install.sh` / native CLI)
@@ -145,7 +145,7 @@ ample-receipts handover --dir ./ample-client --out ./auditor-handover
 | `python -I -m ample_receipts.history.purge [--ttl-days N] [--dry-run] [--limit N] [--live-database]` | Purges expired searchable history payloads (`created_at < now - TTL`) and unreferenced `>256 KiB` blobs while keeping immutable ledger tables `INTACT`. See [Console & history](/deployment/console-and-history). |
 | [`python -I -m ample_receipts.support bundle --live-database --out FILE [--journal-days 7]`](/releases/support-policy) | Produces a zero-secret `0600` JSON diagnostic bundle for support (default `7` days, range `1..90`). |
 | [`sudo receipts-kit <subcmd>`](/deployment/ubuntu-vm-kit) | All 25 Ubuntu 24.04 VM kit operational commands. |
-| [`<prefix>/bin/ample-ctl <subcmd>`](/deployment/macos) | Native macOS Apple Silicon (`arm64`) service control wrapper (`version`, `init-keys`, `db-upgrade`, `ledger-open`, `check`, `start`, `stop`, `status`, `anchor`, `engine`). |
+| [`<prefix>/bin/ample-ctl <subcmd>`](/deployment/macos) | Native macOS Apple Silicon (`arm64`) service control wrapper (`version`, `init-keys`, `db-upgrade`, `ledger-open`, `check`, `start`, `restart`, `stop`, `status`, `anchor`, `engine`, `minio`, `update`; `restart --keep-engine` preserves a running managed engine). |
 
 Check ledger readiness and schema version against your live PostgreSQL database:
 

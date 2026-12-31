@@ -40,11 +40,16 @@ kubectl -n ample-receipts create secret generic ample-receipts-license \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-### 2. Verify signed OCI container images with Cosign
+### 2. Resolve and verify signed OCI container images with Cosign
 
-Release images (`0.8.0+`) are signed keyless with Cosign by GitHub Actions. Verify the immutable `@sha256:<digest>` for `ample-receipts-service` (and `ample-receipts-proxy` if deploying the proxy) before rollout:
+Release images (`0.8.0+`) are signed keyless with Cosign by GitHub Actions. First resolve each tag's immutable `@sha256:<digest>` (using `docker buildx imagetools inspect` after `docker login registry.ample.isrm.ai -u ample`, or `crane digest`), then verify with `cosign verify` before rollout:
 
 ```bash
+# Resolve immutable digests for the current tags:
+docker buildx imagetools inspect registry.ample.isrm.ai/ample/ample-receipts-service:0.8.0
+docker buildx imagetools inspect registry.ample.isrm.ai/ample/ample-receipts-proxy:0.8.0
+docker buildx imagetools inspect docker.io/library/postgres:16
+
 cosign verify \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   --certificate-identity-regexp '^https://github\.com/AbeerRao/Ample/\.github/workflows/(build-docker-images\.yml@refs/tags/service-v|publish-llama-toploc-docker\.yml@refs/tags/plugin-llama-toploc-v)' \
@@ -58,9 +63,21 @@ cosign verify \
 
 Stop immediately if `cosign verify` fails.
 
-### 3. Install with `values-pilot.yaml` (recommended first deploy)
+### 3. Pre-create required Secrets & ConfigMaps and install (`values-pilot.yaml`)
 
-Start with `examples/values-pilot.yaml`, which runs with zero external operator CRDs (single-replica API, bundled in-cluster PostgreSQL 16 StatefulSet, local `C3` directory anchoring, and required offline license Secret). Pre-create the tenant Secrets and ConfigMaps referenced by your values file (`secrets.runtimeSecret`, `secrets.bootstrapSecret`, `secrets.publicKeysConfigMap`, `tsa.certConfigMap`, and `postgresql.inCluster.superuserSecret`), then install with `--wait --wait-for-jobs`:
+Start with `examples/values-pilot.yaml`, which runs with zero external operator CRDs (single-replica API, bundled in-cluster PostgreSQL 16 StatefulSet, local `C3` directory anchoring, and required offline license Secret). Pre-create the five required Secrets and ConfigMaps with these exact key names:
+
+| Kubernetes object (`values.yaml` key) | Type | Required key(s) inside the object |
+|---|---|---|
+| `ample-receipts-runtime` (`secrets.runtimeSecret`) | Secret | `ledger.key` (Ed25519 signing key), `api-keys.json` (`ample.receipts-tenant-api-keys.v1`), `pgpass` (libpq format `host:port:db:user:pass`) |
+| `ample-receipts-bootstrap` (`secrets.bootstrapSecret`) | Secret | `admin.pgpass` (libpq format for bootstrap admin role; must be a separate Secret from `runtimeSecret`) |
+| `ample-receipts-public-keys` (`secrets.publicKeysConfigMap`) | ConfigMap | `ledger-public.json` (`ample.ledger-public-keys.v1` matching `ledger.key`) |
+| `ample-receipts-tsa-cert` (`tsa.certConfigMap`) | ConfigMap | `tsa-signing.der` (pinned RFC 3161 TSA DER certificate from `ample_receipts.anchor_service tsa-pin`) |
+| `ample-receipts-pg-init` (`postgresql.inCluster.superuserSecret`) | Secret | `POSTGRES_PASSWORD` (in-cluster PostgreSQL superuser password, no trailing newline; omit for `postgresql.mode: "external"`) |
+
+*(If `proxy.enabled: true`, also create `ample-receipts-proxy-creds` with keys `salt-key.json`, `client-signing-key.json`, and `tenant.token`. If using `anchor.destination: "bucket"` without workload identity, create `ample-receipts-bucket-creds` with `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`.)*
+
+Then install with `--wait --wait-for-jobs`:
 
 ```bash
 helm upgrade --install ample ./ample-receipts \
@@ -98,7 +115,7 @@ helm upgrade --install ample ./ample-receipts \
 - **Observability:** `metrics.enabled` (defaults to `false` in Helm; set `true` to expose Bearer-authenticated `GET /metrics`), `metrics.serviceMonitor.authorization` (`type: Bearer`, `credentials: {name, key}`).
 - **Offline licensing:** `license.enabled`, `license.required` (fails closed in Helm if `true` without `secretName` or ESO sync), `license.secretName` (mounted read-only `0440` as a directory at `/etc/ample-receipts/license` without `subPath` so Kubernetes Secret updates hot-reload automatically; production Ed25519 licensing public keys are embedded in the image).
 - **Built-in Model Proof (`modelProof`):** `modelProof.enabled: false`, `modelProof.engine` (`sglang`, `vllm`, `unsloth`, `llama.cpp`, `ollama`, `mlx`, or `splash`). Enabling it wires `--model-proof` on `receipts-proxy` and renders the Linux engine-hook initContainer ConfigMap (`AMPLE_LOAD_RECORD_*`, host-key Secret, load-records volume). For hybrid clusters fronting macOS Apple Silicon hosts, set `modelProof.engine: "mlx"` (or `"splash"`) with `modelProof.hybridMetadataOnly: true`.
-- **Searchable History & Blobs (`history`):** `history.storePayloads: true` on fresh installs (set `false` for strict zero-plaintext commitments-only mode), `history.blobBackend` (`local_fs` or `s3`), `history.blobDir`, `history.s3Bucket`, and `history.persistence.enabled: true`.
+- **Searchable History & Blobs (`history`):** `history.storePayloads: true` on fresh installs (set `false` for strict zero-plaintext commitments-only mode), `history.blobBackend` (`local_fs` or `s3`), `history.blobDir`, `history.s3Bucket`, and `history.persistence.enabled: false` by default (set `true` with a `ReadWriteMany` StorageClass — or use `blobBackend: "s3"` — when persisting `>256 KiB` attachments across API and Console pods). To enable automatic payload TTL, add `AMPLE_HISTORY_PAYLOAD_TTL_DAYS` under `console.extraEnv`.
 - **Self-hosted Console (`console`):** `console.enabled: true`, `console.port: 8081`, `console.authMode` (`local` or `proxy_header` with fail-closed `console.trustedProxy.cidrs`), and `console.backgroundIntegrityCheck: false` (off by default).
 - **Proxy (`proxy`):** `proxy.enabled`, `proxy.mode` (`deployment` or `sidecar`), `proxy.image` (immutable digest required), `proxy.storeHistory: true`, and `proxy.extraEnv`.
 

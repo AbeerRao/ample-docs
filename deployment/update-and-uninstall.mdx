@@ -14,8 +14,8 @@ On native `install.sh` (macOS and Ubuntu) and Docker Compose Kit installs, the `
 | `ample status [--json]` | Displays your active Proof Ladder (`C2 -> C3 -> C4 -> C5`/`C5-Lite`), license validity & remaining days, chain status, and service health. |
 | `ample open` | Opens your self-hosted Ample Console (`http://127.0.0.1:8081`) in your default browser (native installs). |
 | `ample doctor [--json]` | Checks keys, file permissions, license expiry, PostgreSQL/ledger readiness, proxy upstream lockdown, `C3`/`C4` anchoring, and harness wiring. |
-| `ample logs [service] [-f] [-n 80]` | Shows or follows logs for `receipts`, `console`, `proxy`, `anchor`, `minio`, or `engine`. |
-| `ample start \| stop \| restart` | Starts, stops, or restarts services. On native installs, `ample restart --keep-engine` restarts Ample without unloading a warm local LLM. |
+| `ample logs [service] [--no-follow] [-n 80]` *(native)* / `./ample logs [service] [-f] [-n 80]` *(Docker)* | Shows or follows logs for `receipts`, `console`, `proxy`, `anchor`, `minio`, or `engine`. Native `ample logs` follows by default (pass `--no-follow` to print and exit); Docker `./ample logs` prints recent lines by default (pass `-f` to follow). |
+| `ample start \| stop \| restart` | Starts, stops, or restarts services (respects Bring-Your-Own engines; on native macOS, use `ample-ctl restart --keep-engine` to restart Ample without unloading a warm managed local LLM). |
 | `ample setup` | Re-runs the interactive setup wizard to switch engines, wire harnesses, or move `C4` anchoring to off-host S3 Object Lock. |
 | `ample setup --undo-harnesses` | Restores backed-up (`*.ample.bak`) agent harness configs cleanly (native installs). |
 
@@ -27,19 +27,19 @@ Database migrations are **forward-only**. Always take a verified backup of Postg
 
 <Tabs>
   <Tab title="Native install.sh (macOS & Ubuntu)">
-    On macOS:
+    On macOS (or user-scoped Ubuntu `~/.local/ample` installs):
 
     ```bash
     ample update
     ```
 
-    On Ubuntu (`/opt/ample` requires `sudo`):
+    On root-installed Ubuntu (`/opt/ample` requires `sudo`):
 
     ```bash
     sudo ample update
     ```
 
-    `ample update` reuses your saved pull token (`<prefix>/etc/keys/pull.token`, `0600`), verifies the signed release with ISRM Labs' pinned OpenSSH key and `SHA256SUMS.sig`, upgrades wheels and wrappers in place, runs `db-upgrade`, and restarts services with `--keep-engine` without touching keys, `license.json`, or receipts.
+    `ample update` reuses your saved pull token (`<prefix>/etc/keys/pull.token`, `0600`), verifies the signed release with ISRM Labs' pinned OpenSSH key and `SHA256SUMS.sig`, upgrades wheels and wrappers in place, runs `db-upgrade`, and restarts services while preserving keys, `license.json`, receipts, and running engines.
 
     Useful flags:
     - `ample update --force` — reinstall the current version even if already up to date.
@@ -97,17 +97,18 @@ When your subscription renews, download the new `ample-license.json` from **Over
 
     ```bash
     install -m 600 ~/Downloads/ample-license.json "$HOME/Library/Application Support/Ample/etc/license.json"
-    ample restart --keep-engine
+    ample-ctl restart --keep-engine
     ample status
     ```
 
-    Ubuntu Linux (`/opt/ample/etc/license.json`, mode `0600`):
+    Ubuntu Linux (user install under `~/.local/ample/etc/license.json`, or `/opt/ample/etc/license.json` with `sudo`):
 
     ```bash
-    sudo install -m 600 ~/Downloads/ample-license.json /opt/ample/etc/license.json
-    sudo ample restart --keep-engine
+    install -m 600 ~/Downloads/ample-license.json "$HOME/.local/ample/etc/license.json"
+    ample restart
     ample status
     ```
+    *(For root `/opt/ample` installs, run `sudo install -m 600 ~/Downloads/ample-license.json /opt/ample/etc/license.json && sudo ample restart`.)*
   </Tab>
   <Tab title="Docker Compose">
     Update `AMPLE_LICENSE_B64` in `.env` with the new base64-encoded license (`base64 -w0 ~/Downloads/ample-license.json` on Linux, or `base64 -i ~/Downloads/ample-license.json | tr -d '\n'` on macOS), force `ample-init` to overwrite `/var/lib/ample/etc/license.json` once, then verify:
@@ -120,10 +121,11 @@ When your subscription renews, download the new `ample-license.json` from **Over
     *(If using `docker-compose.secrets.yml` or `AMPLE_LICENSE_SOURCE_FILE`, replace the mounted license file at mode `0400` owned by `10001:10001` and run `AMPLE_LICENSE_FORCE_REFRESH=true docker compose up -d`.)*
   </Tab>
   <Tab title="Ubuntu receipts-kit">
-    Replace `/etc/ample-receipts/license/ample-license.json` at mode `0440` (readable by the service group):
+    Replace `/var/lib/ample-receipts/<tenant>/license.json` owned by `root:receipts` at mode `0440`:
 
     ```bash
-    sudo install -m 440 ~/Downloads/ample-license.json /etc/ample-receipts/license/ample-license.json
+    sudo install -o root -g receipts -m 440 ~/Downloads/ample-license.json /var/lib/ample-receipts/<tenant>/license.json
+    sudo receipts-kit restart
     sudo receipts-kit status
     ```
   </Tab>
@@ -181,13 +183,18 @@ When your subscription renews, download the new `ample-license.json` from **Over
     </Warning>
   </Tab>
   <Tab title="Ubuntu receipts-kit">
-    Export any final audit bundles and take an encrypted backup first, then stop and disable the tenant `systemd` units and remove the nginx site symlink (leaving `/etc/ample-receipts`, `/var/lib/ample-receipts`, and PostgreSQL intact until you explicitly purge them):
+    Export any final audit bundles and take an encrypted backup first, then stop and disable all tenant `systemd` services and timers and remove the tenant's nginx site symlink (for example `ample-receipts-default` for tenant `default`, or `ample-receipts-<tenant>`), leaving `/etc/ample-receipts`, `/var/lib/ample-receipts`, and PostgreSQL intact until you explicitly purge them:
 
     ```bash
     sudo receipts-kit export /root/final-export
     sudo receipts-kit backup
-    sudo systemctl disable --now ample-receipts@<tenant>.service ample-console@<tenant>.service ample-anchor@<tenant>.service
-    sudo rm -f /etc/nginx/sites-enabled/ample-receipts
+    sudo systemctl disable --now \
+      ample-receipts@<tenant>.service \
+      ample-console@<tenant>.service \
+      ample-anchor@<tenant>.service \
+      ample-receipts-backup@<tenant>.timer \
+      ample-receipts-monitor@<tenant>.timer
+    sudo rm -f /etc/nginx/sites-enabled/ample-receipts-<tenant>
     sudo systemctl reload nginx
     ```
   </Tab>

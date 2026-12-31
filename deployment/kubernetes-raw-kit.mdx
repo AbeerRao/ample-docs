@@ -44,7 +44,12 @@ Assemble a hash-verified build context from an unpacked `ample-receipts-service-
   --tag registry.example.com/ample-receipts-service:0.8.0 \
   --out ./build-ctx
 
-docker build -f ./build-ctx/Containerfile -t registry.example.com/ample-receipts-service:0.8.0 ./build-ctx
+WHEEL_FILE="$(basename ./build-ctx/ample_receipts_service-*.whl)"
+docker build \
+  -f ./build-ctx/Containerfile \
+  --build-arg WHEEL_FILE="${WHEEL_FILE}" \
+  -t registry.example.com/ample-receipts-service:0.8.0 \
+  ./build-ctx
 docker push registry.example.com/ample-receipts-service:0.8.0
 ```
 
@@ -58,13 +63,9 @@ Copy `deploy/receipts-k8s/k8s-values.toml.example` to `./k8s-values.toml`, set y
   --out ./secrets-out
 
 bash ./secrets-out/kubectl-apply-secrets.sh
-
-kubectl -n ample-receipts create secret generic ample-receipts-license \
-  --from-file=ample-license.json="$HOME/Downloads/ample-license.json" \
-  --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-Also create your pinned TSA certificate ConfigMap (`tsa.cert_configmap`, key `tsa-signing.der`), plus `postgresql.sslrootcert_configmap` (external Postgres mode) and `anchor.bucket.credentials_secret` (when using S3 Object Lock without workload identity). Save `./secrets-out/ledger-public.json` out of band for auditors and never commit `./secrets-out`.
+*(Note: `deploy/receipts-k8s/` does not render an `ample-receipts-license` volume mount — for commercial offline-licensed clusters, use **`helm template`** above instead.)* Also create your pinned TSA certificate ConfigMap (`tsa.cert_configmap`, key `tsa-signing.der`), plus `postgresql.sslrootcert_configmap` (external Postgres mode) and `anchor.bucket.credentials_secret` (when using S3 Object Lock without workload identity). Save `./secrets-out/ledger-public.json` out of band for auditors and never commit `./secrets-out`.
 
 ### 3. Validate, render, and apply manifests
 

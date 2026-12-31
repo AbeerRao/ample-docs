@@ -395,7 +395,7 @@ curl -fsS \
         "public_key": "d4e5f6...64-hex"
       }
     ],
-    "schema": "ample.public-keys.v1"
+    "schema": "ample.ledger-public-keys.v1"
   },
   "trust_anchor": false
 }
@@ -410,6 +410,7 @@ curl -fsS \
   "request_body": "{\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}]}",
   "response_body": "{\"choices\":[{\"message\":{\"content\":\"Hi there.\"}}]}",
   "part_salts": {
+    "reported_model": "aabbccddeeff0011...64-hex",
     "request_body": "0123456789abcdef...64-hex",
     "response_body": "fedcba9876543210...64-hex"
   }
@@ -426,7 +427,7 @@ curl -fsS \
 }
 ```
 
-If the supplied bytes and `part_salts` do not reproduce the committed digests already sealed in the immutable ledger, storage is refused with `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}`.
+Every submitted statement part (`request_body`, `response_body`, `reported_model`, `parsed_answer`, `usage`, `tool_calls`, `tool_results`, `upstream`, `request_head`, `response_head`, `upstream_request_id`) must have its matching salt in `part_salts`; if any supplied part does not reproduce the committed digest already sealed in the immutable ledger, storage is refused with `422 {"error":"PAYLOAD_COMMITMENT_MISMATCH"}`. Optional `reasoning` text is stored for Console display without commitment verification by `/v1/history/payloads` (verify reasoning commitments independently via `receipts-proxy reasoning-verify`).
 
 ## 04 Refusal reason tokens
 
@@ -483,8 +484,7 @@ Configuration is read strictly from environment variables (never CLI `argv`) so 
 | Variable | Required | Default / notes |
 |---|---|---|
 | `AMPLE_RECEIPTS_LICENSE_FILE` | Commercial: Yes | Absolute path to offline Ed25519-signed `ample-license.json` (`ample.license.v1`). |
-| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | No | `false` in source/dev runs; commercial release wheels and installers enforce offline licensing (`true`) by default and fail closed on missing, invalid, or expired licenses. |
-| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | No | Optional override; commercial `0.8.0` builds embed ISRM Labs' production license public keys automatically. |
+| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | No | `false` in source/dev runs; commercial release wheels and installers enforce offline licensing (`true`) by default and fail closed on missing, invalid, or expired licenses. *(ISRM Labs' production licensing public keys are embedded directly inside the `0.8.0` binary.)* |
 
 ### Searchable History & TTL
 

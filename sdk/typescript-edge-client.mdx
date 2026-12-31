@@ -7,6 +7,19 @@ description: "Zero-plaintext TypeScript client for Cloudflare Workers, Deno, Ver
 
 Its runtime uses **zero Node built-ins** and requires **zero `nodejs_compat` flags** — it relies solely on standard Web Crypto (`crypto.subtle`), `fetch`, `TextEncoder`, and `crypto.randomUUID()`, with `@noble/ed25519` inlined into the single-file edge bundle.
 
+## Cloud / Edge + Self-Hosted Docker Recipe (5-minute overview)
+
+Because edge runtimes (Cloudflare Workers, Lovable, Vercel Edge, Deno) have no persistent disk or local sidecar proxy, Ample splits cleanly into two halves:
+
+1. **Your self-hosted Ample backend (Docker Compose on GCE, AWS EC2, or a Linux VM):** Runs `ample-receipts-service`, PostgreSQL 16, `ample-console`, and `ample-anchor` behind HTTPS (for example Caddy on a GCE VM — see [Docker Compose Kit](/deployment/docker-compose) and [GCP deployment guide](/deployment/gcp)).
+2. **Your Edge app (`ample-receipts-client`):** Computes salted commitments in memory and posts zero-plaintext statements over HTTPS to your backend inside `ctx.waitUntil(...)`.
+
+<Warning>
+  **Two GCP caveats to know upfront:**
+  - **Do not deploy `ample-receipts-service` on Cloud Run** — use a stateful GCE VM (Docker Compose + Caddy) or GKE because Ample requires a persistent single-writer anchor supervisor and PostgreSQL ledger.
+  - **Do not use GCS Bucket Lock for `C4` WORM anchoring** — Google Cloud Storage's S3 XML interoperability API does not implement S3 Object Lock `COMPLIANCE`. Use AWS S3, Wasabi, Backblaze B2, or off-host MinIO for `C4`. See [Google Cloud Platform (GCE & GKE)](/deployment/gcp).
+</Warning>
+
 ## Install & bundle delivery
 
 `ample-receipts-client` (`0.1.0`, Apache-2.0) is published on **npm** (`npm install ample-receipts-client`) and as a **signed, self-serve release archive** (`edge-client-v0.1.0`) on [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (no pull token required):
@@ -80,19 +93,32 @@ Its runtime uses **zero Node built-ins** and requires **zero `nodejs_compat` fla
 
 ## One-time key generation & introduction (`ample-ts-init`)
 
-Generate an Ed25519 client signing key and 32-byte tenant `SaltKey` once from a trusted admin workstation with Node.js 20+, introduce the public key to your `ample-receipts-service`, and store the secrets in your edge runtime's secret manager.
+First obtain a tenant bearer token (`./api.token`) from your self-hosted Ample backend:
+- **Docker Compose (default tenant `default`):** Extract the default token (`docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/tenant.token > ./api.token && chmod 600 ./api.token`) — or mint a least-privilege scoped token (`--scope statements:write --scope history:write`) following [Docker Compose: Mint scoped API tokens](/deployment/docker-compose#2-mint-least-privilege-scoped-api-tokens).
+- **Ubuntu `receipts-kit`:** Run `sudo receipts-kit api-key edge-app ./api.token && chmod 600 ./api.token`.
 
-Run `npx ample-ts-init` (included in the npm package) — or `node ./ample-receipts-edge-0.1.0/ample-ts-init.mjs` directly from the signed release archive with zero `npm install`:
+Next, generate an Ed25519 client signing key and 32-byte tenant `SaltKey` once from a trusted admin workstation with Node.js 20+, introduce the public key to your `ample-receipts-service`, and store the secrets in your edge runtime's secret manager.
+
+Run `npx ample-ts-init` (included in the npm package) — or `node ./ample-receipts-edge-0.1.0/ample-ts-init.mjs` directly from the signed release archive with zero `npm install` (use `--tenant default` and your root HTTPS URL `https://receipts.example.com` for GCE Docker + Caddy, or `https://receipts.example.com/receipts/t/<tenant>/` with a trailing slash for Ubuntu `receipts-kit` nginx):
 
 ```bash
 npx ample-ts-init \
-  --tenant acme-eu \
-  --service-url https://receipts.example.com/receipts/t/acme-eu/ \
+  --tenant default \
+  --service-url https://receipts.example.com \
   --api-key-file ./api.token \
   --out ./ample-keys
 ```
 
 *(If using the air-gapped signed archive instead of npm, replace `npx ample-ts-init` with `node ./ample-receipts-edge-0.1.0/ample-ts-init.mjs`.)*
+
+Extract the two 64-character hex secrets from `./ample-keys/` into your Worker/edge secret manager (never commit `./ample-keys/` to git; keep `./ample-keys/client-keys.json` to hand to auditors out of band):
+
+```bash
+# Example: upload hex secrets directly to Cloudflare Workers without printing them to terminal history
+node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync("./ample-keys/client-signing-key.json","utf8")).private_key)' | npx wrangler secret put AMPLE_CLIENT_PRIVATE_KEY
+node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync("./ample-keys/salt-key.json","utf8")).salt_key)' | npx wrangler secret put AMPLE_SALT_KEY
+cat ./api.token | tr -d '\r\n' | npx wrangler secret put AMPLE_API_KEY
+```
 
 What `ample-ts-init.mjs` does:
 - Generates a fresh Ed25519 client key pair and 32-byte tenant `SaltKey`.
@@ -121,7 +147,9 @@ What `ample-ts-init.mjs` does:
 `recordTurn()` computes all 11 `schema_version: "2"` part commitments (`request_body`, `request_head`, `upstream`, `response_body`, `response_head`, `upstream_request_id`, `parsed_answer`, `reported_model`, `usage`, `tool_calls`, `tool_results`) with per-part HKDF-SHA256 salts **strictly in memory**, folds them into an RFC 9162 Merkle root, and signs the canonical statement with Ed25519. Plaintext never enters `POST /v1/statements`.
 
 ```ts
-import { AmpleEdgeClient } from "./vendor/ample-receipts-edge.mjs";
+import { AmpleEdgeClient } from "ample-receipts-client";
+// Or if vendored from the air-gapped archive:
+// import { AmpleEdgeClient } from "./vendor/ample-receipts-edge.mjs";
 
 export interface EdgeEnv {
   OPENAI_API_KEY: string;
@@ -206,8 +234,12 @@ Key `recordTurn()` guarantees:
 <Note>
   **Expected latency & `result.seq` vs. ledger sequence:**
   - **Overhead:** Local HKDF-SHA256 hashing, Ed25519 signing, and submission take **~5–20 ms** inside the same VPC or host, plus cross-region RTT when calling from an edge POP. Wrapping `recordTurn()` in `ctx.waitUntil(...)` with `timeoutMs: 7_000` keeps user-facing response latency completely unaffected.
-  - **`result.seq` vs. ledger `seq`:** `result.seq` is the **client's per-instance sequence number** — in default ephemeral edge mode (without a `SequenceStore`), every invocation starts a fresh `instance_id` and returns `result.seq === 1`. The **global append-only ledger sequence number** assigned by `ample-receipts-service` lives inside the returned acknowledgement: `JSON.parse(result.ack).link.seq`.
+  - **`result.seq` vs. ledger `seq`:** `result.seq` is the **client's per-instance sequence number** — in default ephemeral edge mode (without a `SequenceStore`), every invocation starts a fresh `instance_id` and returns `result.seq === 1`. The **global append-only ledger sequence number** assigned by `ample-receipts-service` lives inside the returned acknowledgement: `result.ack ? JSON.parse(result.ack).link.seq : null`.
 </Note>
+
+### Collecting `held-acks.jsonl` for independent offline auditors
+
+Because edge runtimes have no local SQLite spool, archive each non-null `result.ack` string (which is already a canonical single-line `ample-call-ack-v1` JSON string) to durable storage outside your receipts service (for example a Cloudflare R2/KV log sink, S3 log bucket, or your application database) and export one `ack` string per line into `held-acks.jsonl`. Hand `held-acks.jsonl` together with `./ample-keys/client-keys.json` and your pinned `ledger-keys.json` to an external auditor so they can run `ample_replay.verify bundle --keys ... --client-keys ... --held-acks ./held-acks.jsonl` and detect any silent ledger deletion or rewrite.
 
 ### Opt-in payload upload (`storePayload` / `uploadHistoryPayload`)
 
@@ -248,6 +280,13 @@ const durableSequenceStore: SequenceStore = {
 Control rooms, policy gateways, and approval services can inspect live receipt status and bind zero-plaintext policy verdicts (`ample-verdict-commitment-v1`) directly to a receipt:
 
 ```ts
+const turn = await ample.recordTurn({
+  request: { method: "POST", url: upstreamUrl, headers: { "content-type": "application/json" }, body: serializedRequestBody },
+  response: { status: upstreamResp.status, headers: upstreamResp.headers, body: responseBodyText },
+  runId: "run-42",
+  stepIndex: 1,
+});
+
 // 1. Live C2 status check (GET /v1/attestation/verify)
 const verified = await ample.verifyAttestation({ statementId: turn.statementId });
 
@@ -292,7 +331,7 @@ Statements emitted by `ample-receipts-client` (`schema_version: "2"`, `capture_b
 | `client.verifyAttestation(query)` | Queries `GET /v1/attestation/verify` for live `C2`, anchor, model-proof, and verdict status (`trust_anchor: false`). |
 | `client.pollAttestationEvents(opts)` | Streams ordered `RECEIPT_ACKED` / `VERDICT_COMMITTED` events from `GET /v1/attestation/events`. |
 | `client.submitVerdict(input)` | Hashes and binds a zero-plaintext `ALLOW` / `DENY` / `ESCALATE` policy verdict (`ample-verdict-commitment-v1`). |
-| `client.introduceClientKey()` / `rotateClientKey()` | Programmatic client-key introduction and rotation from any JS runtime. |
+| `client.introduceClientKey()` / `rotateClientKey(newPrivateKey)` | Programmatic client-key introduction and rotation from any JS runtime. |
 | `InMemorySequenceStore` / `SequenceStore` | Optional contiguous per-instance sequence chaining across invocations. |
 | `SaltKey`, `generateClientKeyPair`, `signStatement`, `checkReveal`, `contentRoot`, `jcsEncode` | Low-level cryptographic, commitment, Merkle, and restricted-JCS primitives for custom tooling. |
 

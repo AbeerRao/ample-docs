@@ -1,125 +1,154 @@
 ---
-title: "2-Minute Offline Auditor Kit"
-description: "Run a zero-network verification of intact and 1-byte tampered call-receipt bundles, tool-execution records, and offline HTML reports."
+title: "Offline Auditor Guide & 2-Minute Kit"
+description: "External auditor guide: what files to request, how to verify receipt bundles offline (C1–C4), how to verify what the AI actually said via Selective Reveal, and a 2-minute intact vs. tampered sample kit."
 ---
 
 <div className="ample-hero">
   <img src="/images/steps_1.jpg" alt="Ample abstract disc render on obsidian background" />
   <div className="ample-hero-body">
-    <div className="ample-hero-label">04 &nbsp; Auditor quickstart</div>
-    <div className="ample-hero-title">Verify an Ample audit package offline in under 2 minutes</div>
+    <div className="ample-hero-label">04 &nbsp; For External Auditors</div>
+    <div className="ample-hero-title">Verify an Ample audit package offline</div>
     <p className="ample-hero-lead">
-      A self-contained, zero-network verification walkthrough exercising intact C3 + held-ack + genesis-pin bundles, deterministic 1-byte tamper detection, and multi-step agent-run tool proof verification using Python's standard library only.
+      Check ledger integrity (C1–C4), verify what an AI model actually said on a specific call, and generate a standalone HTML audit report — completely offline using Python's standard library only.
     </p>
   </div>
 </div>
 
-## Install the offline verifier
+<Note>
+  **Read this first:** Ample receipt bundles contain **ZERO AI prompts or answers by design** — only salted SHA-256 hashes and cryptographic signatures. **Part 1** below verifies that the ledger log has not been edited, reordered, or deleted (`C1`–`C4`). **Part 2** verifies **what the AI actually said** for a specific call using a **Selective Reveal** package (`ample_replay.verify.audit`). Unfamiliar with a term? See the [Glossary](/reference/glossary).
+</Note>
 
-The standalone verifier (`ample-receipts-verifier`, Apache-2.0) has **zero third-party runtime dependencies** and makes zero network requests.
+## Files to request from the organization
 
-- **Current signed release (`0.8.0`, recommended — includes `auditor-kit/`):** Download and verify `verifier-v0.8.0` from [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (see Option B below) and install `./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl` offline.
-- **Public PyPI (`0.8.0`):** Install directly via `pip install ample-receipts-verifier==0.8.0`.
-- **Service hosts (`0.8.0`):** On hosts where `ample-receipts-service` (`0.8.0`) is installed, the exact same verifier is already available as `ample verify ...` (and `auditor-kit/` ships inside `ample-receipts-service-0.8.0.tar.gz`).
+Never trust keys bundled inside the zip alone — obtain the public keys and optional anchors out of band from the organization (or your own independent bucket/pin):
 
-## Option A: Verify a real bundle exported from your Ample install (runnable today)
+| Audit goal | Files to request | Required? |
+|---|---|---|
+| **Part 1 — Verify ledger & client signatures (`C2`)** | `bundle/` (exported `ample-receipt-bundle-v1` directory), `ledger-keys.json` (service public keys), `client-keys.json` (customer client public keys) | **Mandatory** *(omitting `--client-keys` drops every call receipt to `NONE`)* |
+| **Part 1 — Upgrade to `C3` / `C4` & deletion detection** | `held-acks.jsonl` (client's saved acknowledgements), `tsa-cert.der` (pinned RFC 3161 TSA cert), `genesis-pin.json` (first-checkpoint pin from an earlier audit), `bucket-listing/` (your independent WORM bucket listing) | **Optional** (needed for `C3` / `C4` and anti-deletion checks) |
+| **Part 2 — Read & verify what the AI actually said** | Selective Reveal package for the call in question: `receipt.txt`, `<part>.bin` (e.g., `response_body.bin` or `parsed_answer.bin`), and `<part>.salt` | **Required only to read plaintext** for a specific call |
 
-Export a zero-plaintext `ample-receipt-bundle-v1` directly from your running Ample deployment, copy your out-of-band `ledger-public.json`, and run the offline verifier to generate an HTML audit report.
+## Install the offline verifier (1 command)
 
-### 1. Export a bundle and pinned ledger keys
+`ample-receipts-verifier` (Apache-2.0) requires Python `3.12+`, has **zero third-party runtime dependencies**, and makes zero network requests:
 
-<Tabs>
-  <Tab title="Docker Compose">
-    Export the bundle inside `ample-receipts`, copy it to your workstation, and extract the pinned `ledger-public.json` (or click **Export bundle** in Ample Console at `http://127.0.0.1:8081`):
+```bash
+pip install ample-receipts-verifier==0.8.0
+```
 
-    ```bash
-    docker compose exec -T ample-receipts bash -c 'AMPLE_RECEIPTS_DATABASE_URL="postgresql+psycopg://${AMPLE_DB_APP_USER}:${AMPLE_DB_APP_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" /opt/ample/venv/bin/python -I -m ample_receipts.export --out /tmp/ample-bundle --keys /var/lib/ample/keys/ledger/ledger-public.json --live-database' && docker compose cp ample-receipts:/tmp/ample-bundle ./my-bundle && docker compose exec -T ample-receipts rm -rf /tmp/ample-bundle
-    docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/ledger-public.json > ./ledger-public.json
-    ```
-  </Tab>
-  <Tab title="Ubuntu VM kit (receipts-kit)">
-    Export the tenant bundle directly with `receipts-kit` and copy the tenant's pinned ledger public keys:
+*(On hosts where `ample-receipts-service` `0.8.0` is already installed, the same verifier is available as `ample verify ...`.)*
 
-    ```bash
-    sudo receipts-kit export /tmp/my-bundle
-    sudo cp /var/lib/ample-receipts/<tenant>/keys/ledger-public.json ./ledger-public.json
-    ```
-  </Tab>
-  <Tab title="macOS / Linux native (install.sh)">
-    Source your service environment file and export a snapshot (replace `PREFIX` with `/opt/ample` on Ubuntu `install.sh` or `~/Library/Application Support/Ample` on macOS, or click **Export bundle** in Console at `http://127.0.0.1:8081`):
+<Accordion title="Air-gapped / cryptographically verified offline install (releases.ample.isrm.ai, SSHSIG)">
+  For air-gapped or strictly regulated auditor workstations, download the public signed **`verifier-v0.8.0`** archive (which also includes the pre-built `auditor-kit/` sample bundles) and verify ISRM Labs' pinned OpenSSH signing key and `SHA256SUMS.sig` **before** unpacking:
 
-    ```bash
-    PREFIX="$HOME/Library/Application Support/Ample"
-    set -a && source "$PREFIX/etc/receipts.env" && set +a && "$PREFIX/venv/bin/python" -I -m ample_receipts.export --out ./my-bundle --keys "$PREFIX/etc/keys/ledger-public.json" --live-database
-    cp "$PREFIX/etc/keys/ledger-public.json" ./ledger-public.json
-    ```
-  </Tab>
-</Tabs>
+  ```bash
+  curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
+  curl -fsSLO https://releases.ample.isrm.ai/check-release.sh
+  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/ample-receipts-verifier-0.8.0.tar.gz
+  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS
+  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS.sig
 
-### 2. Verify offline and write an HTML report
+  printf '%s  %s\n%s  %s\n' \
+    '948e8ec764eaa263c94a6ef2a064842b734f666b0554f9a351eb56af348f6543' 'release-signing-key.pub' \
+    '2035947b71b507f61b7355a0cfef6ab35d69a6d44548206431b8d3e2ccc68f0f' 'check-release.sh' \
+    | shasum -a 256 -c -
+  ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
+  tar -xzf ample-receipts-verifier-0.8.0.tar.gz
+  cmp -s SHA256SUMS ample-receipts-verifier-0.8.0/SHA256SUMS
+  sh check-release.sh ample-receipts-verifier-0.8.0 release-signing-key.pub SHA256SUMS.sig
 
-Run `ample verify bundle` (or `python3 -I -B -m ample_replay.verify bundle` on an air-gapped auditor workstation with `ample-receipts-verifier` `0.8.0` from PyPI or `releases.ample.isrm.ai`):
+  pip install --no-index --no-deps ./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl
+  ```
+</Accordion>
+
+---
+
+## Part 1: Verify ledger integrity (`C1`–`C4`)
+
+Run the verifier in isolated Python mode (`-I -B` ignores ambient site-packages and bytecode). **Always pass `--client-keys`** alongside `--keys`: without `--client-keys`, the verifier cannot check client signatures and reports every call receipt as `NONE`.
 
 ```bash
 mkdir -p /tmp/ample-audit-out
-python3 -I -B -m ample_replay.verify bundle ./my-bundle \
-  --keys ./ledger-public.json \
+python3 -I -B -m ample_replay.verify bundle ./bundle \
+  --keys ./ledger-keys.json \
+  --client-keys ./client-keys.json \
   --report /tmp/ample-audit-out/report.html
 ```
 
-To raise verified receipts from `C2` to `C3`/`C4` and check client signatures and held acknowledgements, pass your out-of-band `--client-keys ./client-keys.json`, `--held-acks ./held-acks.jsonl`, `--check-anchors --tsa-cert ./tsa-cert.der`, `--genesis-pin ./genesis-pin.json`, and `--bucket-listing ./bucket-listing`. See [Offline verifier and HTML report](/verification/offline-verifier) for the full subcommand and flag reference.
-
-## Option B: Pre-built intact/tampered sample kit (self-serve via `releases.ample.isrm.ai`)
-
-<Note>
-  **100% self-serve today:** The pre-built `auditor-kit/` fixtures (`bundle-intact/`, `bundle-tampered/`, `agent-run-reveal/`, `run-audit.sh`, and demo trust anchors) ship directly inside the public signed **`verifier-v0.8.0`** archive at [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (no pull token required) **and** inside commercial **`ample-receipts-service-0.8.0.tar.gz`** bundles on `downloads.ample.isrm.ai`. Every key, certificate, and salt in the sample kit is synthetic — in a real audit, always obtain trust anchors out of band.
-</Note>
-
-### 1. Download and verify `verifier-v0.8.0` before unpacking
-
-Fetch the pinned release signing key, `check-release.sh`, the `0.8.0` verifier archive, `SHA256SUMS`, and `SHA256SUMS.sig`:
+To verify **`C3` (independent timestamps)**, **`C4` (write-once WORM bucket)**, held acknowledgements, and genesis pinning, add the optional flags for the files you received:
 
 ```bash
-curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
-curl -fsSLO https://releases.ample.isrm.ai/check-release.sh
-curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/ample-receipts-verifier-0.8.0.tar.gz
-curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS
-curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS.sig
+python3 -I -B -m ample_replay.verify bundle ./bundle \
+  --keys ./ledger-keys.json \
+  --client-keys ./client-keys.json \
+  --held-acks ./held-acks.jsonl \
+  --check-anchors \
+  --tsa-cert ./tsa-cert.der \
+  --genesis-pin ./genesis-pin.json \
+  --bucket-listing ./bucket-listing \
+  --report /tmp/ample-audit-out/report.html
 ```
 
-Verify the SHA-256 digests of `release-signing-key.pub` and `check-release.sh` plus the detached `SSHSIG` signature **before** unpacking, then run `check-release.sh`:
+- **Exit `0`:** `verdict: INTACT` with exact receipt counts per level (`C4`, `C3`, `C2`, `C1`, `NONE`).
+- **Exit `1`:** `verdict: FINDINGS (N finding(s))`. Look up every exact finding token in [Findings and troubleshooting reference](/verification/findings-reference).
+
+## Part 2: Verify what the AI actually said (Selective Reveal)
+
+When you need to read and cryptographically verify the actual prompt, response, reasoning, or tool output for a specific call, use **`ample_replay.verify.audit`**. It runs three checks in one command:
+1. Verifies the full bundle (`bundle`) at `C2`/`C3`/`C4`.
+2. Checks that the revealed bytes (`--reveal-data-file`) and salt (`--reveal-salt-file`) match the commitment in `--reveal-receipt`.
+3. **Confirms that `--reveal-receipt` actually exists inside the verified bundle** and reached a trusted level (not `NONE`).
 
 ```bash
-printf '%s  %s\n%s  %s\n' \
-  '948e8ec764eaa263c94a6ef2a064842b734f666b0554f9a351eb56af348f6543' 'release-signing-key.pub' \
-  '2035947b71b507f61b7355a0cfef6ab35d69a6d44548206431b8d3e2ccc68f0f' 'check-release.sh' \
-  | shasum -a 256 -c -
-ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
-tar -xzf ample-receipts-verifier-0.8.0.tar.gz
-cmp -s SHA256SUMS ample-receipts-verifier-0.8.0/SHA256SUMS
-sh check-release.sh ample-receipts-verifier-0.8.0 release-signing-key.pub SHA256SUMS.sig
+python3 -I -B -m ample_replay.verify.audit \
+  --bundle ./bundle \
+  --keys ./ledger-keys.json \
+  --client-keys ./client-keys.json \
+  --held-acks ./held-acks.jsonl \
+  --reveal-receipt ./reveal/receipt.txt \
+  --reveal-part response_body \
+  --reveal-data-file ./reveal/response_body.bin \
+  --reveal-salt-file ./reveal/response_body.salt
 ```
 
-### 2. What is in the sample kit
+*(Add `--tsa-cert ./tsa-cert.der`, `--genesis-pin ./genesis-pin.json`, and `--bucket-listing ./bucket-listing` to require `C3`/`C4` anchors during the same audit run. Once `ALL PASS` exits `0`, inspect `./reveal/response_body.bin` directly — the verifier proves its exact bytes match the committed ledger receipt.)*
 
-Two key terms you will see throughout verification:
-- **`held-acks` (`held-acks.jsonl`):** Service acknowledgements saved locally by the customer's client at call time, used to prove the ledger did not silently drop or rewrite acknowledged receipts.
-- **`genesis-pin` (`genesis-pin.json`):** An immutable snapshot of the ledger's earliest TSA-timestamped checkpoint, used on later audits to detect same-key ledger restarts or genesis rewrites.
+<Warning>
+  **Do not rely on bare `reveal-call` alone during an audit.** `ample_replay.verify reveal-call` proves only that the revealed bytes match `receipt.txt` — it does **not** check whether `receipt.txt` actually exists in the verified ledger bundle. Always use **`ample_replay.verify.audit`** (or verify bundle membership explicitly) when auditing what the AI said.
+</Warning>
 
-| Artifact | Purpose |
-|---|---|
-| `bundle-intact/` | Intact 8-link zero-plaintext tenant bundle (`enterprise-audit-demo`): `KEY_INTRODUCED`, `CLIENT_KEY_INTRODUCED`, two v2 `CHAT_COMPLETIONS` agent steps, one `ample-tool-run-1` tool-execution record, `PROXY_OFFLINE` & `PROXY_RECOVERED` notices, and an RFC 3161 TSA `ANCHOR_PUBLISHED` notice. |
-| `bundle-tampered/` | Exact copy of `bundle-intact/` with a deterministic 1-byte flip in `receipts.jsonl` (`seq 3`). |
-| `agent-run-reveal/` | `ample-agent-run-manifest-2` selective reveals for v2 `tool_calls`, `tool_results`, and the tool-execution record — zero prompt or answer plaintext is revealed. |
-| `ledger-keys.json`, `client-keys.json`, `tsa-cert.der`, `held-acks.jsonl`, `genesis-pin.json` | Out-of-band pinned auditor trust anchors and held service acknowledgements. |
-| `run-audit.sh` | One-command offline verification script generating all three HTML audit reports. |
+<Accordion title="For operators: how to export the bundle and keys to hand to your auditor">
+  External auditors never run these commands — the organization's operator runs them once and hands the resulting files to the auditor out of band:
 
-### 3. Install the `0.8.0` wheel and run the sample kit
+  - **From Ample Console (easiest):** Open **03 Audit → Export bundle** to download the zero-plaintext `ample-receipt-bundle-v1` ZIP, and **02 History → click a call → Export reveal** to package a single call's Selective Reveal files.
+  - **Out-of-band `ledger-keys.json` & `client-keys.json`:**
+    - **Python SDK (`ample-receipts-client`):** Run `ample-receipts handover --dir ./receipts --out ./for-auditor` to export `ledger-keys.json`, `client-keys.json`, and `held-acks.jsonl` (zero private keys).
+    - **Docker Compose:**
+      ```bash
+      docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/ledger-public.json > ./ledger-keys.json
+      docker compose exec -T ample-proxy python3 -c 'import json; d=json.load(open("/var/lib/ample/keys/proxy/client-signing-key.json")); print(json.dumps({"schema":"ample.call-client-keys.v1","keys":[{"algorithm":"ed25519","key_id":d["key_id"],"public_key":d["public_key"]}]}, sort_keys=True))' > ./client-keys.json
+      ```
+    - **Ubuntu VM kit (`receipts-kit`):**
+      ```bash
+      sudo receipts-kit export /tmp/my-bundle
+      sudo cp /var/lib/ample-receipts/<tenant>/keys/ledger-public.json ./ledger-keys.json
+      ```
+    - **macOS / Linux native (`install.sh`):**
+      ```bash
+      PREFIX="$HOME/Library/Application Support/Ample" # or /opt/ample on Ubuntu with sudo
+      cp "$PREFIX/etc/keys/ledger-public.json" ./ledger-keys.json
+      ```
+</Accordion>
 
-Install the verified `0.8.0` verifier wheel offline from the unpacked archive (or run directly on a host where `ample verify` / `ample-receipts-service` `0.8.0` is already installed), then execute `run-audit.sh`:
+---
+
+## Try it now: 2-minute intact vs. 1-byte tampered sample kit
+
+Want to test the verifier immediately without waiting for a live organization bundle? The public signed **`verifier-v0.8.0`** archive on [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (no pull token required) includes `auditor-kit/` with synthetic `bundle-intact/`, `bundle-tampered/` (1-byte flip in `receipts.jsonl` `seq 3`), `agent-run-reveal/`, and `run-audit.sh`.
+
+1. Download and verify `verifier-v0.8.0` using the air-gapped accordion above, then run:
 
 ```bash
-pip install --no-index --no-deps ./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl
 cd ample-receipts-verifier-0.8.0/auditor-kit
 ./run-audit.sh /tmp/ample-audit-out
 ```
@@ -130,8 +159,6 @@ Expected results (completes in under 2 seconds on a laptop):
 3. **`agent-run` (`exit 0`):** `run run-q1-auditor-kit-001: steps 2 tool-receipts 1 unplaced 0` and `result: DEFECTS 0 NOTES 0`. Writes `report-agent-run.html`.
 
 ### Manual sample-kit commands
-
-Run the intact bundle check directly in isolated Python mode (`-I -B` ignores ambient site-packages and bytecode):
 
 ```bash
 python3 -I -B -m ample_replay.verify bundle ./bundle-intact \
@@ -144,9 +171,7 @@ python3 -I -B -m ample_replay.verify bundle ./bundle-intact \
   --report /tmp/ample-audit-out/report-intact.html
 ```
 
-To verify the tampered bundle (`FINDINGS`, exit `1`), run the same command targeting `./bundle-tampered` and `--report /tmp/ample-audit-out/report-tampered.html`.
-
-To walk the multi-step agent run with tool-execution record verification (`DEFECTS 0`), replace `bundle` with `agent-run` and add `--run` and `--manifest`:
+To verify the tampered bundle (`FINDINGS`, exit `1`), target `./bundle-tampered` and `--report /tmp/ample-audit-out/report-tampered.html`. To walk the multi-step agent run (`DEFECTS 0`):
 
 ```bash
 python3 -I -B -m ample_replay.verify agent-run ./bundle-intact \
@@ -161,13 +186,18 @@ python3 -I -B -m ample_replay.verify agent-run ./bundle-intact \
   --report /tmp/ample-audit-out/report-agent-run.html
 ```
 
-See [Offline verifier and HTML report](/verification/offline-verifier) for the full subcommand and flag reference.
-
 ## Offline HTML report guarantees
 
 Every HTML report written by `--report FILE` (for both `bundle` and `agent-run`):
 - Contains **zero JavaScript** and **zero external URLs** (`Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:;`).
 - Never embeds prompt/answer plaintext, salts, or private keys.
 - Displays exact `INTACT` or `FINDINGS (N)` verdicts (never a bare pass), level counts, findings, and the closing invariant `Tamper-evident, not tamper-proof.`.
+
+## Related references
+
+- [Offline verifier CLI reference](/verification/offline-verifier) — all subcommands, flags, and exit codes.
+- [Findings and troubleshooting reference](/verification/findings-reference) — exact remediation for every finding token.
+- [Agent run verification](/verification/agent-runs) — auditing multi-step tool-use and computer-use runs.
+- [Glossary](/reference/glossary) — plain-English definitions of `C1`–`C5`, `held-acks`, `genesis-pin`, and Selective Reveal.
 
 Tamper-evident, not tamper-proof.

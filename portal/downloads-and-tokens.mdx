@@ -29,7 +29,7 @@ Every pull token inherits the artifact prefixes allowed by your active signed li
 |---|---|---|
 | `Pilot` | `service-`, `plugin-` | `ample-receipts-service` (with built-in Model Proof & self-hosted Console), `C4` WORM anchoring, standalone Docker Compose kit (`ample-docker-kit`), Helm chart, Kubernetes kit, Ubuntu VM kit (`receipts-kit`), native macOS Apple Silicon (`arm64`) kit, capture proxy sidecar |
 | `Pro` | `service-`, `plugin-` | All `service-` and `docker-kit` artifacts including built-in Model Proof, `C4` WORM anchoring, and self-hosted Console (up to `5` tenants, `2` HA replicas) |
-| `Enterprise` | `service-`, `plugin-` | All `service-` and `docker-kit` artifacts including built-in Model Proof, `C4` WORM anchoring, and self-hosted Console (up to `100` tenants, `10` HA replicas, S3 blob storage, native OIDC/SSO) |
+| `Enterprise` | `service-`, `plugin-` | All `service-` and `docker-kit` artifacts including built-in Model Proof, `C4` WORM anchoring, and self-hosted Console (up to `100` tenants, `10` HA replicas) |
 | `Partner` | `service-`, `plugin-` | All `service-`, `docker-kit`, and legacy `plugin-` artifacts (up to `25` tenants, `5` HA replicas) |
 
 <Note>
@@ -44,8 +44,12 @@ Requests for an artifact outside your token's allowed prefixes return `403 Forbi
 2. Fill in:
    - **Label:** human-readable identifier (for example `ci-prod-eu-north` or `vm-upgrade-2026-q4`).
    - **System scope (optional):** bind the token to a specific registered customer system or leave it organization-wide.
-   - **Validity (days):** between `1` and `365` days (default `90`).
+   - **Validity (days):** between `1` and `365` days (default `90`). If the requested validity exceeds your active license, subscription, or OEM lease expiry, Portal silently caps the token's expiry to that bound.
 3. Click **Create pull token** and copy `ample_dl_v1_...` immediately.
+
+<Note>
+  **Active token limit (5 per organization):** Each organization can hold up to **5 active pull tokens** at once (`409` if you attempt to create a 6th). Revoke an unused token in **02 Downloads & Tokens** before minting a new one.
+</Note>
 
 <Warning>
   Pull token secrets are displayed **exactly once**. The portal stores only a one-way cryptographic hash. If a token is lost, revoke it and create a replacement.
@@ -53,12 +57,14 @@ Requests for an artifact outside your token's allowed prefixes return `403 Forbi
 
 ## Downloading the Docker Compose kit
 
-To fetch and cryptographically verify the latest standalone Docker Compose kit (`kind == "docker-kit"` or tag `service-docker-kit-*` in `/v1/catalog`) directly from `downloads.ample.isrm.ai`:
+To fetch and cryptographically verify the latest standalone Docker Compose kit (`kind == "docker-kit"` or tag `service-docker-kit-*` in `/v1/catalog`) directly from `downloads.ample.isrm.ai` (requires `jq` or standard-library `python3` — see [Docker Compose Kit](/deployment/docker-compose) for a `python3`-only version):
 
 ```bash
+command -v jq >/dev/null 2>&1 || { echo "jq is required (or use the python3 snippet in /deployment/docker-compose)" >&2; exit 1; }
 export AMPLE_PULL_TOKEN="ample_dl_v1_REPLACE_WITH_TOKEN"
 CATALOG_JSON="$(curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" https://downloads.ample.isrm.ai/v1/catalog)"
 KIT_KEY="$(printf '%s' "${CATALOG_JSON}" | jq -r '[.releases[] | select(.kind == "docker-kit" or ((.tag // "") | startswith("service-docker-kit-"))) | .files[].key | select(endswith(".tar.gz"))] | first // empty')"
+test -n "${KIT_KEY}" || { echo "No docker-kit release found in catalog" >&2; exit 1; }
 REL_PREFIX="${KIT_KEY%/*}"
 KIT_FILE="$(basename "${KIT_KEY}")"
 BUNDLE_DIR="${KIT_FILE%.tar.gz}"
@@ -70,6 +76,7 @@ ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-releas
 tar -xzf "${KIT_FILE}"
 cmp -s SHA256SUMS "${BUNDLE_DIR}/SHA256SUMS"
 sh "${BUNDLE_DIR}/check-release.sh" "${BUNDLE_DIR}" ./release-signing-key.pub ./SHA256SUMS.sig
+printf '%s\n' "${AMPLE_PULL_TOKEN}" | docker login registry.ample.isrm.ai -u ample --password-stdin
 cd "${BUNDLE_DIR}"
 bash setup.sh
 ```

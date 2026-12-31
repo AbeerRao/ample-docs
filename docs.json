@@ -43,6 +43,10 @@
   "navbar": {
     "links": [
       {
+        "label": "For Auditors",
+        "href": "/verification/auditor-kit"
+      },
+      {
         "label": "Customer Portal",
         "href": "https://portal.isrm.ai"
       },
@@ -70,7 +74,6 @@
             "group": "Start here",
             "pages": [
               "index",
-              "portal/getting-started",
               "quickstart"
             ]
           },
@@ -87,6 +90,7 @@
           {
             "group": "Customer Portal",
             "pages": [
+              "portal/getting-started",
               "portal/from-license-to-receipts",
               "portal/downloads-and-tokens",
               "portal/billing-team-and-roles"

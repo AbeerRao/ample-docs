@@ -142,9 +142,9 @@ With `ample-receipts-client==0.8.0` (from PyPI or bundled in `service-v0.8.0`) a
 
 | Endpoint pattern | `wire_kind` | Required `statement_version` | Structured extraction |
 |---|---|---|---|
-| `POST ...:generateContent` or `:streamGenerateContent` (Vertex `/v1` or `/v1beta1` `publishers/google/models/{model}:{action}`, Gemini Developer API `/v1` or `/v1beta/models/{model}:{action}`) | **`GENERATE_CONTENT`** (falls back to **`OPAQUE`** under `statement_version=1`) | **`2`** (`schema_version: "1"` is frozen and never emits `GENERATE_CONTENT`) | Blocking JSON object, `?alt=sse` SSE stream, and default chunked JSON-array stream |
+| `POST ...:generateContent` or `:streamGenerateContent` (Vertex `/v1` or `/v1beta1` `publishers/google/models/{model}:{action}`, Vertex tuned `/endpoints/{id}:{action}`, and Gemini Developer API `/v1` or `/v1beta/models/{model}:{action}`) | **`GENERATE_CONTENT`** (falls back to **`OPAQUE`** under `statement_version=1`) | **`2`** (`schema_version: "1"` is frozen and never emits `GENERATE_CONTENT`) | Blocking JSON object, `?alt=sse` SSE stream, and default chunked JSON-array stream |
 | `POST .../endpoints/openapi/chat/completions` (Vertex OpenAI-compatible endpoint) | **`CHAT_COMPLETIONS`** | `1` or `2` | Standard OpenAI chat completions JSON/SSE extraction |
-| Non-`POST`, other suffixes (such as Vertex tuned `/endpoints/{id}:generateContent` or `/cachedContents`), or hosts in `opaque_hosts` | **`OPAQUE`** | `1` or `2` | Commits salted raw `request_body` and `response_body` bytes without structured reply parsing (`C1`–`C4` still hold) |
+| Non-`POST`, other suffixes (such as `/cachedContents`), or hosts in `opaque_hosts` | **`OPAQUE`** | `1` or `2` | Commits salted raw `request_body` and `response_body` bytes without structured reply parsing (`C1`–`C4` still hold) |
 
 For native `GENERATE_CONTENT` calls (`statement_version=2`):
 - **`reported_model`:** Extracted from response `modelVersion` (`NOT_REPORTED` if absent).
@@ -155,8 +155,10 @@ For native `GENERATE_CONTENT` calls (`statement_version=2`):
 - **Credential masking:** `Authorization` and `x-goog-api-key` headers are excluded by the closed header allowlist, and `?key=` query parameters are masked automatically before commitment.
 
 ```python
+import os
 import ample_receipts_client as ar
 
+gcp_access_token = os.environ["GCP_ACCESS_TOKEN"]
 vertex_url = (
     "https://europe-west4-aiplatform.googleapis.com/v1/"
     "projects/my-project/locations/europe-west4/"
@@ -164,7 +166,8 @@ vertex_url = (
 )
 
 with ar.setup(dir="./receipts", statement_version=2) as receipts:
-    client = receipts.httpx_client()
+    # Set an explicit timeout because httpx defaults to 5.0s, which is too short for Gemini 2.5 Pro
+    client = receipts.httpx_client(timeout=60.0)
     resp = client.post(
         vertex_url,
         headers={"Authorization": f"Bearer {gcp_access_token}"},
@@ -213,10 +216,13 @@ with ar.setup(dir="./receipts", statement_version=2) as receipts:
 
         with run.tool(tool_call.id, step=1):
             result = lookup_ticket(json.loads(tool_call.function.arguments)["ticket_id"])
+            # Serialize once and pass the exact same string to both tools.record()
+            # and step 2 so the SHA-256 tool-result fingerprint matches byte-for-byte.
+            payload = json.dumps(result)
             tools.record(
                 step=1,
                 tool_call_id=tool_call.id,
-                content=result,
+                content=payload,
                 invocation=lookup_ticket.last_invocation(),
             )
 
@@ -226,12 +232,13 @@ with ar.setup(dir="./receipts", statement_version=2) as receipts:
                 messages=[
                     {"role": "user", "content": "Check status of ticket case-1042."},
                     first.choices[0].message,
-                    {"role": "tool", "tool_call_id": tool_call.id, "content": json.dumps(result)},
+                    {"role": "tool", "tool_call_id": tool_call.id, "content": payload},
                 ],
             )
 ```
 
 Key rules enforced by `AgentRun` and `ToolRunRecorder`:
+- **Layer 1 (`declared`) vs. Layer 2 (`inferred`):** `receipts.agent_run()` explicitly attaches `agent_run` and `agent_step` labels to each signed statement (Layer 1 declared correlation). By contrast, [`receipts-proxy`](/sdk/proxy-sidecar) can also infer multi-turn threads automatically (Layer 2) when applications send no run headers.
 - **Labels:** `call_labels(**labels)` is a nestable `ContextVar` manager enforcing `[a-z][a-z0-9_]{0,31}` keys, `[A-Za-z0-9._:/-]{1,64}` values, and an 8-label cap (`label_form(tool_call_id)` hashes non-conforming IDs to `"h:" + sha256[:32]`).
 - **Tool-record label budget:** `ToolRunRecorder` enforces `<= 4` custom labels so reserved run/step/tool labels always fit.
 - **Sub-agents:** Opening `run.step()` inside `run.tool()` raises `ValueError`; spawn a separate `receipts.agent_run()` for a sub-agent.
@@ -246,7 +253,8 @@ from pathlib import Path
 from ample_receipts_client import VaultConfig, VaultKey, Retention, open_vault
 
 key_path = Path("./vault.key")
-VaultKey.generate().write_file(key_path)
+if not key_path.exists():
+    VaultKey.generate().write_file(key_path)
 
 vault = open_vault(
     VaultConfig(
@@ -294,7 +302,7 @@ vault = open_vault(
      --vault-dir ./local-vault --vault-key-file ./vault.key \
      --out ./run-reveal
    ```
-   *(Or in Python without a vault: `write_run_reveal(out, receipts=..., run_id=..., salt_key=..., tool_copies=tools.copies())`.)*
+   *(Or in Python without a vault: pass `copies={1: [(req1_bytes, resp1_bytes)], ...}` — or a `bodies=` lookup callback — alongside `tool_copies=tools.copies()`: `write_run_reveal(out, receipts=..., run_id=..., salt_key=..., copies=step_copies, tool_copies=tools.copies())`.)*
 5. **After-the-fact batch submission from JSONL pairs (v1 statements):**
    ```bash
    python -m ample_receipts_client.submit ./pairs.jsonl \
@@ -305,6 +313,41 @@ vault = open_vault(
      --api-key-file ./api.token \
      --ledger-keys ./ledger-public.json
    ```
+
+## Selective Reveal and 1-byte tamper test
+
+Verify that a selectively revealed response body matches its sealed ledger receipt — and watch a single altered byte fail immediately with `MISMATCH: COMMITMENT_DIFFERS`:
+
+```bash
+# 1. Export one revealed part (response_body) from your encrypted local vault
+python3 -m ample_receipts_client.reveal \
+  --salt-key-file ./receipts/salt.key \
+  --held-acks ./for-auditor/held-acks.jsonl \
+  --statement-id <STATEMENT_UUID> \
+  --part response_body \
+  --vault-dir ./local-vault --vault-key-file ./vault.key \
+  --out ./reveal-call-01
+
+# 2. Verify BOTH bundle membership AND the revealed bytes (exits 0: MATCH + ALL PASS)
+python3 -I -B -m ample_replay.verify.audit \
+  --bundle ./bundle \
+  --keys ./for-auditor/ledger-keys.json \
+  --client-keys ./for-auditor/client-keys.json \
+  --held-acks ./for-auditor/held-acks.jsonl \
+  --reveal-receipt ./reveal-call-01/receipt.txt \
+  --reveal-part response_body \
+  --reveal-data-file ./reveal-call-01/response_body.bin \
+  --reveal-salt-file ./reveal-call-01/response_body.salt
+
+# 3. Tamper 1 byte in a copy of response_body.bin -> exits 1: MISMATCH: COMMITMENT_DIFFERS
+cp ./reveal-call-01/response_body.bin ./reveal-call-01/response_body.tampered.bin
+printf 'X' >> ./reveal-call-01/response_body.tampered.bin
+python3 -I -B -m ample_replay.verify reveal-call \
+  --receipt ./reveal-call-01/receipt.txt \
+  --part response_body \
+  --data-file ./reveal-call-01/response_body.tampered.bin \
+  --salt-file ./reveal-call-01/response_body.salt
+```
 
 ## Low-level API reference
 

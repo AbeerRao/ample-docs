@@ -11,10 +11,10 @@ The **Ample Console** is a self-hosted web application (`http://127.0.0.1:8081` 
 
 ## The four Console views
 
-1. **`01 Live Stream` (all roles):** Real-time counters (`Total Verified Receipts`, `Calls / min`, `Chain Height`, `Last C3 TSA`, `Last C4 WORM`), zero-plaintext live SSE feed with multi-badge proof pills (`C2`, `C3`, `C4`, `C5-Lite`, `C5`), live **Proxy Heartbeat** status + offline banner, and 1-click **Verify Chain Now**.
-2. **`02 History & Search` (`Admin` and `Analyst`):** Full-text search across prompts, answers, reasoning, tool calls, models, and labels; multi-badge proof filtering; `PROXY_OFFLINE` / `PROXY_RECOVERED` downtime notices; automatic **Agent Run** and nested subagent timelines; structured Reasoning and Tool Call cards; **1-Click Verify**, **Export Selective Reveal**, and `Admin`-only **Redact payload**.
-3. **`03 Audit & Export` (all roles including `Auditor`):** Export zero-plaintext `ample-receipt-bundle-v1` archives and standalone offline HTML audit reports for any date range, or verify an uploaded Selective Reveal package in the browser.
-4. **`04 Trust & Settings`:** Live health cards for the ledger chain, proxy heartbeats, `C3` TSA, `C4` WORM, Model Proof, offline license countdown, 1-click monthly `ample.usage-report.v1` export, the optional **Background Integrity Check** toggle (strictly **OFF** by default), and `Admin`-only **Alerts & Webhooks** management.
+1. **`01 Live` (all roles):** Real-time counters (`Total Verified Receipts`, `Calls / min`, `Chain Height`, `Last C3 TSA`, `Last C4 WORM`), zero-plaintext live SSE feed with multi-badge proof pills (`C2`, `C3`, `C4`, `C5-Lite`, `C5`), live **Proxy Heartbeat** status + offline banner, and 1-click **Verify chain**.
+2. **`02 History` (`Admin` and `Analyst`):** Full-text search across prompts, answers, reasoning, tool calls, models, and labels; multi-badge proof filtering; `PROXY_OFFLINE` / `PROXY_RECOVERED` downtime notices; automatic **Agent Run** and nested subagent timelines; structured Reasoning and Tool Call cards; **Verify this call**, **Export reveal**, and `Admin`-only **Redact content**.
+3. **`03 Audit` (all roles including `Auditor`):** Download a full-ledger zero-plaintext `ample-receipt-bundle-v1` ZIP (**Export bundle**), generate a date-filterable standalone offline HTML summary (**Offline report** — capped at 500 recent events; run `ample verify bundle --report` for complete full-range HTML reports), or verify an uploaded Selective Reveal package in the browser.
+4. **`04 Trust`:** Live health cards for the ledger chain, proxy heartbeats, `C3` TSA, `C4` WORM, Model Proof, offline license countdown, Payload TTL status, 1-click unsigned monthly `ample.usage-report.v1` summary export (use `ample usage-report generate --signing-key ...` for signed Portal uploads), the optional **Scheduled check** toggle (strictly **OFF** by default), and `Admin`-only **Alerts & Webhooks**, **People**, and **Audit Log** management.
 
 ## Built-in RBAC roles
 
@@ -23,9 +23,11 @@ The **Ample Console** is a self-hosted web application (`http://127.0.0.1:8081` 
 | Live stream, chain verification, anchor & license health | Yes | Yes | Yes |
 | Export zero-plaintext audit bundle + offline HTML report | Yes | Yes | Yes |
 | Verify an uploaded Selective Reveal package | Yes | Yes | Yes |
-| Search & inspect plaintext history, reasoning & Agent Run threads | Yes | Yes | **Blocked (API + DB role)** |
+| Search & inspect plaintext history, reasoning & Agent Run threads | Yes | Yes | **Blocked (API RBAC)** |
 | Inline message Verify & export Selective Reveal | Yes | Yes | **Blocked** |
 | Manage users, settings, webhooks, background check & GDPR redaction | Yes | No | No |
+
+*(For database-level isolation in external-auditor environments, PostgreSQL also supports a separate read-only auditor DB role with `REVOKE ALL` on history and Console tables; inside Console's web UI, `Auditor` access is enforced by Console API RBAC.)*
 
 ## Managing local Console users
 
@@ -33,7 +35,7 @@ Manage local `scrypt`-hashed accounts (`auth_mode = "local"`) using the method f
 
 <Tabs>
   <Tab title="Docker Compose">
-    Run `ample_receipts.console.cli` inside `ample-console`, passing `--database-url` built from your `.env` credentials (the container's PID 1 builds `AMPLE_RECEIPTS_DATABASE_URL` at startup, so `docker compose exec` passes it explicitly):
+    Run `ample_receipts.console.cli` inside `ample-console`, passing `--database-url` built from your `.env` credentials (the container's PID 1 builds `AMPLE_RECEIPTS_DATABASE_URL` at startup, so `docker compose exec` passes it explicitly; if `AMPLE_DB_APP_PASSWORD` contains URL-reserved characters such as `@`, `:`, `/`, `#`, or `%`, URL-encode it first):
 
     ```bash
     set -a && . ./.env && set +a
@@ -43,7 +45,7 @@ Manage local `scrypt`-hashed accounts (`auth_mode = "local"`) using the method f
     ```
   </Tab>
   <Tab title="macOS / Ubuntu 1-Line (install.sh)">
-    Load `console.env` (which exports `AMPLE_RECEIPTS_DATABASE_URL`) and run the bundled venv Python:
+    On macOS (user-owned prefix `~/Library/Application Support/Ample`):
 
     ```bash
     PREFIX="$HOME/Library/Application Support/Ample"
@@ -51,7 +53,12 @@ Manage local `scrypt`-hashed accounts (`auth_mode = "local"`) using the method f
     "$PREFIX/venv/bin/python" -m ample_receipts.console.cli user add --email analyst@example.com --role analyst
     "$PREFIX/venv/bin/python" -m ample_receipts.console.cli user list
     ```
-    *(On Ubuntu 1-Line installs, set `PREFIX="/opt/ample"` and run with `sudo`.)*
+
+    On Ubuntu 1-Line root installs (`/opt/ample`, where `console.env` is `0600` root-owned, source inside `sudo sh -c` so shell redirection does not fail with `Permission denied`):
+
+    ```bash
+    sudo sh -c 'set -a && . /opt/ample/etc/console.env && set +a && /opt/ample/venv/bin/python -m ample_receipts.console.cli user add --email analyst@example.com --role analyst'
+    ```
   </Tab>
   <Tab title="Ubuntu VM (receipts-kit)">
     ```bash
@@ -88,7 +95,7 @@ To authenticate Console users via **Cloudflare Access**, **Google IAP**, **Authe
 | `AMPLE_CONSOLE_PROXY_DEFAULT_ROLE` | *(unset — fail-closed)* | Fallback role for authenticated users not pre-provisioned in `console_users` when no role header matches. |
 | `AMPLE_CONSOLE_PROXY_SECRET_HEADER` | *(unset)* | Optional header name for a shared proxy-to-Console secret (for example `X-Ample-Proxy-Secret`). |
 | `AMPLE_CONSOLE_PROXY_SECRET` | *(unset)* | Expected constant-time secret value for `AMPLE_CONSOLE_PROXY_SECRET_HEADER`. |
-| `AMPLE_CONSOLE_SECURE_COOKIES` | `true` (`false` in Docker `.env.example`) | Set `true` behind HTTPS so `__Host-` secure cookies and HSTS are enabled. |
+| `AMPLE_CONSOLE_SECURE_COOKIES` | `true` in Helm (`false` in native `console.env` & Docker `.env.example` for loopback HTTP) | Set `true` behind HTTPS so `__Host-` secure cookies and HSTS are enabled. |
 | `AMPLE_CONSOLE_ALLOWED_ORIGINS` | *(empty)* | Comma-separated HTTPS Console origins (for example `https://console.example.com`) for CSRF checks. |
 
 ### Example nginx snippet (behind Cloudflare Access / SSO gateway)
@@ -117,7 +124,7 @@ Set `AMPLE_CONSOLE_TRUSTED_PROXY_ENABLED=true`, `AMPLE_CONSOLE_TRUSTED_PROXY_CID
 
 ## Commitments-only mode, GDPR redaction, and payload TTL
 
-Before storing any history payload (`POST /v1/history/payloads`), `ample-receipts-service` recomputes the salted SHA-256 commitments for every part (`request_body`, `response_body`, `reasoning`, `tool_calls`, `tool_results`) and rejects any mismatch fail-closed with `422 PAYLOAD_COMMITMENT_MISMATCH`.
+Before storing any history payload (`POST /v1/history/payloads`), `ample-receipts-service` recomputes the salted SHA-256 commitments for every submitted statement part (`request_body`, `response_body`, `reported_model`, `parsed_answer`, `usage`, `tool_calls`, `tool_results`, `upstream`, `request_head`, `response_head`, `upstream_request_id`) and rejects any mismatch fail-closed with `422 PAYLOAD_COMMITMENT_MISMATCH`. Optional `reasoning` text is stored for Console display without commitment verification by `/v1/history/payloads` (verify reasoning commitments independently via `receipts-proxy reasoning-verify`).
 
 ### Disabling plaintext storage completely (commitments-only)
 
@@ -129,7 +136,7 @@ When disabled, `POST /v1/history/payloads` returns `404` and zero prompt/answer 
 
 ### Blob-aware GDPR redaction
 
-When an `Admin` clicks **Redact payload** on a call in **Tab `02 History & Search`** (or calls `POST /console/api/history/{statement_id}/redact` with a required audit reason):
+When an `Admin` clicks **Redact content** on a call in **Tab `02 History`** (or calls `POST /console/api/history/{statement_id}/redact` with a required audit reason):
 - All inline prompt/response text, per-part salts, and full-text search vectors for that call are nulled while preserving `redacted_at`, `redacted_by`, and `redaction_reason`.
 - Any `>256 KiB` attachment blobs that are no longer referenced by other unredacted calls are deleted from both PostgreSQL and backing storage (`local_fs` or S3) post-commit; shared blobs referenced by unredacted calls stay intact.
 - The API returns `"status": "REDACTED"`, `"blobs_unlinked"`, `"blobs_purged"`, `"blobs_retained_shared"`, and `"ledger_intact": true`.
@@ -148,6 +155,8 @@ To preview or run a manual purge pass directly against PostgreSQL, run `python -
 
 <Tabs>
   <Tab title="Docker Compose">
+    *(If `AMPLE_DB_APP_PASSWORD` contains URL-reserved characters, URL-encode it before interpolating into `AMPLE_RECEIPTS_DATABASE_URL`.)*
+
     ```bash
     set -a && . ./.env && set +a
     docker compose exec \
@@ -168,6 +177,7 @@ To preview or run a manual purge pass directly against PostgreSQL, run `python -
     "$PREFIX/venv/bin/python" -m ample_receipts.history.purge --ttl-days 90 --dry-run --live-database
     "$PREFIX/venv/bin/python" -m ample_receipts.history.purge --ttl-days 90 --limit 1000 --live-database
     ```
+    *(On root-owned Ubuntu `/opt/ample` installs, wrap the command in `sudo sh -c 'set -a && . /opt/ample/etc/console.env && set +a && ...'`.)*
   </Tab>
   <Tab title="Kubernetes (Helm v3)">
     ```bash
@@ -236,5 +246,5 @@ To preview or run a manual purge pass directly against PostgreSQL, run `python -
 <Accordion title="Storage, compression, and PostgreSQL privilege internals">
   - **Additive history storage:** Plaintext history lives in separate additive tables (`call_payloads`, `call_blobs`, and `call_payload_blobs`) inside your tenant PostgreSQL database, linked 1-to-1 to each committed statement. Inline text is compressed with `zstandard` (with `zlib` fallback) and indexed with PostgreSQL full-text search. Attachments larger than `256 KiB` are stored once as SHA-256-deduplicated blobs (`local_fs` or S3).
   - **Redaction & TTL mechanics:** Redacting a call or running the scheduled TTL purge clears inline plaintext, per-part salts, and full-text search index data for that call, unlinks its attachment references, and removes unreferenced blob rows and backing files (`local_fs` or S3) only after the database transaction commits — so a rollback never orphans an unredacted call.
-  - **PostgreSQL privilege separation:** The runtime role (`ample_receipts_app` / `ample_service`) holds `DELETE` only on blob link/storage tables (plus session tables) — never on `receipts`, `ledger_events`, `ledger_signatures`, `call_payloads`, or `console_audit_log`. The dedicated auditor DB role has `SELECT` only on ledger, integrity-check, and heartbeat tables, with explicit `REVOKE ALL` on history payload and Console tables.
+  - **PostgreSQL privilege separation:** The runtime role (`ample_receipts_app` / `ample_service`) holds `DELETE` only on blob link/storage tables (`call_blobs`, `call_payload_blobs`), session tables (`console_sessions`), and webhook config (`alert_webhooks`) — never on `receipts`, `ledger_events`, `ledger_signatures`, `call_payloads`, or `console_audit_log`. An optional dedicated PostgreSQL auditor role has `SELECT` only on ledger, integrity-check, and heartbeat tables, with explicit `REVOKE ALL` on history payload and Console tables.
 </Accordion>

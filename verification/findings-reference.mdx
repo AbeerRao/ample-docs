@@ -79,7 +79,22 @@ Whenever `ample_replay.verify bundle` exits `1` (`FINDINGS`), every defect is na
 |---|---|
 | `CLIENT_KEYS_UNUSABLE`, `CLIENT_KEY_NOT_IN_AUDITOR_FILE` | `--client-keys` missing/malformed, or a call receipt was signed by a client key not listed in the auditor's out-of-band `--client-keys` file (receipt lands at `NONE`). |
 | `BAD_CLIENT_SIGNATURE`, `CLIENT_KEY_NOT_INTRODUCED`, `CLIENT_KEY_ROTATED_OUT`, `WEAK_CLIENT_KEY`, `BAD_POSSESSION_PROOF` | Client Ed25519 signature invalid, key used before introduction or after rotation, or invalid key notice. |
-| `CALL_RECEIPT_MALFORMED`, `CALL_STATEMENT_HASH_DIFFERS`, `CALL_TENANT_DIFFERS`, `CALL_STATEMENT_DUPLICATED`, `CALL_STATEMENT_ID_REUSED` | Corrupt statement (including reading v2 receipts with an older verifier), cross-tenant mix, or reused statement ID. |
+| `CALL_RECEIPT_MALFORMED`, `CALL_STATEMENT_HASH_DIFFERS`, `CALL_TENANT_DIFFERS`, `CALL_STATEMENT_DUPLICATED`, `CALL_STATEMENT_ID_REUSED`, `ROUTING_RECEIPT_IN_CALL_LEDGER` | Corrupt statement (including reading v2 receipts with an older verifier), cross-tenant mix, reused statement ID, or a non-call routing receipt found inside a call ledger. |
 | `CALL_SEQUENCE_VERDICT_DIFFERS`, `CALL_CHAIN_BREAK`, `CALL_GAP_UNEXPLAINED`, `LOSS_DECLARED_BUT_PRESENT` | Recomputed per-instance sequence continuity disagrees with service verdict or an undeclared gap exists. |
 | `HELD_ACK_INVALID`, `HELD_ACK_MISSING`, `HELD_ACK_DIFFERS` | Held acknowledgement in `--held-acks` fails signature check, is missing from the exported bundle, or disagrees with the bundle's receipt (tampering or ledger rewrite). |
 | `MALFORMED_CLIENT_KEY_NOTICE`, `CLIENT_KEY_ID_MISMATCH`, `CLIENT_KEY_REINTRODUCED`, `CLIENT_ROTATION_FROM_UNKNOWN_KEY`, `BAD_ROTATION_AUTHORISATION` | Structural ledger or client-key lifecycle defect. |
+
+## Policy verdict commitment findings (`VerdictFindingKind`)
+
+Emitted when an optional `verdicts.jsonl` file (`ample-verdict-commitment-v1`) is present in the bundle and fails verification against the bundle's receipts, chain hashes, or trusted ledger signing keys:
+
+| Token | Meaning / remediation |
+|---|---|
+| `VERDICT_MALFORMED` | `verdicts.jsonl` is empty, lacks a trailing newline, is not exact canonical JCS, or has missing/extra/invalid fields. |
+| `VERDICT_INVALID_TOKEN` | `verdict` is not one of the closed tokens `ALLOW`, `DENY`, or `ESCALATE`. |
+| `VERDICT_DUPLICATE` | Two verdict rows share the same `verdict_id`. |
+| `VERDICT_RECEIPT_MISSING` | Verdict references a `seq` or `receipt_id` that does not exist as a call receipt in the bundle. |
+| `VERDICT_CHAIN_HASH_MISMATCH` | Verdict's `chain_hash` disagrees with the ledger event's `chain_hash` at that `seq`. |
+| `VERDICT_STATEMENT_MISMATCH` | Verdict's `statement_id`, `tenant`, `run_id`, or `step_index` disagrees with the referenced call receipt. |
+| `VERDICT_SIGNATURE_INVALID` | Ed25519 signature over `ample-verdict-commitment-v1` failed verification under the claimed `key_id`. |
+| `VERDICT_KEY_UNTRUSTED` | Verdict was signed by a `key_id` not present in out-of-band `--keys` or the verified ledger key-rotation timeline. |

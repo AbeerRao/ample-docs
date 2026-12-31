@@ -41,12 +41,23 @@ Built-in Model Proof ships inside every `ample-receipts-service` `0.8.0` release
    ```bash
    pip install --no-deps ./ample_receipts_service-0.8.0-*.whl ./model-proof/ample_model_proof_hook-0.8.0-py3-none-any.whl
    ```
-2. **Generate a dedicated host Ed25519 key** (`model-proof-host.key`, mode `0600`) and public key set (`model-proof-host-keys.json`) if not already created by `ample-ctl init-keys` or `ample-init`:
+2. **Generate a dedicated host Ed25519 key** (`model-proof-host.key`, mode `0600`) and pinned host public key set (`model-proof-host-keys.json`, schema **`ample.weights-host-keys.v1`** — distinct from ledger keys' `ample.ledger-public-keys.v1`) if not already created by `ample-ctl init-keys` or `ample-init`:
    ```bash
-   python -m ample_receipts.keys generate --out /etc/ample/keys/model-proof-host.key
-   python -m ample_receipts.keys public \
-     --key-file /etc/ample/keys/model-proof-host.key \
-     --out /etc/ample/keys/model-proof-host-keys.json
+   python3 -c '
+   import os
+   from pathlib import Path
+   from ample.evidence.signing import PublicKeySet, generate_signing_key, write_signing_key_file
+   from ample.evidence.weights.statement import host_keys_bytes
+
+   key_path = Path("/etc/ample/keys/model-proof-host.key")
+   pub_path = Path("/etc/ample/keys/model-proof-host-keys.json")
+   key = generate_signing_key()
+   write_signing_key_file(key, key_path)
+   os.chmod(key_path, 0o600)
+   pub_path.write_bytes(host_keys_bytes(PublicKeySet((key.public,))))
+   os.chmod(pub_path, 0o644)
+   print(key.key_id)
+   '
    ```
    *(On macOS native installs, use `$HOME/Library/Application Support/Ample/etc/keys/model-proof-host.key` and `$HOME/Library/Application Support/Ample/var/...` instead of `/etc/ample/...` and `/var/lib/ample/...`.)*
 3. **Export the four required fail-closed environment variables** on every attested engine process:
@@ -80,7 +91,7 @@ Installing `ample_model_proof_hook` registers `ample_load_record` in `vllm.gener
    ```
 3. Point `receipts-proxy` at `http://127.0.0.1:8082` with `RECEIPTS_PROXY_MODEL_PROOF=true` and `RECEIPTS_PROXY_LOAD_RECORD_DIR=/var/lib/ample/load-records`.
 
-*(On Kubernetes, set `modelProof.enabled: true` and `modelProof.engine: "vllm"` in [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm). Note that vLLM TOPLOC capture requires `--enforce-eager` — no CUDA graphs or `torch.compile` — and disables prefix caching/speculation.)*
+*(On Kubernetes, set `modelProof.enabled: true` and `modelProof.engine: "vllm"` in [Kubernetes (Helm v3 chart)](/deployment/kubernetes-helm). Note that out of the box `ample_load_record` seals the startup `SignedLoadRecord` (`C5-Lite` weight attestation) and checks eager-mode preconditions; per-call TOPLOC activation capture on vLLM requires `--enforce-eager` — no CUDA graphs or `torch.compile`, disabling prefix caching/speculation — plus hook-level call-record emission rather than stock vLLM HTTP server flags alone.)*
 
 ## SGLang (`C5`)
 
@@ -90,13 +101,14 @@ Installing `ample_model_proof_hook` registers `ample_load_record` in `sglang.srt
    ```bash
    ample verify fingerprint /abs/path/to/model --out /var/lib/ample/manifests/sglang-manifest.json
    ```
-2. Export the required variables (add `AMPLE_TOPLOC_CAPTURE=on` for server-side per-call TOPLOC records; if you set `SGLANG_PLUGINS`, include `ample_load_record`) and launch SGLang:
+2. Export the required variables (when enabling `AMPLE_TOPLOC_CAPTURE=on`, you **must** also export `AMPLE_CALL_RECORD_FINGERPRINT` set to the 64-hex root digest from `sglang-manifest.json`, or startup fails closed; if you set `SGLANG_PLUGINS`, include `ample_load_record`) and launch SGLang:
    ```bash
    export AMPLE_LOAD_RECORD_DIR="/var/lib/ample/load-records"
    export AMPLE_LOAD_RECORD_KEY_FILE="/etc/ample/keys/model-proof-host.key"
    export AMPLE_LOAD_RECORD_HOST="$(hostname)"
    export AMPLE_LOAD_RECORD_SERVED_NAME="qwen2.5-7b-sglang"
    export AMPLE_TOPLOC_CAPTURE="on"
+   export AMPLE_CALL_RECORD_FINGERPRINT="<64-hex-root-from-sglang-manifest>"
    export AMPLE_CALL_RECORD_DIR="/var/lib/ample/call-records"
 
    python -m sglang.launch_server \
@@ -221,8 +233,10 @@ ample-splash launch \
   --speculative-decoding dflash2 \
   --write-manifest "$PREFIX/var/manifests/splash-manifest.json" \
   -- \
-  serve --model local/splash-model --host 127.0.0.1 --port 8082 --verify-rows all
+  serve --model /abs/path/to/splash-model --host 127.0.0.1 --port 8082 --verify-rows all
 ```
+
+*(Always pass an **absolute local path** to `--model` — `ample-splash` refuses relative or `org/repo` Hub-style specs fail-closed so Splash can never download remote weights.)*
 
 <Warning>
   **Required proxy setting for Splash:** Always set **`RECEIPTS_PROXY_MODEL_PROOF=false`** (omit `--model-proof`) in `proxy.env` when fronting Splash, because Splash rejects OpenAI `logprobs: true` requests with `HTTP 400`. Keep `RECEIPTS_PROXY_LOAD_RECORD_DIR` set so `receipts-proxy` still joins your `C5-Lite` `SignedLoadRecord` to every call. When using `splash pi`, run `ample setup` and select `splash pi` so Ample Proxy listens on `:8000` and forwards to Splash on `:8082`.

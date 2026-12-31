@@ -25,11 +25,11 @@ Every `ample.license.v1` payload is canonicalized with RFC 8785 JCS and signed w
 |---|---|---|---|---|---|---|
 | `pilot` | `1` | `true` (`C4` WORM) | `true` | `1` | `true` | Built-in (`Admin` / `Analyst` / `Auditor`) |
 | `pro` | `5` | `true` (`C4` WORM) | `true` | `2` | `true` | Built-in (`Admin` / `Analyst` / `Auditor`) |
-| `enterprise` | `100` | `true` (`C4` WORM) | `true` | `10` | `true` | Built-in + S3 blobs + Enterprise SSO & custom integrations |
+| `enterprise` | `100` | `true` (`C4` WORM) | `true` | `10` | `true` | Built-in (`Admin` / `Analyst` / `Auditor`) |
 | `partner` | `25` | `true` (`C4` WORM) | `true` | `5` | `true` | Built-in (`Admin` / `Analyst` / `Auditor`) |
 
 <Note>
-  `C4` WORM anchoring, built-in **Model Proof**, and the self-hosted **Ample Console** are included across all four tiers. Tiers scale by tenant count, HA replicas, and Enterprise identity/storage integrations.
+  `C4` WORM anchoring, built-in **Model Proof**, S3 history blob storage, reverse-proxy `proxy_header` SSO, and the self-hosted **Ample Console** are included across all four tiers. Tiers scale by `max_tenants` and `ha_replicas`.
 </Note>
 
 ## Clock-rollback guard and lifecycle states
@@ -45,8 +45,8 @@ If `max(last_tsa_utc, last_ledger_utc) - system_utc > 60s`, the service records 
 | State | `valid` | Behavior |
 |---|---|---|
 | `UNCONFIGURED` | `false` | Refuses startup when licensing is required (default in commercial releases). |
-| `VALID` | `true` | Normal operation (`> 30` days remaining). |
-| `EXPIRING_SOON` | `true` | `<= 30` days before `expires_at_utc`; continues full operation and exposes the countdown in `ample_license_days_remaining`, `/readyz`, and Ample Console. |
+| `VALID` | `true` | Normal operation (more than `warn_days` remaining). |
+| `EXPIRING_SOON` | `true` | Within `warn_days = min(30, max(7, floor(total_duration_days * 0.25)))` before `expires_at_utc` (`<= 30` days on annual licenses; `25%` of total duration, minimum `7` days, on shorter pilot/quarterly licenses); continues full operation and exposes the countdown in `ample_license_days_remaining`, `/readyz`, and Ample Console. |
 | `IN_GRACE` | `true` | Past `expires_at_utc` but within `grace_days` (default `30` days); **continues accepting receipts and anchoring normally** so renewals never cause sudden outages. |
 | `EXPIRED` / `INVALID` | `false` | Startup fails closed; running processes stop accepting new statements (see below). Historical reads, exports, and offline verification always remain available. |
 
@@ -64,8 +64,7 @@ If `max(last_tsa_utc, last_ledger_utc) - system_utc > 60s`, the service records 
 | Variable | Default | Purpose |
 |---|---|---|
 | `AMPLE_RECEIPTS_LICENSE_FILE` | *(layout-dependent)* | Absolute path to your signed `ample-license.json`. |
-| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | `true` (in commercial release builds) | Fail closed on startup and statement ingestion unless `valid=true`. |
-| `AMPLE_RECEIPTS_LICENSE_PUBLIC_KEY_FILE` | *(unset — optional override only)* | Optional path to a custom `ample.license-public-keys.v1` file for non-commercial / test builds. **Not required in production:** ISRM Labs' production Ed25519 licensing public keys are embedded directly in every release binary and take precedence in commercial builds. |
+| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | `true` (in commercial release builds) | Fail closed on startup and statement ingestion unless `valid=true`. *(ISRM Labs' production Ed25519 licensing public keys are embedded directly in every release binary.)* |
 
 In Kubernetes (Helm v3), mount the license Secret strictly read-only (`0440`) as a directory (no `subPath`) so kubelet atomic Secret updates trigger hot-reload automatically:
 

@@ -16,10 +16,11 @@ python -I -B -m ample_replay.verify agent-run ./bundle \
   --bucket-listing ./bucket-listing \
   --genesis-pin ./genesis-pin.json \
   --run <RUN_UUID> \
-  --manifest ./run-reveal/manifest.json
+  --manifest ./run-reveal/manifest.json \
+  --report ./agent-run-report.html
 ```
 
-*(Omit `--run <RUN_UUID>` to walk every labelled run present in the bundle.)* Each flag may be passed only once, and unknown arguments are never echoed back. Output prints:
+*(Omit `--run <RUN_UUID>` to walk every labelled run present in the bundle; `--report FILE` is optional and writes a self-contained offline HTML audit report with zero JavaScript and zero network requests.)* Single-value flags (`--keys`, `--client-keys`, `--anchor-dir`, `--host-keys`, `--bucket-listing`, `--held-acks`, `--genesis-pin`, `--run`, `--manifest`, `--report`) may be passed at most once; `--tsa-cert FILE ...` is repeatable (`nargs="+"`) when pinning multiple TSA certificates. Unknown arguments are never echoed back. Output prints:
 - `agent-run: bundle verdict INTACT|FINDINGS`
 - Per-run `STEP` and `TOOL` lines with each receipt's `C1`–`C4`/`NONE` level
 - `result: DEFECTS <n> NOTES <n>`

@@ -19,6 +19,8 @@ Ample never prints a bare pass. The offline verifier computes a level from `NONE
 
 Every limit below holds at every level (`C1`–`C4`):
 
+### Upstream & capture boundaries
+
 1. **The call itself:** A call receipt never proves that an upstream model provider sent those bytes or that the call actually happened.
 2. **Time before the service:** Claimed timestamps before service receipt are the customer's own clock with no enforced ordering.
 3. **Completeness and lost tails:** Any client that does not go through the SDK or capture proxy is invisible. A sequence hole appears inside one instance only once a later statement from that instance arrives. A lost tail on a dead or ephemeral disk (serverless functions, ephemeral containers) or a deleted spool leaves no trace.
@@ -26,10 +28,16 @@ Every limit below holds at every level (`C1`–`C4`):
 5. **Attempt granularity:** Retries and redirects produce one statement per HTTP attempt; nothing groups them automatically. Realtime and Batch APIs are outside scope.
 6. **Which weights ran:** A call receipt (`v1` or `v2`) makes **no weights claim at all** (the `weights` member is reserved and refused). Proving model weights on self-hosted inference requires the separate optional [Model proof](/verification/model-proof) add-on.
 7. **Truth or downstream use:** A receipt proves committed bytes, not that an answer is factually correct or that downstream code acted on it.
-8. **Metadata visible to the operator:** The receipts service sees statement headers (tenant, instance, sequence, claimed times, terminal state, wire kind, hold outcome, part states, up to 8 operational labels) and sender IP addresses.
-9. **Ledger restarts and forks:** Pinned ledger keys expose a ledger restarted under a *new* key, not one restarted under the *same* key, a fork, or a parallel ledger. `--genesis-pin` catches same-key restarts and rewrites of pinned links, though not post-genesis forks unless checkpoints land under the same audited bucket prefix.
-10. **No online key revocation:** Lost client keys or ledger keys cannot be revoked remotely; rotating or retiring a compromised ledger closes it cleanly (`receipts-kit close-ledger`).
-11. **Single per-tenant salt key:** You cannot cryptographically shred a single call's commitments; destroying `salt.key` ends all future selective reveals for that tenant.
+
+### Ledger, keys & cryptographic scope
+
+8. **Ledger restarts and forks:** Pinned ledger keys expose a ledger restarted under a *new* key, not one restarted under the *same* key, a fork, or a parallel ledger. `--genesis-pin` catches same-key restarts and rewrites of pinned links, though not post-genesis forks unless checkpoints land under the same audited bucket prefix.
+9. **No online key revocation:** Lost client keys or ledger keys cannot be revoked remotely; rotating or retiring a compromised ledger closes it cleanly (`receipts-kit close-ledger`).
+10. **Single per-tenant salt key:** You cannot cryptographically shred a single call's commitments; destroying `salt.key` ends all future selective reveals for that tenant.
+
+### Metadata & operational trust boundaries
+
+11. **Metadata visible to the operator:** The receipts service sees statement headers (tenant, instance, sequence, claimed times, terminal state, wire kind, hold outcome, part states, up to 8 operational labels) and sender IP addresses.
 12. **Unrecognised credentials:** A credential format not covered by Ample's header allowlists or query-parameter masking rules is committed as sent; revealing that part hands it over.
 13. **Out-of-band keys and held acknowledgements:** No key list inside a bundle, on the ledger, or returned by `GET /v1/keys` (`"trust_anchor": false`) is a trust anchor. Held acknowledgements kept by a customer who is also the operator catch nothing that party did itself.
 
@@ -39,7 +47,7 @@ Every limit below holds at every level (`C1`–`C4`):
 - **Unsalted `tool_results` fingerprints:** Each entry in v2 `tool_results` carries an unsalted SHA-256 digest of the tool result value, so anyone shown a revealed `tool_results` part can test guesses against low-entropy values such as `"yes"`, `"no"`, or small integers. (The `tool_results` part itself is salted on the ledger, so the operator still sees nothing.)
 - **P2 tool-run records compare customer-signed records:** `agent-run` verifies that the tool result passed into step `N+1` matches the P2 record written when the tool ran, catching post-recording rewrites or swaps — not a customer fabricating the same result in both records.
 - **Server-side provider history:** History stored by a provider behind `previous_response_id` is in no committed part.
-- **Verifier compatibility:** Older verifier releases that predate the v2 tool-use schema reject `v2` receipts; use `ample-receipts-verifier` `0.5.1` or newer.
+- **Verifier compatibility:** Older verifier releases that predate the v2 tool-use schema reject `v2` receipts; use `ample-receipts-verifier` `0.5.1` or newer (current: `0.8.0`).
 
 ---
 

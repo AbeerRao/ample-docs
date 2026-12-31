@@ -9,79 +9,86 @@ description: "Tamper-evident cryptographic receipts for LLM calls, multi-step ag
     <div className="ample-hero-label">ISRM Labs AB &middot; Cryptographic AI evidence</div>
     <div className="ample-hero-title">Tamper-evident receipts for every model call</div>
     <p className="ample-hero-lead">
-      Ample creates tamper-evident, Ed25519-signed, independently verifiable audit trails for every enterprise LLM request, agent tool call, and self-hosted model weight — entirely inside your own infrastructure.
+      Ample turns every AI prompt, response, and agent tool call into a signed, independently verifiable audit record — running 100% inside your own infrastructure.
     </p>
   </div>
 </div>
 
-## What is Ample?
+## What Ample does in plain English
 
-When an enterprise AI system answers a customer, generates analysis, or triggers an autonomous agent tool, standard application logs are easy to alter and impossible for an external auditor to verify independently.
+Standard AI application logs are easy to edit after an incident and impossible for an outside reviewer to trust. **Ample** fixes that without ever sending your prompts or answers to ISRM Labs:
 
-**Ample** solves this without sending your data to a third party:
-1. **Runs 100% inside your boundary** — your prompts, model outputs, and keys stay on your own hosts or cluster; the Ample Customer Portal handles licensing only and never receives telemetry or call data.
-2. **Proves the call log (`C1`–`C4`) and optionally model weights (`C5` / `C5-Lite`)** — `C1`–`C4` prove the call log through signed client commitments (`C1`), an append-only, tamper-evident hash-chained ledger (`C2`), external RFC 3161 timestamps (`C3`), and write-once WORM checkpoints (`C4`). `C5` / `C5-Lite` is an optional self-hosted model-weight proof add-on for open-weight inference servers.
-3. **Verifies completely offline** — hand an exported bundle and out-of-band public keys to an internal auditor or regulator; they verify integrity with zero network access using the open-source Apache-2.0 verifier.
+1. **Everything stays inside your own infrastructure.** Your prompts, model answers, and signing keys never leave your host, VM, or cluster. ISRM Labs is not a GDPR data processor for your AI traffic — the Customer Portal handles offline license files and downloads only.
+2. **Every call gets a tamper-evident receipt.** Each AI call is hashed, signed, and linked into an append-only ledger (optionally stamped by an external time authority and backed up to a write-once bucket, plus optional weight checks for self-hosted open-weight models).
+3. **Any auditor can verify offline with zero network access.** Export a zero-plaintext audit bundle and hand it to an internal reviewer or external regulator; they run the open-source verifier (`ample-receipts-verifier`) offline and get a deterministic verdict plus a standalone HTML report.
 
 <Note>
-  **Two-store model (strictly transparent):** The append-only, tamper-evident receipt ledger is strictly **zero-plaintext** — it stores only salted SHA-256 commitments, Merkle roots, and cryptographic signatures. By default, local, Console, Docker, and Helm installs also keep searchable prompt and answer history inside your own PostgreSQL database (never sent to ISRM Labs), which you can switch off at any time with `AMPLE_HISTORY_STORE_PAYLOADS=false`.
+  **Two-store model (strictly transparent):** The append-only receipt ledger stores **zero plaintext** — only salted hashes and signatures. By default, local, Docker, and Helm installs also keep searchable prompt/answer history in **your own** PostgreSQL database for Ample Console (never sent to ISRM Labs). Flip `AMPLE_HISTORY_STORE_PAYLOADS=false` anytime for strict commitments-only mode. New to any term? See the [Glossary](/reference/glossary).
 </Note>
 
-## Start here
+## Choose your path
 
-<CardGroup cols={2}>
-  <Card title="1. Quickstart (2 minutes)" icon="terminal" href="/quickstart">
-    Download your license, install via the signed 1-line installer or Docker Compose, and inspect your first live receipt.
+<CardGroup cols={3}>
+  <Card title="Evaluating / Privacy & Compliance" icon="shield-check" href="/architecture/zero-plaintext">
+    See how zero-plaintext receipts, GDPR data residency, and proof levels (`C1`–`C5`) work before installing anything.
   </Card>
-  <Card title="2. Understand how Ample works" icon="shield-check" href="/architecture/overview">
-    System layers, G1–G5 design pillars, data and trust boundaries, canonical signing, and optional C5 model proof.
+  <Card title="Deploy in 5 Minutes" icon="terminal" href="/quickstart">
+    Go chronologically from your Portal license to a running stack, your first live receipt in Console, and an offline verification check.
   </Card>
-  <Card title="3. Capture from agents, engines & Python" icon="cpu" href="/sdk/proxy-sidecar">
-    Wire agent harnesses via the capture proxy sidecar, integrate the Apache-2.0 Python SDK, or use the TypeScript Edge Client.
-  </Card>
-  <Card title="4. Verify offline & inspect receipts" icon="check-circle" href="/verification/offline-verifier">
-    Verify bundles offline with zero network calls, run selective reveals, inspect receipt JSON anatomy, and render HTML audit reports.
+  <Card title="Audit a Bundle Offline" icon="check-circle" href="/verification/auditor-kit">
+    Dedicated external-auditor walkthrough: what files to request, how to verify integrity offline, and how to verify what the AI actually said.
   </Card>
 </CardGroup>
 
-## Which install path?
+## Two ways Ample deploys
 
-| Environment | Best option | Where to start |
-|---|---|---|
-| **Workstation / single host (Docker)** | Standalone `ample-docker-kit` with `bash setup.sh` and bundled `ample` CLI | [Docker Compose](/deployment/docker-compose) |
-| **macOS Apple Silicon (`arm64`)** | Signed 1-line installer + native `launchd` services & `ample setup` | [Quickstart](/quickstart) · [macOS guide](/deployment/macos) |
-| **Ubuntu 24.04 Linux VM** | Signed 1-line installer or `receipts-kit` systemd deployment | [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit) |
-| **Cloud / Edge app (Lovable, Cloudflare Workers, Vercel, Deno)** | Zero-dependency TypeScript Edge Client sending commitments to self-hosted Docker on GCE / AWS / VM | [TypeScript Edge Client](/sdk/typescript-edge-client) · [GCP guide](/deployment/gcp) · [Docker Compose](/deployment/docker-compose) |
-| **Kubernetes / GCP production** | Rootless Helm v3 chart, raw manifests, or GCP reference architecture | [Deployment overview](/deployment/overview) |
+Pick the architecture that matches where your AI application runs:
 
-See [Deployment overview](/deployment/overview) for a full comparison across workstations, VMs, Docker Compose, and Kubernetes.
-
-## End-to-end architecture
+### 1. Local / Server Proxy or Python SDK (macOS, Ubuntu VM, Docker, Kubernetes)
 
 ```mermaid
 flowchart LR
-  App["App / Agent / Harness"] -->|"Local proxy or SDK"| Spool["Local Spool + client.key + salt.key"]
-  Spool -->|"Salted SHA-256 commitments (zero plaintext)"| Svc["ample-receipts-service (C2 chained ledger)"]
-  Svc --> PG[("PostgreSQL 16 (append-only ledger, your host)")]
-  PG --> Anchor["Anchor worker"]
-  Anchor -->|"RFC 3161 TSA (C3)"| TSA["External TSA (e.g. DigiCert)"]
-  Anchor -->|"Object Lock COMPLIANCE (C4)"| WORM["Write-Once Auditor Bucket"]
-  PG -->|"Read-only export"| Bundle["ample-receipt-bundle-v1"]
-  Bundle --> Verifier["ample-receipts-verifier (offline, Apache-2.0)"]
-  Verifier --> Report["Verdict (C1-C4 / NONE) + HTML report"]
+  App["App / Agent / Harness"] -->|"Local proxy or Python SDK"| Spool["Local Spool + client.key + salt.key"]
+  Spool -->|"Salted SHA-256 commitments (zero plaintext)"| Svc["ample-receipts-service"]
+  Svc --> PG[("Your PostgreSQL 16 ledger")]
+  PG --> Anchor["Anchor worker (optional C3 TSA + C4 WORM)"]
+  PG -->|"Export bundle"| Verifier["Offline Verifier (Apache-2.0)"]
 ```
+
+### 2. Cloud / Edge Apps (Lovable, Cloudflare Workers, Vercel Edge, Deno)
+
+Edge runtimes have no local disk spool or sidecar proxy. Your edge function signs salted commitments in-memory with the zero-dependency TypeScript Edge Client and sends them over HTTPS to your own self-hosted Ample Docker stack (for example on a GCE VM or AWS EC2 instance):
+
+```mermaid
+flowchart LR
+  Edge["Cloud / Edge App<br/>(Workers / Lovable / Vercel / Deno)"] -->|"TypeScript Edge Client<br/>salted commitments over HTTPS"| Caddy["HTTPS Reverse Proxy<br/>(Caddy / nginx)"]
+  Caddy --> Svc["Self-Hosted Ample Docker Stack<br/>(GCE / EC2 / VM)"]
+  Svc --> PG[("Your PostgreSQL 16 ledger")]
+  PG --> Anchor["Anchor worker (C3 TSA + C4 WORM)"]
+  PG -->|"Export bundle"| Verifier["Offline Verifier (Apache-2.0)"]
+```
+
+## Which install guide should I follow?
+
+| Environment | Best option | Where to start |
+|---|---|---|
+| **Workstation / single host (Docker)** | Standalone `ample-docker-kit` with `bash setup.sh` and bundled `ample` CLI | [Quickstart](/quickstart) · [Docker Compose](/deployment/docker-compose) |
+| **macOS Apple Silicon (`arm64`)** | Signed 1-line installer + native `launchd` services & `ample setup` | [Quickstart](/quickstart) · [macOS guide](/deployment/macos) |
+| **Ubuntu 24.04 Linux VM** | Signed 1-line installer or hardened `receipts-kit` systemd deployment | [Quickstart](/quickstart) · [Ubuntu 24.04 VM kit](/deployment/ubuntu-vm-kit) |
+| **Cloud / Edge app (Lovable, Workers, Vercel, Deno)** | TypeScript Edge Client sending commitments to your self-hosted Docker stack | [TypeScript Edge Client](/sdk/typescript-edge-client) · [GCP guide](/deployment/gcp) |
+| **Kubernetes / GCP production** | Rootless Helm v3 chart, raw manifests, or GCE/GKE reference guide | [Deployment overview](/deployment/overview) · [Kubernetes (Helm v3)](/deployment/kubernetes-helm) |
 
 ## Components and versions
 
-| Component | Package / path | Current version | License | Distribution | Role |
+| Component | Package / path | Version | License | Distribution | Role |
 |---|---|---|---|---|---|
-| **Receipts Service, CLI & Console** | `ample-receipts-service` | **`0.8.0`** | Proprietary | `downloads.ample.isrm.ai` (`service-`) | Append-only, tamper-evident PostgreSQL ledger (`C2`), `ample` CLI & setup wizard, anchor worker (`C3` TSA + `C4` WORM), optional customer-local searchable history, self-hosted **Ample Console**, built-in **Model Proof**, offline licensing, plus bundled `0.8.0` client wheel and `auditor-kit/`. |
-| **Capture Proxy Sidecar** | `receipts-proxy` | **`0.8.0`** | Proprietary | Bundled in `service-` & `docker-kit` | Transparent OpenAI / Anthropic / Vertex AI / Gemini / Ollama capture proxy out of the box with automatic Agent Run & nested subagent threading, structured reasoning & tool extraction, and `--model-proof` integration. |
-| **Deployment Kits** | Docker Compose (`ample-docker-kit`), Helm v3, K8s, Ubuntu VM, macOS `arm64` | **`0.8.0`** | Proprietary | `downloads.ample.isrm.ai` | Signed 1-line installer (`install.sh`), standalone Docker Compose kit, rootless Helm v3 chart, raw Kubernetes kit, Ubuntu 24.04 systemd kit (`receipts-kit`), and native macOS Apple Silicon `launchd` kit. |
-| **Python Client SDK** | `ample-receipts-client` | **`0.8.0`** | Apache-2.0 | PyPI & `service-v0.8.0` tarball | In-process SDK for `openai`, `anthropic` (`[httpx2]`), `httpx`, and native Vertex AI / Gemini (`GENERATE_CONTENT`), with local spooling, `AgentRun`, P2 tool records, and opt-in encrypted local `Vault`. |
-| **TypeScript Edge Client** | `ample-receipts-client` | **`0.1.0`** | Apache-2.0 | npm & `releases.ample.isrm.ai` (`edge-client-v0.1.0`) | Zero-Node-built-in single-file ESM bundle (`ample-receipts-edge.mjs`) and `ample-ts-init` CLI for Cloudflare Workers, Lovable, Deno, Vercel Edge, and Node 20+. |
-| **Offline Verifier** | `ample-receipts-verifier` | **`0.8.0`** | Apache-2.0 | PyPI & `releases.ample.isrm.ai` (`verifier-v0.8.0`) | Zero-dependency offline verifier for `bundle` (`C1`–`C4`), `reveal-call`, `agent-run`, `genesis-pin`, `weights`, `fingerprint`, and self-contained HTML `--report`, with `auditor-kit/` included in `verifier-v0.8.0`. |
+| **Receipts Service, CLI & Console** | `ample-receipts-service` | **`0.8.0`** | Proprietary | `downloads.ample.isrm.ai` (`service-`) | Self-hosted PostgreSQL ledger, `ample` CLI, anchor worker, Ample Console UI, and built-in Model Proof. |
+| **Capture Proxy Sidecar** | `receipts-proxy` | **`0.8.0`** | Proprietary | Bundled in `service-` & `docker-kit` | Zero-code HTTP proxy capturing OpenAI, Anthropic, Vertex AI, Gemini, and Ollama calls with agent threading. |
+| **Deployment Kits** | Docker Compose, Helm v3, K8s, Ubuntu VM, macOS `arm64` | **`0.8.0`** | Proprietary | `downloads.ample.isrm.ai` | Signed installers and hardened production manifests for workstations, VMs, and Kubernetes clusters. |
+| **Python Client SDK** | `ample-receipts-client` | **`0.8.0`** | Apache-2.0 | PyPI & `service-v0.8.0` tarball | In-process SDK for Python apps (`openai`, `anthropic`, `httpx`, Vertex/Gemini) with local spooling and `Vault`. |
+| **TypeScript Edge Client** | `ample-receipts-client` | **`0.1.0`** | Apache-2.0 | npm & `releases.ample.isrm.ai` (`edge-client-v0.1.0`) | Zero-dependency ESM client for Cloudflare Workers, Lovable, Vercel Edge, Deno, and Node 20+. |
+| **Offline Verifier** | `ample-receipts-verifier` | **`0.8.0`** | Apache-2.0 | PyPI & `releases.ample.isrm.ai` (`verifier-v0.8.0`) | Zero-dependency offline CLI (`C1`–`C4`, selective reveal, agent runs, HTML report) + `auditor-kit/`. |
 
 <Note>
-  Every receipt bundle is **tamper-evident, not tamper-proof**. Independent reviewers verify bundles offline using `ample-receipts-verifier` and public keys pinned out of band. Need help? See our [Support policy](/releases/support-policy) or contact [`support@isrm.ai`](mailto:support@isrm.ai).
+  Every receipt bundle is **tamper-evident, not tamper-proof**. Independent reviewers verify bundles offline using `ample-receipts-verifier` and public keys pinned out of band. See the [Glossary](/reference/glossary) for key concepts, [Support policy](/releases/support-policy), or contact [`support@isrm.ai`](mailto:support@isrm.ai).
 </Note>

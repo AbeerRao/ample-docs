@@ -40,28 +40,41 @@ The bundle captures package and schema versions, allowlisted non-secret configur
   <Tab title="macOS / Linux (install.sh)">
     On macOS (default prefix `~/Library/Application Support/Ample`):
     ```bash
-    "$HOME/Library/Application Support/Ample/venv/bin/python" -I -m ample_receipts.support bundle --live-database --out "$HOME/ample-support-bundle.json"
+    PREFIX="$HOME/Library/Application Support/Ample"
+    set -a && . "$PREFIX/etc/receipts.env" && set +a
+    "$PREFIX/venv/bin/python" -I -m ample_receipts.support bundle \
+      --config-dir "$PREFIX/etc" --live-database --out "$HOME/ample-support-bundle.json"
     ample doctor --json > "$HOME/ample-doctor.json"
     ```
 
-    On Linux (default prefix `~/.local/ample`):
+    On Linux (default user prefix `~/.local/ample`; for root `/opt/ample` installs, wrap in `sudo sh -c 'set -a && . /opt/ample/etc/receipts.env && set +a && ...'`):
     ```bash
-    "$HOME/.local/ample/venv/bin/python" -I -m ample_receipts.support bundle --live-database --out "$HOME/ample-support-bundle.json"
+    PREFIX="$HOME/.local/ample"
+    set -a && . "$PREFIX/etc/receipts.env" && set +a
+    "$PREFIX/venv/bin/python" -I -m ample_receipts.support bundle \
+      --config-dir "$PREFIX/etc" --live-database --out "$HOME/ample-support-bundle.json"
     ample doctor --json > "$HOME/ample-doctor.json"
     ```
   </Tab>
   <Tab title="Docker Compose">
-    Run inside your Docker Compose Kit directory to generate the bundle inside the read-only container's `/tmp` mount and copy it to the host:
+    Run inside your Docker Compose Kit directory (passing `AMPLE_RECEIPTS_DATABASE_URL` built from `.env` credentials because the container's entrypoint constructs it at startup; URL-encode special characters in `AMPLE_DB_APP_PASSWORD` if needed):
     ```bash
-    docker compose exec ample-receipts /opt/ample/venv/bin/python -I -m ample_receipts.support bundle --live-database --out /tmp/support-bundle.json
+    set -a && . ./.env && set +a
+    docker compose exec \
+      -e AMPLE_RECEIPTS_DATABASE_URL="postgresql+psycopg://${AMPLE_DB_APP_USER}:${AMPLE_DB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
+      ample-receipts /opt/ample/venv/bin/python -I -m ample_receipts.support bundle \
+      --config-dir /var/lib/ample/etc --live-database --out /tmp/support-bundle.json
     docker compose cp ample-receipts:/tmp/support-bundle.json ./support-bundle.json
+    docker compose exec -T ample-receipts rm -f /tmp/support-bundle.json
     ./ample doctor --json > ./docker-doctor.json
     ```
   </Tab>
   <Tab title="Kubernetes (Helm)">
     Replace `ample-receipts` and `<tenant>` with your namespace and tenant ID:
     ```bash
-    kubectl exec -n ample-receipts deploy/ample-receipts-api-<tenant> -c api -- /opt/ample/venv/bin/python -I -m ample_receipts.support bundle --live-database --out /tmp/support-bundle.json
+    kubectl exec -n ample-receipts deploy/ample-receipts-api-<tenant> -c api -- \
+      /opt/ample/venv/bin/python -I -m ample_receipts.support bundle \
+      --config-dir /etc/ample-receipts --live-database --out /tmp/support-bundle.json
     kubectl exec -n ample-receipts deploy/ample-receipts-api-<tenant> -c api -- cat /tmp/support-bundle.json > ./support-bundle.json
     kubectl exec -n ample-receipts deploy/ample-receipts-api-<tenant> -c api -- rm -f /tmp/support-bundle.json
     ```

@@ -7,8 +7,8 @@ Ample supports **Ubuntu 24.04 LTS (`x86_64`)** through two distinct installation
 
 <Warning>
   **Do not mix Path A and Path B on the same host:**
-  - **Path A — 1-Line `install.sh`:** Installs under `/opt/ample`, managed with the **`ample`** CLI, license at `/opt/ample/etc/license.json` (`chmod 0600`). Best for fast single-host setup with interactive `ample setup` and automatic agent harness wiring.
-  - **Path B — Manual `receipts-kit` (`systemd` + `nginx`):** Installs under `/etc/ample-receipts` and `/var/lib/ample-receipts`, managed with **`sudo receipts-kit`**, license at `/etc/ample-receipts/license/ample-license.json` (`chmod 0440`). Best for hardened production VMs with declarative `customer.toml`, TLS termination via `nginx`, and scheduled encrypted CMS backups.
+  - **Path A — 1-Line `install.sh`:** Installs under `~/.local/ample` (non-root) or `/opt/ample` (when invoked with `sudo`), managed with the **`ample`** CLI, license at `<prefix>/etc/license.json` (`chmod 0600`). Best for fast single-host setup with interactive `ample setup` and automatic agent harness wiring.
+  - **Path B — Manual `receipts-kit` (`systemd` + `nginx`):** Installs under `/etc/ample-receipts` and `/var/lib/ample-receipts`, managed with **`sudo receipts-kit`**, license at `/var/lib/ample-receipts/<tenant>/license.json` (`root:receipts`, `chmod 0440`, staged after `receipts-kit install`). Best for hardened production VMs with declarative `customer.toml`, TLS termination via `nginx`, and scheduled encrypted CMS backups.
 </Warning>
 
 <Note>
@@ -17,20 +17,20 @@ Ample supports **Ubuntu 24.04 LTS (`x86_64`)** through two distinct installation
 
 ## Path A: 1-Line Quick Install (`install.sh` + `ample`)
 
-Sign in to [`portal.isrm.ai`](https://portal.isrm.ai), download `ample-license.json` from **Overview & License**, and create a pull token in **Downloads & Tokens**. On your Ubuntu 24.04 `x86_64` host, run:
+Sign in to [`portal.isrm.ai`](https://portal.isrm.ai), download `ample-license.json` from **01 Overview & License**, and create a pull token in **02 Downloads & Tokens**. On your Ubuntu 24.04 `x86_64` host, run (use `sudo sh -s -- ...` for a system-wide `/opt/ample` install, or plain `sh -s -- ...` for a user install under `~/.local/ample`):
 
 ```bash
-curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
+curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token "ample_dl_v1_REPLACE_WITH_TOKEN" --license ~/Downloads/ample-license.json
 ```
 
-`install.sh` pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the `service-v0.8.0` Linux tarball, verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, installs under `/opt/ample`, places your license at `/opt/ample/etc/license.json` (`0600`), initializes PostgreSQL 16 + the ledger (writing the pinned ledger public key set to `/opt/ample/etc/keys/ledger-public.json`), and launches interactive `ample setup`.
+`install.sh` pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the `service-v0.8.0` Linux tarball, verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, installs under `~/.local/ample` (or `/opt/ample` when run as root), places your license at `<prefix>/etc/license.json` (`0600`), initializes PostgreSQL 16 + the ledger (writing the pinned ledger public key set to `<prefix>/etc/keys/ledger-public.json`), and launches interactive `ample setup`.
 
 Interactive `ample setup` configures:
 - **Inference engine (`C5` / `C5-Lite` or hosted):** Auto-discovers running local inference servers (`vLLM`, `SGLang`, `Unsloth`, `llama.cpp`, `Ollama`) or hosted APIs.
 - **Agent harness wiring:** Detects installed CLI/editor harnesses (`pi`, Claude Code, Codex CLI, Hermes, Cursor, Aider, OpenCode, Cline/Roo), saves `*.ample.bak` backups first, and supports rollback via `ample setup --undo-harnesses`.
-- **Anchoring (`C3` TSA + optional `C4` WORM):** Configures `C3` RFC 3161 TSA (DigiCert default or FreeTSA) and lets you pick an off-host **AWS S3 / S3-compatible Object Lock (`COMPLIANCE`)** bucket or local **MinIO WORM** (`127.0.0.1:9000`, single-host pipeline test only — off-host S3 Object Lock is required for root-compromise isolation).
+- **Anchoring (`C3` TSA + optional `C4` WORM):** Configures `C3` RFC 3161 TSA (DigiCert default or FreeTSA) and lets you pick an off-host **AWS S3 / S3-compatible Object Lock (`COMPLIANCE`)** bucket or a local single-host **RustFS/MinIO WORM** test vault (`127.0.0.1:9000`, single-host pipeline test only — off-host S3 Object Lock is required for root-compromise isolation).
 
-For day-2 management of Path A installs (`ample status`, `ample doctor`, `sudo ample update`, license renewal, and `ample uninstall`), see [Updating, operating & uninstalling](/deployment/update-and-uninstall).
+For day-2 management of Path A installs (`ample status`, `ample doctor`, `ample update` for `~/.local/ample` or `sudo ample update` for `/opt/ample`, license renewal, and `ample uninstall`), see [Updating, operating & uninstalling](/deployment/update-and-uninstall).
 
 ## Path B: Hardened production VM (`receipts-kit`)
 
@@ -49,7 +49,7 @@ Open inbound TCP ports **`443`** (HTTPS API/Console traffic) and **`80`** (only 
 
 ### 2. Download, verify, and unpack the release bundle
 
-Download `ample-receipts-service-0.8.0.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens & private downloads](/portal/downloads-and-tokens)), verify the detached OpenSSH signature **before** unpacking, and stage your license at `/etc/ample-receipts/license/ample-license.json` (`0440`):
+Download `ample-receipts-service-0.8.0.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens & private downloads](/portal/downloads-and-tokens)), then verify the detached OpenSSH signature **before** unpacking:
 
 ```bash
 curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
@@ -60,36 +60,36 @@ cmp -s SHA256SUMS ample-receipts-service-0.8.0/SHA256SUMS
 sh ample-receipts-service-0.8.0/check-release.sh \
   ample-receipts-service-0.8.0 ./release-signing-key.pub ./SHA256SUMS.sig
 cd ample-receipts-service-0.8.0
-
-sudo install -d -m 755 /etc/ample-receipts/license
-sudo install -m 440 ~/Downloads/ample-license.json /etc/ample-receipts/license/ample-license.json
 ```
 
-Run `./receipts-kit/receipts-kit` from inside the unpacked `ample-receipts-service-0.8.0/` directory so `install` verifies the wheel and pinned dependencies against `SHA256SUMS`.
+Run `./receipts-kit/receipts-kit` from inside the unpacked `ample-receipts-service-0.8.0/` directory so `install` verifies the wheel and pinned dependencies against `SHA256SUMS`. You will stage `ample-license.json` into `/var/lib/ample-receipts/<tenant>/license.json` (`root:receipts`, `0440`) immediately after `receipts-kit install` creates the `receipts` group and tenant directory in Step 4.
 
 ### 3. Configure `customer.toml`
 
 Copy `./receipts-kit/customer.toml.example` to `./customer.toml` and fill in every value marked `CHANGE`:
 
-- **`[service]`:** `domain`, `service_root`, `issuer`, `tenant`, and optional `extra_nginx_include` (an absolute `.conf` file under `/etc/nginx/` if you add custom subpath routes that must survive `receipts-kit apply`).
+- **Top-level identity:** `tenant`, `issuer`, and `declared_by` live at the **top level** of `customer.toml` (outside any `[table]`).
+- **`[service]`:** `domain`, `path_prefix` (default `"/receipts"`, or `"/"`), optional `api_port`, and optional `extra_nginx_include` (an absolute `.conf` file under `/etc/nginx/` if you add custom subpath routes that must survive `receipts-kit apply`).
 - **`[tls]`:** `mode = "files"` (nginx terminates TLS on `:443` with your cert/key and redirects `:80`) or `mode = "load_balancer"` (nginx listens on `127.0.0.1:<local_port>`).
 - **`[tsa]`:** RFC 3161 TSA URL and pinned certificate path (`/etc/ample-receipts/tsa/tsa-signing.pem`).
 - **`[anchor]` and `[anchor.bucket]`:** Off-host S3 Object Lock `bucket` (`auditor`, `third_party`, or `customer` ownership declaration) or local `directory` (labelled `not independent evidence`).
 - **`[postgresql]`:** `local` Unix socket (peer auth, no DB password) or `tcp` (enforces `sslmode=verify-full` against your CA certificate and `0600` libpq passfiles).
-- **`[backup]`:** Uncomment one `[backup]` block — either OpenSSL 3 CMS (`AES-256-GCM`) encrypted `.tar.cms` backups using a public recipient certificate (plus optional off-site S3 upload) or explicit opt-out.
+- **`[backup]`:** Uncomment one `[backup]` block — either OpenSSL 3 CMS (`AES-256-GCM`) encrypted `.tar.cms` backups written locally to `directory` using a public recipient certificate (copy `.tar.cms` off-host with your own backup transport — `[backup]` does not upload to S3 itself) or explicit opt-out (`keep_no_backups = true`).
 - **`[monitor]`:** Enabled by default (14 local health checks writing private `0640` `status.json`, plus optional dead-man's-switch ping URLs in `/etc/ample-receipts/monitor-ping.env`).
 - **`[model_proof]`:** Built-in Model Proof toggle (`enabled = false`, `engine = "sglang"` | `"vllm"` | `"unsloth"` | `"llama.cpp"` | `"ollama"`). Run `sudo receipts-kit model-proof-env` to print the inference-host install command.
 - **`[history]`:** Searchable history & blob store (`blob_backend = "local_fs"` | `"s3"`, `blob_dir`, and optional `payload_ttl_days = <1..36500>`). Fresh installs that include `[history]` in `customer.toml` default to `store_payloads = true` (set `store_payloads = false` for commitments-only). Upgraded `customer.toml` files that omit `[history]` altogether stay in strict commitments-only mode (`store_payloads = false`) until you opt in.
-- **`[console]`:** Self-hosted Ample Console systemd unit (`ample-console@<tenant>.service`) with nginx `/console/` and SSE `/console/api/stream` routes (`enabled = true`, `listen_port = 8081`, `auth_mode = "local"` | `"proxy_header"`, `background_integrity_check = false` by default).
+- **`[console]`:** Self-hosted Ample Console systemd unit (`ample-console@<tenant>.service`) with nginx `/console/` and SSE `/console/api/stream` routes (`enabled = false` by default when omitted — set `enabled = true` to deploy Console, `listen_port = 8081`, `auth_mode = "local"` | `"proxy_header"`, `background_integrity_check = false` by default).
 
-### 4. Validate, install, and provision
+### 4. Validate, install, stage license, and provision
 
-Validate `customer.toml`, install the venv and rendered `systemd`/`nginx` files (this links `/usr/local/sbin/receipts-kit`), pin the TSA certificate, and provision the tenant:
+Validate `customer.toml`, install the venv and rendered `systemd`/`nginx` files (this creates the `receipts` system group, tenant directories, and `/usr/local/sbin/receipts-kit`), stage your license at `/var/lib/ample-receipts/<tenant>/license.json` (`root:receipts`, `0440`), pin the TSA certificate, and provision the tenant:
 
 ```bash
 cp ./receipts-kit/customer.toml.example ./customer.toml
+# Edit ./customer.toml to replace every CHANGE placeholder before running check-config
 ./receipts-kit/receipts-kit check-config ./customer.toml
 sudo ./receipts-kit/receipts-kit install ./customer.toml ./ample_receipts_service-*.whl ./requirements-service.txt
+sudo install -o root -g receipts -m 440 ~/Downloads/ample-license.json /var/lib/ample-receipts/<tenant>/license.json
 sudo receipts-kit tsa-pin /etc/ample-receipts/tsa/tsa-signing.pem
 sudo receipts-kit provision prod-api /root/prod-api.token
 ```
@@ -125,5 +125,5 @@ sudo receipts-kit export /root/export-bundle
 ### Encrypted backups, upgrades, and ledger closure
 
 - **Encrypted backups:** `sudo receipts-kit backup` produces OpenSSL 3 CMS (`AES-256-GCM`) encrypted archives (`<tenant>-<UTC>.tar.cms`) using only your public recipient certificate (so the VM never holds the backup decryption private key), automatically archiving and verifying PostgreSQL dumps, tenant state, and local `blobs/` attachments. Test `sudo receipts-kit restore` on a clean drill VM before relying on backups in production.
-- **Upgrades:** Verify the new signed service tarball with `ssh-keygen -Y verify` and `check-release.sh`, take a verified `.tar.cms` backup, then run `sudo receipts-kit upgrade <unpacked-dir>`. Database migrations are forward-only.
-- **Key rotation & closure:** Rotate the ledger signing key with `sudo receipts-kit rotate-key`. If a ledger key is ever lost or compromised, permanently close that ledger with `sudo receipts-kit close-ledger` and start a new ledger under a fresh key.
+- **Upgrades:** Verify the new signed service tarball with `ssh-keygen -Y verify` and `check-release.sh`, take a verified `.tar.cms` backup first (`sudo receipts-kit backup`), confirm `sudo receipts-kit status` is healthy, then run `sudo receipts-kit upgrade <unpacked-dir>` (note: `upgrade` expects the verified unpacked directory containing `SHA256SUMS` and the new wheel; database migrations are forward-only).
+- **Key rotation & closure:** Rotate the ledger signing key with `sudo receipts-kit rotate-key` (stops/rotates cleanly). If a ledger key is ever lost or compromised, export a final bundle (`sudo receipts-kit export`), permanently close that ledger with `sudo receipts-kit close-ledger` (refuses to reopen once closed), and start a new ledger under a fresh key.

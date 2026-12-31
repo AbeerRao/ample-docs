@@ -78,7 +78,7 @@ Exposed on `GET /metrics` alongside `/healthz` and `/readyz` on loopback / pod n
 | `ample_proxy_vault_writes_total` | Counter | `kind` (`logprobs_sidecar\|logprobs_vault\|reasoning_vault\|reasoning_proof`) |
 | `ample_proxy_key_introduced` | Gauge (`1` / `0`) | *(none)* |
 | `ample_proxy_heartbeat_last_success_timestamp_seconds` | Gauge | *(none)* |
-| `ample_proxy_heartbeats_total` | Counter | `result` (`ok\|error\|skipped`) |
+| `ample_proxy_heartbeats_total` | Counter | `result` (`ok\|http_error\|timeout\|transport_error\|error`) |
 | `ample_proxy_process_start_time_seconds` | Gauge | *(none)* |
 | `ample_proxy_process_uptime_seconds` | Gauge | *(none)* |
 
@@ -100,15 +100,18 @@ Without liveness tracking, pausing (`SIGSTOP`) or stopping `receipts-proxy` look
 
 ## Outbound alert webhooks
 
-`ample-receipts-service` dispatches non-blocking outbound webhooks on **`PROXY_OFFLINE`**, **`PROXY_RECOVERED`**, **`ANCHOR_STALE`**, **`INTEGRITY_ERROR`**, and manual **`TEST`** alerts.
+`ample-receipts-service` and `ample-console` support non-blocking outbound webhooks across five event types:
+- **`PROXY_OFFLINE`**, **`PROXY_RECOVERED`**, and manual **`TEST`** fire out of the box once a webhook target is configured.
+- **`ANCHOR_STALE`** requires opting in by setting `AMPLE_ANCHOR_STALE_THRESHOLD_SECONDS` on `ample-receipts-service`.
+- **`INTEGRITY_ERROR`** fires only when scheduled background integrity checks are enabled on `ample-console` (`AMPLE_CONSOLE_BACKGROUND_INTEGRITY_CHECK=true`, off by default) and detect a tampered chain or payload.
 
 - **Supported formats:** Auto-detected or explicitly typed **Slack**, **Microsoft Teams**, **PagerDuty Events v2**, and **Generic JSON**.
 - **SSRF protection:** Requires `https://`, disables redirects, and blocks private, loopback, link-local, and cloud metadata IPs by default (`AMPLE_ALLOW_INSECURE_WEBHOOKS=1` permits `http://127.0.0.1` / `http://localhost` for local testing only).
 - **Where to configure:**
-  - **In Ample Console (easiest across all layouts):** Sign in as `Admin`, open **Tab `04 Trust & Settings` → Alerts & Webhooks**, add webhook URLs stored in PostgreSQL, and click **Send test alert**.
+  - **In Ample Console (easiest across all layouts):** Sign in as `Admin`, open **Tab `04 Trust` → Alerts & Webhooks**, add webhook URLs stored in PostgreSQL, and click **Send test alert**.
   - **Via `AMPLE_ALERT_WEBHOOK_URLS` (comma-separated static URLs):**
     - **Docker Compose:** Pass `AMPLE_ALERT_WEBHOOK_URLS` on both `ample-receipts` and `ample-console` in a small `docker-compose.override.yml`.
-    - **Ubuntu VM (`receipts-kit`):** Add `AMPLE_ALERT_WEBHOOK_URLS="https://..."` to `/etc/ample-receipts/tenants/<tenant>.conf` (or a `systemd` drop-in on `ample-receipts@<tenant>.service` and `ample-console@<tenant>.service`) and restart.
+    - **Ubuntu VM (`receipts-kit`):** Add a `systemd` drop-in (`sudo systemctl edit ample-receipts@<tenant>.service` and `sudo systemctl edit ample-console@<tenant>.service`) with `[Service]` / `Environment="AMPLE_ALERT_WEBHOOK_URLS=https://..."` and restart — do not edit rendered files under `/etc/ample-receipts/tenants/` directly because `receipts-kit apply` overwrites them.
     - **Kubernetes (Helm v3):** Add `AMPLE_ALERT_WEBHOOK_URLS` under both `api.extraEnv` and `console.extraEnv` in `values.yaml`.
 
 ### Generic JSON webhook payload shape (`ample.alert.v1`)
@@ -136,7 +139,7 @@ Host-local alerts detect a stopped proxy while `ample-receipts-service` is alive
     No Lambda code or EventBridge plumbing required:
 
     1. In the **AWS S3 Console**, open your WORM anchor bucket → **Metrics** → **Request metrics**, and add a filter with ID `ample-anchors` matching your anchor prefix (for example `anchors/`).
-    2. Create a CloudWatch alarm on `AWS/S3` → `PutRequests` (`BucketName=ample-worm-anchors-prod`, `FilterId=ample-anchors`):
+    2. Create a CloudWatch alarm on `AWS/S3` → `PutRequests` (`BucketName=<YOUR_WORM_BUCKET>`, `FilterId=ample-anchors`):
        - **Statistic:** `Sum`
        - **Period:** `3600` seconds (set to `2x–3x` your anchor cadence)
        - **Condition:** `PutRequests < 1`
@@ -149,7 +152,7 @@ Host-local alerts detect a stopped proxy while `ample-receipts-service` is alive
     1. Enable EventBridge notifications on your WORM bucket:
        ```bash
        aws s3api put-bucket-notification-configuration \
-         --bucket ample-worm-anchors-prod \
+         --bucket <YOUR_WORM_BUCKET> \
          --notification-configuration '{"EventBridgeConfiguration": {}}'
        ```
     2. Create an EventBridge rule matching `aws.s3` `Object Created` events under `anchors/` targeting a minimal Lambda (IAM scoped strictly to `cloudwatch:PutMetricData` on namespace `Ample/AnchorDeadMansSwitch`, with zero S3 object permissions) that emits `CheckpointUploaded = 1`.
@@ -159,11 +162,11 @@ Host-local alerts detect a stopped proxy while `ample-receipts-service` is alive
          --alarm-name "Ample-WORM-Anchor-DeadMansSwitch" \
          --namespace "Ample/AnchorDeadMansSwitch" \
          --metric-name "CheckpointUploaded" \
-         --dimensions Name=Bucket,Value=ample-worm-anchors-prod \
+         --dimensions Name=Bucket,Value=<YOUR_WORM_BUCKET> \
          --statistic Sum --period 3600 --evaluation-periods 1 \
          --threshold 1 --comparison-operator LessThanThreshold \
          --treat-missing-data breaching \
-         --alarm-actions arn:aws:sns:us-east-1:123456789012:security-oncall-critical
+         --alarm-actions arn:aws:sns:<AWS_REGION>:<AWS_ACCOUNT_ID>:<SNS_TOPIC_NAME>
        ```
   </Tab>
 </Tabs>

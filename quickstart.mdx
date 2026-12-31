@@ -1,33 +1,31 @@
 ---
 title: "Quickstart"
-description: "Go from a signed license in portal.isrm.ai to live tamper-evident C2–C4 receipts (and optional C5-Lite model proofs) in under two minutes, or capture calls from Python and verify offline."
+description: "Go chronologically from your Portal license to a running self-hosted Ample stack, your first live receipt in Console, and an offline verification check."
 ---
 
 import InstallCommand from '/snippets/install-command.mdx';
 
-Get live tamper-evident cryptographic receipts running inside your own environment in three steps — or jump to [Python SDK and offline verification](#python-sdk-and-offline-verification) to capture calls directly in Python.
-
-`C1`–`C4` prove the call log (client signature, append-only ledger chain, external timestamp, and write-once anchor); `C5` / `C5-Lite` is an optional self-hosted model-weight proof add-on for open-weight inference engines.
+Follow these five chronological steps to get live, tamper-evident cryptographic receipts running on your own host, send your first test call through the proxy, inspect it in Ample Console, and (optionally) capture directly from Python and verify offline.
 
 <Note>
-  **Two-store model:** The append-only, tamper-evident receipt ledger is strictly **zero-plaintext** (salted SHA-256 commitments, Merkle roots, and signatures only). By default, local, Console, and Docker installs also store searchable prompt and answer history in your own PostgreSQL database (never sent to ISRM Labs), which you can switch off anytime with `AMPLE_HISTORY_STORE_PAYLOADS=false`.
+  **Two-store model:** The append-only receipt ledger stores **zero plaintext** (salted SHA-256 commitments and signatures only). By default, local, Docker, and Helm installs also keep searchable prompt/answer history in **your own** PostgreSQL database (never sent to ISRM Labs), which you can turn off anytime with `AMPLE_HISTORY_STORE_PAYLOADS=false`. Unfamiliar with terms like `C1`–`C4` or `held-acks`? Check the [Glossary](/reference/glossary).
 </Note>
 
-## Local install in 3 steps
+Need a platform comparison, Cloud/Edge Workers setup, or Kubernetes guide instead? See [Deployment overview](/deployment/overview) or [TypeScript & Edge Client SDK](/sdk/typescript-edge-client).
 
-Need Kubernetes, GCP, or a side-by-side platform comparison first? See [Deployment overview](/deployment/overview) or the dedicated [Docker Compose guide](/deployment/docker-compose).
+## 5-step quickstart
 
 <Steps>
   <Step title="Get your license and pull token from Ample Portal">
-    1. Sign in to [`portal.isrm.ai`](https://portal.isrm.ai) (passwordless email link).
+    1. Sign in to [`portal.isrm.ai`](https://portal.isrm.ai) with a passwordless email sign-in link.
     2. On **01 Overview & License**, click **Download** next to your active license. It saves as `~/Downloads/ample-license.json`.
-    3. Click **Create install command** (or create a pull token in **02 Downloads & Tokens**). Save the token (`ample_dl_v1_...`) immediately — it is shown once.
+    3. Generate a pull token (`ample_dl_v1_...`) on **01 Overview & License** (or in **02 Downloads & Tokens**). Save the token immediately — it is shown once.
   </Step>
 
   <Step title="Install Ample on your host">
     <Tabs>
       <Tab title="macOS Apple Silicon & Ubuntu Linux (1-line installer)">
-        Paste the command from the portal directly into interactive `zsh` or `bash`:
+        Replace `ample_dl_v1_REPLACE_WITH_TOKEN` with your pull token and paste into interactive `zsh` or `bash`:
 
         <InstallCommand />
 
@@ -35,124 +33,169 @@ Need Kubernetes, GCP, or a side-by-side platform comparison first? See [Deployme
       </Tab>
 
       <Tab title="Docker Compose (Linux / macOS / CI)">
-        Download `ample-docker-kit-0.8.0.tar.gz`, `SHA256SUMS`, `SHA256SUMS.sig`, and `release-signing-key.pub` (see the exact catalog snippet in [Pull tokens & private downloads](/portal/downloads-and-tokens)), then verify the signature **before** unpacking and launch the interactive wizard:
+        Requires Docker Engine + Docker Compose v2 and standard-library `python3`. Download `ample-docker-kit-0.8.0.tar.gz`, verify its detached OpenSSH signature **before** unpacking, log in to `registry.ample.isrm.ai`, and run `bash setup.sh`:
 
         ```bash
+        export AMPLE_PULL_TOKEN="ample_dl_v1_REPLACE_WITH_TOKEN"
+        CATALOG_JSON="$(curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" https://downloads.ample.isrm.ai/v1/catalog)"
+        KIT_KEY="$(printf '%s' "${CATALOG_JSON}" | python3 -c '
+        import json, sys
+        for rel in json.load(sys.stdin).get("releases", []):
+            if rel.get("kind") == "docker-kit" or str(rel.get("tag", "")).startswith("service-docker-kit-"):
+                for f in rel.get("files", []):
+                    if str(f.get("key", "")).endswith(".tar.gz"):
+                        print(f["key"])
+                        raise SystemExit(0)
+        ')"
+        test -n "${KIT_KEY}" || { echo "No docker-kit release found in catalog" >&2; exit 1; }
+        REL_PREFIX="${KIT_KEY%/*}"
+        KIT_FILE="$(basename "${KIT_KEY}")"
+        BUNDLE_DIR="${KIT_FILE%.tar.gz}"
+
+        curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${KIT_KEY}" -o "${KIT_FILE}"
+        curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL_PREFIX}/SHA256SUMS" -o SHA256SUMS
+        curl -fsSL -H "Authorization: Bearer ${AMPLE_PULL_TOKEN}" "https://downloads.ample.isrm.ai/v1/artifacts/${REL_PREFIX}/SHA256SUMS.sig" -o SHA256SUMS.sig
+        curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
+
         ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
-        tar -xzf ample-docker-kit-0.8.0.tar.gz
-        cmp -s SHA256SUMS ample-docker-kit-0.8.0/SHA256SUMS
-        sh ample-docker-kit-0.8.0/check-release.sh ample-docker-kit-0.8.0 ./release-signing-key.pub ./SHA256SUMS.sig
-        cd ample-docker-kit-0.8.0
+        tar -xzf "${KIT_FILE}"
+        cmp -s SHA256SUMS "${BUNDLE_DIR}/SHA256SUMS"
+        sh "${BUNDLE_DIR}/check-release.sh" "${BUNDLE_DIR}" ./release-signing-key.pub ./SHA256SUMS.sig
+
+        printf '%s\n' "${AMPLE_PULL_TOKEN}" | docker login registry.ample.isrm.ai -u ample --password-stdin
+        cd "${BUNDLE_DIR}"
         bash setup.sh
         ```
 
-        `bash setup.sh` logs in to `registry.ample.isrm.ai`, imports `ample-license.json`, configures optional `C5` / `C5-Lite` model proofs and `C4` WORM anchoring, installs the `ample` CLI, and starts the Compose stack. See [Docker Compose](/deployment/docker-compose) for headless `configure.sh` and production hardening.
+        `bash setup.sh` imports `ample-license.json`, configures optional `C5` / `C5-Lite` model proofs and `C4` WORM anchoring, links `./ample` onto your `PATH`, and starts the Compose stack. See [Docker Compose Kit](/deployment/docker-compose) for headless `configure.sh` and production hardening.
       </Tab>
     </Tabs>
   </Step>
 
-  <Step title="Walk through the interactive setup wizard">
-    `ample setup` (or `bash setup.sh` in Docker Compose) configures five areas:
+  <Step title="Complete the interactive setup wizard">
+    `ample setup` (or `bash setup.sh` in Docker Compose) walks through five areas:
 
-    1. **Inference engine (BYO-first):** Keep running your existing engine (`Splash`, `MLX`, `Ollama`, `llama.cpp`, `vLLM`, `SGLang`, `Unsloth`, or hosted `OpenAI` / `Anthropic`) on its normal port — or opt into an Ample-managed engine wrapper for optional `C5` / `C5-Lite` model-weight proofs.
+    1. **Inference engine (BYO-first):** Keep your existing engine (`Splash`, `MLX`, `Ollama`, `llama.cpp`, `vLLM`, `SGLang`, `Unsloth`, or hosted `OpenAI` / `Anthropic`) on its normal port — or opt into an Ample-managed wrapper for optional `C5` / `C5-Lite` model-weight proofs.
     2. **Agent harness wiring:** Select installed harnesses (`pi`, `splash pi`, `Claude Code`, `Codex CLI`, `Hermes`, `Cursor`, `Aider`, `OpenCode`, `Cline/Roo`). Ample saves a `*.ample.bak` backup before editing any config (revert anytime with `ample setup --undo-harnesses`).
-    3. **`C3` RFC 3161 TSA:** Enabled by default (`DigiCert`, `FreeTSA`, or custom URL) to timestamp every ledger checkpoint externally.
-    4. **`C4` WORM anchoring:** Choose **Local MinIO WORM** (`127.0.0.1:9000`, 30-day `COMPLIANCE` lock for single-host testing) or an off-host **AWS S3** or S3-compatible `COMPLIANCE` Object Lock bucket (such as Wasabi, Backblaze B2, or off-host MinIO).
-    5. **Console admin & health check:** Creates your local Console admin at `http://127.0.0.1:8081`, verifies `/readyz`, and prints your active Proof Ladder.
+    3. **`C3` RFC 3161 TSA:** Enabled by default (`DigiCert`, `FreeTSA`, or custom URL) to timestamp ledger checkpoints externally.
+    4. **`C4` WORM anchoring:** Choose **Local WORM test vault** (`127.0.0.1:9000`, single-host pipeline testing only) or an off-host **AWS S3** or S3-compatible `COMPLIANCE` Object Lock bucket (Wasabi, Backblaze B2, or off-host MinIO).
+    5. **Console admin & health check:** Creates your local Console admin (`admin@ample.local` by default, with the password you choose in the wizard — or the auto-generated `AMPLE_CONSOLE_ADMIN_PASSWORD` written into `.env` by `configure.sh --auto-password`), checks `/readyz`, and prints your active Proof Ladder.
 
     <Warning>
-      **Demo vs. Production trust:** Local MinIO WORM exercises the full `C4` anchoring and auditor bucket workflow on one machine, but anyone with root or Docker access on that same host can delete its storage volume. For production root-compromise isolation, use an off-host AWS S3 (or S3-compatible) `COMPLIANCE` Object Lock bucket controlled by a separate account.
+      **Demo vs. Production trust:** A local single-host WORM vault exercises the `C4` anchoring workflow on one machine, but anyone with root or Docker access on that host can delete its volume. For production root-compromise isolation, use an off-host AWS S3 (or S3-compatible) `COMPLIANCE` Object Lock bucket controlled by a separate account.
     </Warning>
   </Step>
-</Steps>
 
-### Local ports at a glance
+  <Step title="Send a 10-second test call and inspect it in Console">
+    Verify that your stack is healthy and open Ample Console (`http://127.0.0.1:8081`):
 
-| Port | Service | Purpose |
-|---|---|---|
-| `127.0.0.1:8080` | Capture Proxy (`receipts-proxy`) | Default OpenAI / Anthropic / Ollama capture proxy endpoint (`http://127.0.0.1:8080/v1`). *(Port `:8000` is used only when `ample setup` applies the `splash pi` port-swap with Splash moved to `:8082`.)* |
-| `127.0.0.1:8081` | Ample Console | Self-hosted web UI, live proof stream, searchable history, and bundle export (`http://127.0.0.1:8081`). |
-| `127.0.0.1:8480` | Receipts Service API | Append-only ledger ingestion, `/readyz`, and Runtime Attestation API (internal Docker network only in Compose; loopback on native macOS/Ubuntu). |
-| `127.0.0.1:8082` | Local inference engine *(optional)* | Default upstream engine port (`llama-server`, `MLX`, or `Splash`) when managed locally. |
-| `127.0.0.1:9000` | Local MinIO WORM *(optional)* | Single-host `C4` pipeline testing only (not production isolation). |
+    ```bash
+    curl -fsS http://127.0.0.1:8080/healthz
+    curl -fsS http://127.0.0.1:8081/healthz
+    ample status
+    ample doctor
+    ample open
+    ```
 
-### Smoke test and inspect your stack
+    Sign in to Ample Console at `http://127.0.0.1:8081` using **`admin@ample.local`** and the password created during Step 3.
 
-Confirm the proxy, Console, and upstream engine respond cleanly:
+    Now send one real test call through the capture proxy on `http://127.0.0.1:8080/v1/chat/completions` (replace `gpt-4o-mini` with your configured local model name if using Ollama/MLX/llama.cpp/Splash, and omit the `Authorization` header if your local engine does not require one):
 
-```bash
-curl -fsS http://127.0.0.1:8080/healthz
-curl -fsS http://127.0.0.1:8081/healthz
-curl -fsS http://127.0.0.1:8080/v1/models
-```
+    ```bash
+    curl -fsS http://127.0.0.1:8080/v1/chat/completions \
+      -H "Content-Type: application/json" \
+      -H "Authorization: Bearer ${OPENAI_API_KEY:-local}" \
+      -d '{
+        "model": "gpt-4o-mini",
+        "messages": [{"role": "user", "content": "Reply with two words: receipt confirmed."}]
+      }'
+    ```
 
-Then inspect your active Proof Ladder, run the 9-point diagnostic suite, and open Ample Console at `http://127.0.0.1:8081`:
+    Switch back to Ample Console **01 Live** — your receipt appears within seconds. Click the row to inspect the prompt, response, cryptographic proof badges, and **Export reveal** / **03 Audit** bundle export.
 
-```bash
-ample status
-ample doctor
-ample open
-```
+    <Accordion title="Local ports at a glance">
+      | Port | Service | Purpose |
+      |---|---|---|
+      | `127.0.0.1:8080` | Capture Proxy (`receipts-proxy`) | Default OpenAI / Anthropic / Ollama capture proxy (`http://127.0.0.1:8080/v1`). *(Port `:8000` is used only when `ample setup` applies the `splash pi` port-swap with Splash moved to `:8082`.)* |
+      | `127.0.0.1:8081` | Ample Console | Self-hosted web UI, live proof stream, searchable history, and audit export (`http://127.0.0.1:8081`). |
+      | `127.0.0.1:8480` | Receipts Service API | Append-only ledger ingestion, `/readyz`, and Runtime Attestation API (loopback on native macOS/Ubuntu; internal Docker network only in base Compose). |
+      | `127.0.0.1:8082` | Local inference engine *(optional)* | Default upstream engine port (`llama-server`, `MLX`, or `Splash`) when managed locally. |
+      | `127.0.0.1:9000` | Local WORM test vault *(optional)* | Single-host `C4` pipeline testing only (not production isolation). |
+    </Accordion>
+  </Step>
 
-See [Updating, operating & uninstalling](/deployment/update-and-uninstall) for `ample update`, `ample logs`, and safe `ample uninstall`.
+  <Step title="Optional: Capture from Python SDK and verify offline">
+    If you want in-process Python capture (instead of, or alongside, `receipts-proxy`) and want to run your first offline bundle verification with zero network access:
 
----
-
-## Python SDK and offline verification
-
-To capture calls directly in Python (Apache-2.0) and verify an exported receipt bundle offline with zero network access, start from a running `ample-receipts-service` installed in [Local install in 3 steps](#local-install-in-3-steps) (listening on `http://127.0.0.1:8480` for native macOS/Ubuntu installs).
-
-<Steps>
-  <Step title="Install the Apache-2.0 client SDK and offline verifier">
-    Both packages require Python `3.12+` and are published on PyPI at **`0.8.0`** (including native Vertex/Gemini SDK capture; signed offline archives with the pre-built `auditor-kit/` are also at [`releases.ample.isrm.ai` (`verifier-v0.8.0`)](/verification/offline-verifier)). Include `[httpx2]` when wrapping the official `openai` or `anthropic` Python SDKs.
+    **1. Install the Apache-2.0 client SDK, OpenAI SDK, and offline verifier** (Python `3.12+`):
 
     <CodeGroup>
-    ```bash pip (OpenAI / Anthropic SDK support)
-    pip install "ample-receipts-client[httpx2]==0.8.0" ample-receipts-verifier==0.8.0
+    ```bash pip
+    pip install "ample-receipts-client[httpx2]==0.8.0" ample-receipts-verifier==0.8.0 openai
     ```
 
     ```bash uv
-    uv pip install "ample-receipts-client[httpx2]==0.8.0" ample-receipts-verifier==0.8.0
+    uv pip install "ample-receipts-client[httpx2]==0.8.0" ample-receipts-verifier==0.8.0 openai
     ```
     </CodeGroup>
-  </Step>
 
-  <Step title="Prepare your ledger public key and client API token">
-    `ample-receipts init` needs two files from your running service:
+    **2. Grab `ledger-public.json` and `api.token` from your running install:**
 
-    - **`ledger-public.json`:** Already written during install at:
-      - **Ubuntu `receipts-kit`:** `/var/lib/ample-receipts/<tenant>/keys/ledger-public.json`
-      - **Ubuntu `install.sh`:** `/opt/ample/etc/keys/ledger-public.json`
-      - **macOS `install.sh` (default user prefix):** `~/Library/Application Support/Ample/etc/keys/ledger-public.json`
-      - **Docker Compose:** `/var/lib/ample/keys/proxy/ledger-public.json` inside the `ample-proxy` container (see extraction commands below)
-    - **`api.token`:** A single-line file (`chmod 600`) containing an active tenant bearer token registered in your service's `api-keys.json` (see [Python Client SDK](/sdk/python-client) for the full key and token provisioning walkthrough).
+    <Tabs>
+      <Tab title="macOS native (install.sh)">
+        ```bash
+        PREFIX="$HOME/Library/Application Support/Ample"
+        cp "$PREFIX/etc/keys/ledger-public.json" ./ledger-public.json
+        cp "$PREFIX/etc/keys/tenant.token" ./api.token
+        chmod 600 ./api.token
+        ```
+      </Tab>
+      <Tab title="Ubuntu native (install.sh)">
+        ```bash
+        # Use ~/.local/ample if you ran install.sh without sudo, or /opt/ample with sudo
+        PREFIX="/opt/ample"
+        cp "$PREFIX/etc/keys/ledger-public.json" ./ledger-public.json
+        cp "$PREFIX/etc/keys/tenant.token" ./api.token
+        chmod 600 ./api.token
+        ```
+      </Tab>
+      <Tab title="Docker Compose">
+        In base `docker-compose.yml`, `ample-receipts` (`:8480`) stays internal-only to the Docker network. To let a Python SDK script on the host reach `http://127.0.0.1:8480`, add a loopback port publish override (`docker-compose.sdk-loopback.yml`) or expose it over HTTPS via Caddy (see [GCP guide](/deployment/gcp#5-expose-ample-receipts-and-console-over-https-with-caddy)):
 
-    If you are running **Docker Compose** (where the default tenant is **`default`** via `AMPLE_RECEIPTS_TENANT`), extract both files directly from `ample-proxy` from your `ample-docker-kit` directory:
+        ```bash
+        cat > docker-compose.sdk-loopback.yml <<'EOF'
+        services:
+          ample-receipts:
+            ports:
+              - "127.0.0.1:8480:8480"
+        EOF
+        docker compose -f docker-compose.yml -f docker-compose.sdk-loopback.yml up -d ample-receipts
 
-    ```bash
-    docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/tenant.token > ./api.token
-    chmod 600 ./api.token
-    docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/ledger-public.json > ./ledger-public.json
-    ```
+        docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/tenant.token > ./api.token
+        chmod 600 ./api.token
+        docker compose exec -T ample-proxy cat /var/lib/ample/keys/proxy/ledger-public.json > ./ledger-public.json
+        ```
+      </Tab>
+    </Tabs>
 
-    Initialize your local client folder (creates `0600` `client.key`, `salt.key`, and `receipts.json`; use `--tenant default` for default Docker Compose stacks or your configured tenant ID):
+    **3. Initialize the client folder** (the default tenant on native `install.sh` and Docker Compose is **`default`**):
 
     ```bash
     ample-receipts init \
       --dir ./receipts \
-      --tenant my-tenant \
+      --tenant default \
       --service-url http://127.0.0.1:8480 \
       --api-key-file ./api.token \
       --ledger-keys ./ledger-public.json
 
     ample-receipts status --dir ./receipts
     ```
-  </Step>
 
-  <Step title="Record calls in Python">
-    Wrap `openai.OpenAI` or `anthropic.Anthropic` using `receipts.httpx2_client()` (or raw `httpx` with `receipts.httpx_client()`):
+    **4. Record a call in Python** (make sure `OPENAI_API_KEY` is exported in your shell):
 
-    ```python
+    ```bash
+    export OPENAI_API_KEY="sk-..."
+    python3 - <<'PY'
     import ample_receipts_client as ar
     from openai import OpenAI
 
@@ -163,45 +206,70 @@ To capture calls directly in Python (Apache-2.0) and verify an exported receipt 
             messages=[{"role": "user", "content": "Give one synonym for quick."}],
         )
         print(response.choices[0].message.content)
+    PY
     ```
 
     Exiting the `with` block flushes pending commitments, verifies service acknowledgements against your pinned ledger keys, and writes `held-acks.jsonl`.
-  </Step>
 
-  <Step title="Export handover files and verify offline">
-    Export public client keys and held acknowledgements (zero private keys, zero prompts):
+    **5. Export handover files and verify offline (`C2`):**
+
+    Export your Python client's public keys and held acknowledgements (zero private keys, zero prompts):
 
     ```bash
     ample-receipts handover --dir ./receipts --out ./for-auditor
     ```
 
-    Export a ledger bundle ZIP from **Ample Console → Audit & Export** (`http://127.0.0.1:8081`) and unpack it to `./bundle`, then run the zero-network verifier:
+    Export a ledger bundle ZIP from **Ample Console → 03 Audit → Export bundle** (`http://127.0.0.1:8081`), unzip it to `./bundle`, and run the offline verifier (zero network calls):
 
     ```bash
-    python -I -B -m ample_replay.verify bundle ./bundle \
+    python3 -I -B -m ample_replay.verify bundle ./bundle \
       --keys ./for-auditor/ledger-keys.json \
       --client-keys ./for-auditor/client-keys.json \
       --held-acks ./for-auditor/held-acks.jsonl \
-      --check-anchors --tsa-cert ./tsa-root.der \
-      --bucket-listing ./bucket-listing \
       --report ./audit-report.html
     ```
 
-    Omit `--bucket-listing ./bucket-listing` if you are verifying `C1`–`C3` without a `C4` auditor bucket listing. A clean `C4` bundle exits `0` and writes a standalone offline HTML report (`./audit-report.html` — zero JavaScript, zero network requests):
+    A clean `C2` bundle exits `0` and writes a self-contained offline HTML report (`./audit-report.html` — zero JavaScript, zero network requests):
 
     ```text
-    verdict: INTACT; call receipts by level: C4 510, C3 0, C2 0, C1 0, NONE 0
+    verdict: INTACT; call receipts by level: C4 0, C3 0, C2 1, C1 0, NONE 0
     Tamper-evident, not tamper-proof.
     ```
 
-    To test **Selective Reveal** (proving one response body without exposing any other call) and live tamper detection (`MATCH` vs. `MISMATCH: COMMITMENT_DIFFERS`), follow the complete end-to-end walkthrough in [Python Client SDK](/sdk/python-client) and [Offline Verifier](/verification/offline-verifier).
+    *(Note: `ample-receipts handover` exports client keys for calls recorded via the Python SDK. If you only sent calls via `receipts-proxy` in Step 4, see [2-Minute Offline Auditor Kit](/verification/auditor-kit) for exporting the proxy's client public key.)*
+
+    <Accordion title="Optional: Upgrade offline verification to C3 (TSA) and C4 (WORM bucket)">
+      Once an anchor checkpoint has been written (or after running `ample-ctl anchor run-once` / waiting one anchor interval), pin the TSA certificate and pass `--check-anchors` (and `--bucket-listing` for `C4`):
+
+      ```bash
+      # Pin the DigiCert TSA signing certificate once (or use your deployment's pinned tsa-cert.der)
+      docker compose run --rm --no-deps --entrypoint /opt/ample/venv/bin/python ample-init \
+        -m ample_receipts.anchor_service tsa-pin \
+        --url http://timestamp.digicert.com \
+        --out /tmp/tsa-root.der
+      ```
+
+      On native installs, the pinned TSA certificate is already written by `ample setup` (or run `ample_receipts.anchor_service tsa-pin --url http://timestamp.digicert.com --out ./tsa-root.der` using your venv Python). Then verify at `C3` / `C4`:
+
+      ```bash
+      python3 -I -B -m ample_replay.verify bundle ./bundle \
+        --keys ./for-auditor/ledger-keys.json \
+        --client-keys ./for-auditor/client-keys.json \
+        --held-acks ./for-auditor/held-acks.jsonl \
+        --check-anchors --tsa-cert ./tsa-root.der \
+        --bucket-listing ./bucket-listing \
+        --report ./audit-report.html
+      ```
+    </Accordion>
+
+    Hit an unexpected finding token or `NONE` count? Look up the exact token and remediation in [Findings and troubleshooting reference](/verification/findings-reference). To test **Selective Reveal** (proving what the AI actually said on one call without exposing any other call, including a 1-byte tamper `MATCH` vs. `MISMATCH: COMMITMENT_DIFFERS` test), see [Python Client SDK: Selective Reveal](/sdk/python-client#selective-reveal-and-1-byte-tamper-test) and [Offline verifier](/verification/offline-verifier).
   </Step>
 </Steps>
 
 ## Next steps
 
+- [2-Minute Offline Auditor Kit](/verification/auditor-kit) — try the self-serve intact vs. 1-byte tampered sample bundles or hand this guide to an external auditor.
 - [Compliance & Proof Ladder mapping](/architecture/compliance-mapping) — how `C1`–`C5` map to EU AI Act, DORA, and audit controls.
 - [Capture Proxy Sidecar](/sdk/proxy-sidecar) — automatic Agent Run threading, harness wiring, and zero-code capture.
-- [Receipt anatomy](/architecture/receipt-anatomy) — field-by-field walkthrough of a real anonymized receipt JSON.
-- [Deployment overview](/deployment/overview) — compare Docker Compose, macOS, Ubuntu VM, GCP, and Kubernetes.
-- [Troubleshooting](/deployment/troubleshooting) — common fixes and support policy.
+- [TypeScript & Edge Client SDK](/sdk/typescript-edge-client) — capture from Cloudflare Workers, Lovable, Vercel Edge, or Deno.
+- [Updating, operating & uninstalling](/deployment/update-and-uninstall) — `ample update`, `ample logs`, and safe `ample uninstall`.

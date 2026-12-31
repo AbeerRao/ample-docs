@@ -10,18 +10,9 @@ Self-hosted and air-gapped deployments can generate a compact, zero-plaintext mo
 - **Included:** `schema` (`"ample.usage-report.v1"`), `month` (`YYYY-MM`, UTC), `generated_at_utc`, `service_version`, optional `license_id` and `customer_id`, `bundle_count`, `issuers_count`, sorted `bundle_manifest_sha256s`, aggregate `totals` (`events_total`, `call_receipts`, `call_receipts_v2`, `key_notices`, `anchor_notices`, `model_proof_calls`), and an optional Ed25519 `signature`.
 - **Strictly excluded:** Zero prompts, zero responses, zero reasoning text, zero raw tenant or issuer names, zero statement IDs, zero salts, and zero secret keys.
 
-## Option A: 1-Click export from Ample Console (Recommended)
+## Option A: CLI signed usage report (Recommended for Portal uploads)
 
-If you run the self-hosted **Ample Console**, you do not need to run CLI commands manually:
-
-1. Open Ample Console (`http://127.0.0.1:8081` or your HTTPS Console URL) and sign in as an `Admin`.
-2. Open **Tab `04 Trust & Settings`**.
-3. Under **Monthly usage report**, pick the billing month (`YYYY-MM`) and click **Export signed usage report** to download `usage-YYYY-MM.json`.
-4. Upload the downloaded file in the Customer Portal (see [Upload in the Customer Portal](#upload-in-the-customer-portal) below).
-
-## Option B: CLI export for air-gapped clusters
-
-For headless servers or air-gapped clusters without Console access, export one or more verifiable ledger bundles first, then summarize and sign them with `ample usage-report`.
+To generate a cryptographically signed `ample.usage-report.v1` JSON file (required by Customer Portal once you register an Ed25519 reporting key in **03 Usage Reports**), export one or more verifiable ledger bundles and run `ample usage-report generate`.
 
 ### 1. Export your ledger bundle(s)
 
@@ -31,10 +22,10 @@ On Ubuntu `receipts-kit`:
 sudo receipts-kit export /tmp/bundle-tenant-a
 ```
 
-Or on native / Docker / Kubernetes hosts (with `AMPLE_RECEIPTS_DATABASE_URL` set):
+Or on native / Docker / Kubernetes hosts (with both `AMPLE_RECEIPTS_DATABASE_URL` and `AMPLE_RECEIPTS_ISSUER` set in the environment):
 
 ```bash
-python -m ample_receipts.export \
+python3 -m ample_receipts.export \
   --out /tmp/bundle-tenant-a \
   --keys /path/to/ledger-public.json \
   --live-database
@@ -56,13 +47,25 @@ ample usage-report generate \
 
 ### 3. Verify offline (optional)
 
-Verify the signed report locally against `ample.client-public-keys.v1`, `ample.ledger-public-keys.v1`, or `ample.weights-host-keys.v1` (exit codes: `0` verified, `1` mismatch, `2` usage/unreadable file):
+Verify the signed report locally against `ample.call-client-keys.v1`, `ample.ledger-public-keys.v1`, or `ample.weights-host-keys.v1` (exit codes: `0` verified, `1` mismatch/failed, `2` usage/unreadable file):
 
 ```bash
 ample usage-report verify \
   --report ./usage-2026-12.json \
-  --public-keys /path/to/client-public-keys.json
+  --public-keys /path/to/client-keys.json
 ```
+
+## Option B: Unsigned quick summary from Ample Console
+
+For a fast internal monthly summary without exporting a bundle first:
+
+1. Open Ample Console (`http://127.0.0.1:8081` or your HTTPS Console URL) and sign in as an `Admin`.
+2. Open **Tab `04 Trust`**.
+3. Under **Monthly usage report**, pick the billing month (`YYYY-MM`) and click **Generate usage report** to download an **unsigned** `usage-YYYY-MM.json` summary.
+
+<Warning>
+  **Unsigned vs. signed uploads:** Console exports are **unsigned** summaries. Once your organization registers an Ed25519 reporting key in Portal **03 Usage Reports**, Portal permanently enforces signed uploads (`403 signature_required` on unsigned JSON) — use **Option A (`ample usage-report generate --signing-key ...`)** for signed Portal uploads.
+</Warning>
 
 ## Upload in the Customer Portal
 

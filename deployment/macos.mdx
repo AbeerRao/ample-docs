@@ -25,7 +25,7 @@ Ample ships a native **macOS Apple Silicon (`arm64`)** release bundle (`ample-re
 Download `ample-license.json` from **Overview & License** and create a pull token in **Downloads & Tokens** at [`portal.isrm.ai`](https://portal.isrm.ai), then run:
 
 ```bash
-curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token <PULL_TOKEN> --license ~/Downloads/ample-license.json
+curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token "ample_dl_v1_REPLACE_WITH_TOKEN" --license ~/Downloads/ample-license.json
 ```
 
 `install.sh` performs the full verified bootstrap automatically:
@@ -61,10 +61,12 @@ Common day-2 commands:
 ample status
 ample doctor
 ample open
-ample logs proxy -f
-ample restart --keep-engine
+ample logs proxy
+ample-ctl restart --keep-engine
 ample update
 ```
+
+*(Native `ample logs` follows logs by default — pass `--no-follow` to print and exit. To restart without unloading a running local engine, use `ample-ctl restart --keep-engine`.)*
 
 For lower-level service and anchor controls, use `ample-ctl`:
 
@@ -128,7 +130,7 @@ Linux containers on macOS cannot access Apple Metal GPUs directly. If your team 
   ```bash
   PREFIX="$HOME/Library/Application Support/Ample"
   install -m 600 ~/Downloads/ample-license.json "$PREFIX/etc/license.json"
-  createdb ample_receipts
+  /opt/homebrew/opt/postgresql@16/bin/createdb ample_receipts
   "$PREFIX/bin/ample-ctl" init-keys
   "$PREFIX/bin/ample-ctl" db-upgrade
   "$PREFIX/bin/ample-ctl" ledger-open
@@ -137,9 +139,11 @@ Linux containers on macOS cannot access Apple Metal GPUs directly. If your team 
   "$PREFIX/bin/ample" setup
   ```
 
-  To uninstall manually while preserving config, keys, and PostgreSQL data (add `--purge-data` to delete `<prefix>` files):
+  To uninstall manually while preserving config, keys, and PostgreSQL data (add `--purge-data` to delete `<prefix>` files), run `ample uninstall` (or the installed `ample-uninstall` / `./macos-kit/uninstall-kit.sh` script):
 
   ```bash
+  ample uninstall
+  # Or from the unpacked kit directory:
   ./macos-kit/uninstall-kit.sh
   ```
 </Accordion>

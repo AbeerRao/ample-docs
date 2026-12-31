@@ -1,73 +1,89 @@
 ---
 title: "Offline verifier and HTML report"
-description: "Complete CLI reference for ample-receipts-verifier: installation, subcommands, 3-step audit runner, offline HTML --report, and exit codes."
+description: "Complete CLI reference for ample-receipts-verifier: installation, 3-step audit runner, bundle verification, selective reveal, offline HTML --report, and exit codes."
 ---
 
 `ample-receipts-verifier` (Apache-2.0) verifies Ample receipt bundles completely offline with **zero runtime dependencies** (`dependencies = []`) and zero network requests. An optional `[export]` extra adds `psycopg[binary]>=3.1` solely for read-only PostgreSQL bundle export.
 
+<Note>
+  **Zero plaintext by design:** Receipt bundles contain **ZERO AI prompts or answers** — only salted hashes and signatures. Use **`bundle`** to verify ledger integrity (`C1`–`C4`), and **`ample_replay.verify.audit`** to verify **what the AI actually said** via a Selective Reveal package. New to auditing Ample bundles? Start with the [Offline Auditor Guide & 2-Minute Kit](/verification/auditor-kit) for the "Files to request" checklist.
+</Note>
+
 ## Install
 
-<Tabs>
-  <Tab title="Signed archive (0.8.0 — releases.ample.isrm.ai, recommended)">
-    Download and verify the current self-serve **`verifier-v0.8.0`** release archive from [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (includes `ample_receipts_verifier-0.8.0-py3-none-any.whl` and the ready-to-run `auditor-kit/` sample bundles):
+Install **`0.8.0`** directly from PyPI (Python `3.12+`, byte-identical to the signed release wheel):
 
-    ```bash
-    curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
-    curl -fsSLO https://releases.ample.isrm.ai/check-release.sh
-    curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/ample-receipts-verifier-0.8.0.tar.gz
-    curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS
-    curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS.sig
-    printf '%s  %s\n%s  %s\n' \
-      '948e8ec764eaa263c94a6ef2a064842b734f666b0554f9a351eb56af348f6543' 'release-signing-key.pub' \
-      '2035947b71b507f61b7355a0cfef6ab35d69a6d44548206431b8d3e2ccc68f0f' 'check-release.sh' \
-      | shasum -a 256 -c -
-    ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
-    tar -xzf ample-receipts-verifier-0.8.0.tar.gz
-    cmp -s SHA256SUMS ample-receipts-verifier-0.8.0/SHA256SUMS
-    sh check-release.sh ample-receipts-verifier-0.8.0 release-signing-key.pub SHA256SUMS.sig
-    pip install --no-index --no-deps ./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl
-    ```
+```bash
+pip install ample-receipts-verifier==0.8.0
+```
 
-    See [Public release verification](/releases/public-verification) for full pinned-key verification and [2-Minute Offline Auditor Kit](/verification/auditor-kit) to run `ample-receipts-verifier-0.8.0/auditor-kit/run-audit.sh`.
-  </Tab>
-  <Tab title="PyPI (0.8.0)">
-    Install **`0.8.0`** directly from PyPI (byte-identical to the wheel in signed `verifier-v0.8.0` on `releases.ample.isrm.ai`):
+*(Need PostgreSQL read-only export? Install `pip install "ample-receipts-verifier[export]==0.8.0"`. On hosts where `ample-receipts-service` `0.8.0` is already installed, the exact same verifier is available as `ample verify ...` and `ample reveal ...`.)*
 
-    ```bash
-    pip install ample-receipts-verifier==0.8.0
-    ```
+<Accordion title="Air-gapped / signed archive install (releases.ample.isrm.ai, SSHSIG)">
+  Download and verify the public signed **`verifier-v0.8.0`** release archive from [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (includes `ample_receipts_verifier-0.8.0-py3-none-any.whl` and the ready-to-run `auditor-kit/` sample bundles):
 
-    Add `[export]` only on machines that export bundles directly from PostgreSQL:
+  ```bash
+  curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
+  curl -fsSLO https://releases.ample.isrm.ai/check-release.sh
+  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/ample-receipts-verifier-0.8.0.tar.gz
+  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS
+  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS.sig
+  printf '%s  %s\n%s  %s\n' \
+    '948e8ec764eaa263c94a6ef2a064842b734f666b0554f9a351eb56af348f6543' 'release-signing-key.pub' \
+    '2035947b71b507f61b7355a0cfef6ab35d69a6d44548206431b8d3e2ccc68f0f' 'check-release.sh' \
+    | shasum -a 256 -c -
+  ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
+  tar -xzf ample-receipts-verifier-0.8.0.tar.gz
+  cmp -s SHA256SUMS ample-receipts-verifier-0.8.0/SHA256SUMS
+  sh check-release.sh ample-receipts-verifier-0.8.0 release-signing-key.pub SHA256SUMS.sig
+  pip install --no-index --no-deps ./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl
+  ```
 
-    ```bash
-    pip install "ample-receipts-verifier[export]==0.8.0"
-    ```
-  </Tab>
-  <Tab title="Service host (ample CLI, 0.8.0)">
-    On hosts where `ample-receipts-service` (`0.8.0`) is installed, the exact same verifier is already available as `ample verify ...` (and `ample reveal ...` as an alias for `reveal-call`), and `auditor-kit/` ships inside `ample-receipts-service-0.8.0.tar.gz`.
-  </Tab>
-</Tabs>
+  See [Public release verification](/releases/public-verification) for pinned-key verification details.
+</Accordion>
 
-Run in isolated Python mode (`python -I -B -m ample_replay.verify ...`) on auditor workstations so environment variables and user site-packages cannot affect verification.
+Run in isolated Python mode (`python3 -I -B -m ample_replay.verify ...`) on auditor workstations so environment variables and user site-packages cannot affect verification.
 
 ## Standard exit codes
 
 | Exit code | Meaning |
 |---|---|
-| `0` | `INTACT` / `MATCH` / written cleanly (for `agent-run`: zero walk defects) |
-| `1` | `FINDINGS` / `MISMATCH` / refused (`agent-run`: `>= 1` walk defect) |
+| `0` | `INTACT` / `MATCH` / `ALL PASS` / written cleanly (for `agent-run`: zero walk defects) |
+| `1` | `FINDINGS` / `MISMATCH` / `FAILED` / refused (`agent-run`: `>= 1` walk defect). Look up every token in [Findings and troubleshooting reference](/verification/findings-reference). |
 | `2` | Usage error, unreadable file, duplicate single-use flag, or refused output path (symlink, directory, or already-existing file) |
 
 <Warning>
   **Important `agent-run` exit code rule:** `ample_replay.verify agent-run` exits `0` whenever there are zero agent-run walk defects — **even if the underlying bundle verdict is `FINDINGS`**. Always inspect both the `agent-run: bundle verdict` line and the `result: DEFECTS` line, or run `bundle` first before trusting an `agent-run` exit `0`.
 </Warning>
 
+## Recommended: 3-step audit runner (`ample_replay.verify.audit`)
+
+When verifying **both** a bundle and **what the AI actually said** (Selective Reveal), use `ample_replay.verify.audit`. It runs `bundle`, runs `reveal-call`, and confirms the revealed receipt actually exists inside the verified bundle at a trusted level (`C1`–`C4`, not `NONE`):
+
+```bash
+python3 -I -B -m ample_replay.verify.audit \
+  --bundle ./bundle \
+  --keys ./for-auditor/ledger-keys.json \
+  --client-keys ./for-auditor/client-keys.json \
+  --held-acks ./for-auditor/held-acks.jsonl \
+  --reveal-receipt ./reveal/receipt.txt \
+  --reveal-part response_body \
+  --reveal-data-file ./reveal/response_body.bin \
+  --reveal-salt-file ./reveal/response_body.salt
+```
+
+Add `--tsa-cert ./tsa-root.der`, `--genesis-pin ./genesis-pin.json`, and `--bucket-listing ./bucket-listing` when auditing `C3`/`C4` anchors.
+
+<Note>
+  **`INTACT` vs. `ALL PASS`:** `ample_replay.verify bundle` never emits a bare pass — it prints `INTACT` (or `FINDINGS (N)`) alongside exact `C4`/`C3`/`C2`/`C1`/`NONE` receipt counts, level definitions, and `Tamper-evident, not tamper-proof.`. The multi-check `ample_replay.verify.audit` wrapper prints the complete `bundle` report, the `reveal-call` check, the revealed receipt's bundle standing, the aggregate level counts, and finally a summary `ALL PASS` (exit `0`) or `FAILED: <step>` (exit `1`) line so auditors see every individual check alongside the combined outcome.
+</Note>
+
 ## All `ample_replay.verify` subcommands
 
 ### `bundle` — Verify a receipt bundle (`C1`–`C4`, `NONE`) + HTML `--report`
 
 ```bash
-python -I -B -m ample_replay.verify bundle ./bundle \
+python3 -I -B -m ample_replay.verify bundle ./bundle \
   --keys ./for-auditor/ledger-keys.json \
   --client-keys ./for-auditor/client-keys.json \
   --held-acks ./for-auditor/held-acks.jsonl \
@@ -79,7 +95,7 @@ python -I -B -m ample_replay.verify bundle ./bundle \
 
 Options:
 - `--keys FILE` or `--trust-bundle-keys` (note: `--trust-bundle-keys` caps every call receipt at `C1`).
-- `--client-keys FILE` — pinned customer client public keys (required to reach `C1`+).
+- `--client-keys FILE` — pinned customer client public keys (**required** to reach `C1`+; without it, every call receipt lands at `NONE`).
 - `--held-acks FILE` — customer's held service acknowledgements.
 - `--check-anchors` — enable checkpoint verification; pair with `--tsa-cert FILE ...` (repeatable, `C3`), `--anchor-dir DIR` (WORM directory), and `--genesis-pin FILE`.
 - `--bucket-listing DIR` — auditor-fetched write-once bucket listing (`C4`).
@@ -91,10 +107,14 @@ Options:
 - Prints the exact verdict (`INTACT` or `FINDINGS (N)` — never a bare pass without level detail), `C4`/`C3`/`C2`/`C1`/`NONE` counts + full level legend, anchor/bucket/genesis tables, and closing invariant `Tamper-evident, not tamper-proof.`.
 - Whenever total call receipts exceed **50**, any Flagged/`NONE` rows are hoisted prominently above a collapsible `<details>` table of all receipts so large bundles open cleanly in any browser.
 
-### `reveal-call` — Verify one selectively revealed call part
+### `reveal-call` — Verify one selectively revealed call part (commitment check only)
+
+<Warning>
+  **Does not check bundle membership:** `reveal-call` checks only that `--data-file` + `--salt-file` match the commitment hash inside `--receipt`. It does **not** prove `--receipt` belongs to your verified ledger bundle. For real audits, use **`ample_replay.verify.audit`** above.
+</Warning>
 
 ```bash
-python -I -B -m ample_replay.verify reveal-call \
+python3 -I -B -m ample_replay.verify reveal-call \
   --receipt ./reveal/receipt.txt \
   --part response_body \
   --data-file ./reveal/response_body.bin \
@@ -103,10 +123,30 @@ python -I -B -m ample_replay.verify reveal-call \
 
 Valid `--part` names: the 9 v1 parts (`request_body`, `request_head`, `upstream`, `response_body`, `response_head`, `upstream_request_id`, `parsed_answer`, `reported_model`, `usage`) plus 2 v2 parts (`tool_calls`, `tool_results`). Each of the four flags may be passed only once, and unknown arguments are never echoed back (preventing accidental salt leaks).
 
+**Try a 1-byte tamper test (`MATCH` vs. `MISMATCH: COMMITMENT_DIFFERS`):**
+
+```bash
+# 1. Verify intact revealed part -> prints "MATCH" (exit 0)
+python3 -I -B -m ample_replay.verify reveal-call \
+  --receipt ./reveal/receipt.txt \
+  --part response_body \
+  --data-file ./reveal/response_body.bin \
+  --salt-file ./reveal/response_body.salt
+
+# 2. Flip 1 byte in a copy of the revealed response -> prints "MISMATCH: COMMITMENT_DIFFERS" (exit 1)
+cp ./reveal/response_body.bin ./reveal/response_body.tampered.bin
+printf 'X' >> ./reveal/response_body.tampered.bin
+python3 -I -B -m ample_replay.verify reveal-call \
+  --receipt ./reveal/receipt.txt \
+  --part response_body \
+  --data-file ./reveal/response_body.tampered.bin \
+  --salt-file ./reveal/response_body.salt
+```
+
 ### `genesis-pin` — Write an immutable first-checkpoint pin (`ample-genesis-pin-v1`)
 
 ```bash
-python -I -B -m ample_replay.verify genesis-pin ./bundle \
+python3 -I -B -m ample_replay.verify genesis-pin ./bundle \
   --keys ./for-auditor/ledger-keys.json \
   --tsa-cert ./tsa-root.der \
   --out ./genesis-pin.json
@@ -116,20 +156,20 @@ Verifies the bundle with `--check-anchors`; if `INTACT` and at least one TSA-sta
 
 ### `agent-run` — Walk multi-step tool-use and computer-use runs
 
-See [Agent run verification](/verification/agent-runs) for full flags, `manifest-1` vs. `manifest-2`, and all 7 defect / 10 note codes.
+See [Agent run verification](/verification/agent-runs) for full flags (including `--report FILE`), `manifest-1` vs. `manifest-2`, and all 7 defect / 10 note codes.
 
 ### `fingerprint` and `weights` — Offline model weights manifests
 
 Write an `ample-weights-fingerprint-v1` manifest (refuses to overwrite an existing `--out` file):
 
 ```bash
-python -I -B -m ample_replay.verify fingerprint /abs/path/to/model-weights --out /var/lib/ample/manifests/manifest.json
+python3 -I -B -m ample_replay.verify fingerprint /abs/path/to/model-weights --out /var/lib/ample/manifests/manifest.json
 ```
 
 Verify a weights receipt against a manifest (and optional model directory, host statement, or call record):
 
 ```bash
-python -I -B -m ample_replay.verify weights \
+python3 -I -B -m ample_replay.verify weights \
   --receipt /var/lib/ample/receipts/weights-receipt.txt \
   --manifest /var/lib/ample/manifests/manifest.json \
   --dir /abs/path/to/model-weights
@@ -141,7 +181,7 @@ Optionally pass `--host-keys FILE --statement FILE` and `--proof-inputs FILE [--
 
 ```bash
 AMPLE_RECEIPTS_DATABASE_URL="postgresql+psycopg://..." \
-python -I -B -m ample_replay.verify export \
+python3 -I -B -m ample_replay.verify export \
   --out ./bundle \
   --issuer receipts-prod \
   --keys ./ledger-keys.json
@@ -149,25 +189,8 @@ python -I -B -m ample_replay.verify export \
 
 Optional flags: `--anchor-dir /var/lib/ample-receipts/worm` and `--role receipts_reader`. Database URLs are read strictly from `AMPLE_RECEIPTS_DATABASE_URL` or `libpq` environment variables (never argv) and exported inside a single `REPEATABLE READ READ ONLY` transaction over `public.ledger_events`, `public.receipts`, and `public.ledger_signatures`.
 
-## All-in-one 3-step auditor helper (`ample_replay.verify.audit`)
+## Related references
 
-Runs `bundle` verification, `reveal-call`, and confirms the revealed receipt's standing inside the bundle in a single command:
-
-```bash
-python -I -B -m ample_replay.verify.audit \
-  --bundle ./bundle \
-  --keys ./for-auditor/ledger-keys.json \
-  --client-keys ./for-auditor/client-keys.json \
-  --held-acks ./for-auditor/held-acks.jsonl \
-  --tsa-cert ./tsa-root.der \
-  --bucket-listing ./bucket-listing \
-  --genesis-pin ./genesis-pin.json \
-  --reveal-receipt ./reveal/receipt.txt \
-  --reveal-part response_body \
-  --reveal-data-file ./reveal/response_body.bin \
-  --reveal-salt-file ./reveal/response_body.salt
-```
-
-<Note>
-  **`INTACT` vs. `ALL PASS`:** `ample_replay.verify bundle` never emits a bare pass — it prints `INTACT` (or `FINDINGS (N)`) alongside exact `C4`/`C3`/`C2`/`C1`/`NONE` receipt counts, level definitions, and `Tamper-evident, not tamper-proof.`. The multi-check `ample_replay.verify.audit` wrapper prints the complete `bundle` report, the `reveal-call` check, the revealed receipt's bundle standing, the aggregate level counts, and finally a summary `ALL PASS` (exit `0`) or `FAILED: <step>` (exit `1`) line so auditors see every individual check alongside the combined outcome.
-</Note>
+- [Findings and troubleshooting reference](/verification/findings-reference) — every bundle, chain, signature, anchor, verdict, and call-receipt finding token.
+- [Offline Auditor Guide & 2-Minute Kit](/verification/auditor-kit) — step-by-step auditor walkthrough and self-serve sample bundles.
+- [Glossary](/reference/glossary) — plain-English definitions of Ample terms.

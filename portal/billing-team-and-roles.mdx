@@ -17,9 +17,9 @@ Every commercial plan includes the full self-hosted proof stack — `C2` append-
 | **`C4` WORM anchoring & built-in Model Proof** | Included | Included | Included |
 | **Self-hosted Console & Prometheus metrics** | Included | Included | Included |
 | **Deployment kits (`Docker`, `macOS`, `Ubuntu`, `Helm`)** | Included | Included | Included |
-| **S3 history blob storage & native OIDC/SSO** | — | — | Included |
+| **S3 history blob storage & reverse-proxy SSO (`proxy_header`)** | Included | Included | Included |
 
-*(OEM and distribution partners on the `Partner` tier receive up to `25` tenants and `5` HA replicas with full `C4` WORM and Model Proof support.)*
+*(Ample Console supports `local` password auth and trusted reverse-proxy header SSO — `proxy_header`, such as Cloudflare Access, Authelia, or `oauth2-proxy` — plus S3 history blob storage across all tiers; neither feature is tier-gated. OEM and distribution partners on the `Partner` tier receive up to `25` tenants and `5` HA replicas with full `C4` WORM and Model Proof support.)*
 
 ## Billing modes and subscriptions
 
@@ -36,9 +36,9 @@ Ample supports three billing paths depending on how your organization contracted
 
 | Organization status | Offline service keeps running? | New license downloads | Pull tokens (`downloads.ample.isrm.ai`) |
 |---|---|---|---|
-| **Active** | Yes | Allowed | Active |
-| **Past Due** *(Stripe dunning retries)* | Yes | Allowed | **Kept active** during Stripe retry window |
-| **Inquiry** *(early dispute inquiry)* | Yes | Allowed | **Kept active** while inquiry is reviewed |
+| **Active** | Yes | Allowed | Active; minting new tokens allowed (up to 5 active) |
+| **Past Due** *(Stripe dunning retries)* | Yes | Allowed | **Existing tokens stay active** during Stripe retries; minting new tokens blocked until `Active` |
+| **Inquiry** *(early dispute inquiry)* | Yes | Allowed | **Existing tokens stay active** during review; minting new tokens blocked until `Active` |
 | **Unpaid / Disputed / Suspended / Canceled** | Existing mounted license runs until expiry + grace | Blocked | Automatically revoked |
 
 <Note>
@@ -51,11 +51,12 @@ Invite colleagues in **04 Billing & Team**. Every new member receives a **consen
 
 | Capability | `Owner` | `Admin` | `Billing` | `Viewer` |
 |---|---|---|---|---|
-| View overview, entitlements & download active license | Yes | Yes | Yes | Yes |
-| Create & revoke pull tokens (`02 Downloads & Tokens`) | Yes | Yes | View only | View only |
+| View overview & entitlements | Yes | Yes | Yes | Yes |
+| Download active `ample-license.json` | Yes | Yes | **No** | Yes |
+| Create & revoke pull tokens (`02 Downloads & Tokens`) | Yes | Yes | Hidden | View only |
 | Register reporting keys & upload usage reports (`03 Usage Reports`) | Yes | Yes | View only | View only |
 | Start Stripe Checkout & open Stripe Billing Portal (`04 Billing & Team`) | Yes* | No | Yes* | No |
-| Invite / remove `Viewer`, `Billing`, or `Admin` members | Yes* | `Viewer` / `Billing` only | No | No |
+| Invite / remove `Viewer`, `Billing`, or `Admin` members | Yes* | `Viewer` / `Admin` only | No | No |
 | Promote / demote / remove an `Owner` | Yes* | No | No | No |
 | Graduate OEM organization to direct billing | Yes* | No | No | No |
 
@@ -88,7 +89,7 @@ If your organization started as `OEM Bundled` via a partner claim code and you w
   <Accordion title="I downloaded ample-license.json — how do I update a running deployment?">
     - **macOS Apple Silicon (`launchd`):** Replace your mounted license file with `install -m 600 ~/Downloads/ample-license.json "$HOME/Library/Application Support/Ample/etc/license.json"` and restart services (`"$HOME/Library/Application Support/Ample/bin/ample-ctl" restart`).
     - **Docker Compose (`ample-docker-kit`):** Re-run `bash configure.sh --license /path/to/ample-license.json` (or update your mounted secret file) and run `AMPLE_LICENSE_FORCE_REFRESH=true docker compose up -d` so `ample-init` refreshes `/var/lib/ample/etc/license.json` before restarting the services.
-    - **Ubuntu VM (`receipts-kit`):** Overwrite `/etc/ample-receipts/license/ample-license.json` with `0440` permissions and run `sudo receipts-kit restart`.
+    - **Ubuntu VM (`receipts-kit`):** Stage the license at `/var/lib/ample-receipts/<tenant>/license.json` owned by `root:receipts` (`0440`) with `sudo install -o root -g receipts -m 440 ./ample-license.json /var/lib/ample-receipts/<tenant>/license.json` and run `sudo receipts-kit restart`.
     - **Kubernetes (Helm):** Update the Secret (`kubectl -n ample-receipts create secret generic ample-receipts-license --from-file=ample-license.json=./ample-license.json --dry-run=client -o yaml | kubectl apply -f -`) and restart the API and anchor deployments (`kubectl -n ample-receipts rollout restart deployment`).
   </Accordion>
 

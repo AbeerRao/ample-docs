@@ -8,7 +8,7 @@ Every Ample deployment runs **100% inside your own infrastructure** — keeping 
 Use the matrix below to choose the single deployment path that matches your operating system and operational model.
 
 <Warning>
-  **Pick ONE layout per host.** Do not mix the 1-line `install.sh` layout (`ample` CLI under `/opt/ample` or `~/Library/Application Support/Ample`) with the manual Ubuntu `receipts-kit` layout (`sudo receipts-kit` CLI under `/etc/ample-receipts`) on the same machine. They use different service units, directories, and license paths.
+  **Pick ONE layout per host.** Do not mix the 1-line `install.sh` layout (`ample` CLI under `~/.local/ample` or `/opt/ample` on Linux, or `~/Library/Application Support/Ample` on macOS) with the manual Ubuntu `receipts-kit` layout (`sudo receipts-kit` CLI under `/etc/ample-receipts` and `/var/lib/ample-receipts`) on the same machine. They use different service units, directories, and license paths.
 </Warning>
 
 ## Deployment path comparison
@@ -16,9 +16,9 @@ Use the matrix below to choose the single deployment path that matches your oper
 | Deployment path | OS / platform | Best for | CLI used | License file path | Upgrade command |
 |---|---|---|---|---|---|
 | **[macOS 1-Line (`install.sh`)](/deployment/macos)** | macOS 13+ Apple Silicon (`arm64`) | Local workstations, Metal GPU inference (MLX, llama.cpp, Ollama, Splash), fastest setup | `ample` / `ample-ctl` | `~/Library/Application Support/Ample/etc/license.json` (`0600`) | `ample update` |
-| **[Ubuntu 1-Line (`install.sh`)](/deployment/ubuntu-vm-kit)** | Ubuntu 24.04 LTS (`x86_64`) | Fastest single-host Linux VM setup with interactive engine and agent harness wiring | `ample` | `/opt/ample/etc/license.json` (`0600`) | `sudo ample update` |
+| **[Ubuntu 1-Line (`install.sh`)](/deployment/ubuntu-vm-kit)** | Ubuntu 24.04 LTS (`x86_64`) | Fastest single-host Linux VM setup with interactive engine and agent harness wiring | `ample` | `~/.local/ample/etc/license.json` (user install) or `/opt/ample/etc/license.json` (`sudo` install, `0600`) | `ample update` (or `sudo ample update` for `/opt/ample`) |
 | **[Docker Compose Kit](/deployment/docker-compose)** | Linux (`amd64` / `arm64`), macOS (Docker Desktop / OrbStack), Windows (WSL 2) | Portable rootless containers, GCE/AWS/Azure VMs, Intel Macs, other Linux distros, CI/CD | `ample` (`./ample`) / `docker compose` | `.env` (`AMPLE_LICENSE_B64`) or `docker-compose.secrets.yml` -> `/var/lib/ample/etc/license.json` (`0600`) | `ample update` (or `docker compose pull && docker compose up -d`) |
-| **[Ubuntu systemd kit (`receipts-kit`)](/deployment/ubuntu-vm-kit)** | Ubuntu 24.04 LTS (`x86_64`) | Hardened native VMs with declarative `customer.toml`, `nginx` TLS, CMS encrypted backups, and `systemd` | `sudo receipts-kit` | `/etc/ample-receipts/license/ample-license.json` (`0440`) | `sudo receipts-kit upgrade <unpacked-dir>` |
+| **[Ubuntu systemd kit (`receipts-kit`)](/deployment/ubuntu-vm-kit)** | Ubuntu 24.04 LTS (`x86_64`) | Hardened native VMs with declarative `customer.toml`, `nginx` TLS, CMS encrypted backups, and `systemd` | `sudo receipts-kit` | `/var/lib/ample-receipts/<tenant>/license.json` (`root:receipts`, `0440`, staged after `install`) | `sudo receipts-kit upgrade <unpacked-dir>` |
 | **[Kubernetes (Helm v3)](/deployment/kubernetes-helm)** | Kubernetes `>= 1.26` (EKS, GKE, AKS, on-prem) | Production multi-replica HA clusters, External Secrets Operator, CloudNativePG / Cloud SQL, GitOps | `helm` / `kubectl` | Kubernetes Secret (`ample-receipts-license`) mounted at `/etc/ample-receipts/license/ample-license.json` (`0440`) | `helm upgrade --install ... --wait-for-jobs` |
 
 <Note>
