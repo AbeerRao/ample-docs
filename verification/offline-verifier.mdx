@@ -11,32 +11,32 @@ description: "Complete CLI reference for ample-receipts-verifier: installation, 
 
 ## Install
 
-Install **`0.8.0`** directly from PyPI (Python `3.12+`, byte-identical to the signed release wheel):
+Install **`0.8.1`** directly from PyPI (Python `3.12+`, byte-identical to the signed release wheel):
 
 ```bash
-pip install ample-receipts-verifier==0.8.0
+pip install ample-receipts-verifier==0.8.1
 ```
 
-*(Need PostgreSQL read-only export? Install `pip install "ample-receipts-verifier[export]==0.8.0"`. On hosts where `ample-receipts-service` `0.8.0` is already installed, the exact same verifier is available as `ample verify ...` and `ample reveal ...`.)*
+*(Need PostgreSQL read-only export? Install `pip install "ample-receipts-verifier[export]==0.8.1"`. On hosts where `ample-receipts-service` `0.8.1` is already installed, the exact same verifier is available as `ample verify ...` and `ample reveal ...`.)*
 
 <Accordion title="Air-gapped / signed archive install (releases.ample.isrm.ai, SSHSIG)">
-  Download and verify the public signed **`verifier-v0.8.0`** release archive from [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (includes `ample_receipts_verifier-0.8.0-py3-none-any.whl` and the ready-to-run `auditor-kit/` sample bundles):
+  Download and verify the public signed **`verifier-v0.8.1`** release archive from [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (includes `ample_receipts_verifier-0.8.1-py3-none-any.whl` and the ready-to-run `auditor-kit/` sample bundles):
 
   ```bash
   curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
   curl -fsSLO https://releases.ample.isrm.ai/check-release.sh
-  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/ample-receipts-verifier-0.8.0.tar.gz
-  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS
-  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.0/SHA256SUMS.sig
+  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.1/ample-receipts-verifier-0.8.1.tar.gz
+  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.1/SHA256SUMS
+  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.1/SHA256SUMS.sig
   printf '%s  %s\n%s  %s\n' \
     '948e8ec764eaa263c94a6ef2a064842b734f666b0554f9a351eb56af348f6543' 'release-signing-key.pub' \
     '2035947b71b507f61b7355a0cfef6ab35d69a6d44548206431b8d3e2ccc68f0f' 'check-release.sh' \
     | shasum -a 256 -c -
   ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
-  tar -xzf ample-receipts-verifier-0.8.0.tar.gz
-  cmp -s SHA256SUMS ample-receipts-verifier-0.8.0/SHA256SUMS
-  sh check-release.sh ample-receipts-verifier-0.8.0 release-signing-key.pub SHA256SUMS.sig
-  pip install --no-index --no-deps ./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl
+  tar -xzf ample-receipts-verifier-0.8.1.tar.gz
+  cmp -s SHA256SUMS ample-receipts-verifier-0.8.1/SHA256SUMS
+  sh check-release.sh ample-receipts-verifier-0.8.1 release-signing-key.pub SHA256SUMS.sig
+  pip install --no-index --no-deps ./ample-receipts-verifier-0.8.1/ample_receipts_verifier-0.8.1-py3-none-any.whl
   ```
 
   See [Public release verification](/releases/public-verification) for pinned-key verification details.

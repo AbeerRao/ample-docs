@@ -3,7 +3,7 @@ title: "macOS Apple Silicon (arm64)"
 description: "Install and operate native Ample on Apple Silicon Macs (M1–M4) via 1-line install.sh, launchd services, ample/ample-ctl, or hybrid Docker/OrbStack."
 ---
 
-Ample ships a native **macOS Apple Silicon (`arm64`)** release bundle (`ample-receipts-service-0.8.0-macos-arm64.tar.gz`) with compiled Mach-O `arm64` wheels, hardened `launchd` services, `receipts-proxy`, built-in Model Proof hooks, and interactive `ample setup` — so you can run the full `C2`/`C3`/`C4`/`C5`-`C5-Lite` stack alongside native Apple Silicon Metal inference (**MLX**, **llama.cpp**, **Ollama**, and **Splash**).
+Ample ships a native **macOS Apple Silicon (`arm64`)** release bundle (`ample-receipts-service-0.8.1-macos-arm64.tar.gz`) with compiled Mach-O `arm64` wheels, hardened `launchd` services, `receipts-proxy`, built-in Model Proof hooks, and interactive `ample setup` — so you can run the full `C2`/`C3`/`C4`/`C5`-`C5-Lite` stack alongside native Apple Silicon Metal inference (**MLX**, **llama.cpp**, **Ollama**, and **Splash**).
 
 <Note>
   **Platform requirements:** Native installs require macOS 13 (Ventura) or newer on **Apple Silicon (`arm64`)**. On **Intel (`x86_64`) Macs**, use the [Docker Compose Kit](/deployment/docker-compose) instead.
@@ -29,7 +29,7 @@ curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token "ample_d
 ```
 
 `install.sh` performs the full verified bootstrap automatically:
-1. Pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the `service-v0.8.0` `macos-arm64` bundle, and verifies `ssh-keygen -Y verify` + `check-release.sh` fail-closed.
+1. Pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the `service-v0.8.1` `macos-arm64` bundle, and verifies `ssh-keygen -Y verify` + `check-release.sh` fail-closed.
 2. Ensures Python `3.12` and Homebrew `postgresql@16` are available, installs the native kit into `~/Library/Application Support/Ample`, installs `license.json` (`0600`), creates the `ample_receipts` database, generates keys (`model-proof-host.key`, `ledger.key`, client and salt keys), runs migrations, starts `launchd` agents, and launches interactive `ample setup`.
 
 ### What `ample setup` configures
@@ -104,17 +104,17 @@ Linux containers on macOS cannot access Apple Metal GPUs directly. If your team 
 <Accordion title="Manual SSHSIG verification, install-kit.sh flags, and bootstrap">
   Requires macOS 13+ Apple Silicon (`arm64`), Python 3.12 (`brew install python@3.12`), and PostgreSQL 16 (`brew install postgresql@16 && brew services start postgresql@16`).
 
-  Download `ample-receipts-service-0.8.0-macos-arm64.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens & private downloads](/portal/downloads-and-tokens)), then verify signatures **before** unpacking:
+  Download `ample-receipts-service-0.8.1-macos-arm64.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens & private downloads](/portal/downloads-and-tokens)), then verify signatures **before** unpacking:
 
   ```bash
   curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
   ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release \
     -s SHA256SUMS.sig < SHA256SUMS
-  tar -xzf ample-receipts-service-0.8.0-macos-arm64.tar.gz
-  cmp -s SHA256SUMS ample-receipts-service-0.8.0-macos-arm64/SHA256SUMS
-  sh ample-receipts-service-0.8.0-macos-arm64/check-release.sh \
-    ample-receipts-service-0.8.0-macos-arm64 ./release-signing-key.pub ./SHA256SUMS.sig
-  cd ample-receipts-service-0.8.0-macos-arm64
+  tar -xzf ample-receipts-service-0.8.1-macos-arm64.tar.gz
+  cmp -s SHA256SUMS ample-receipts-service-0.8.1-macos-arm64/SHA256SUMS
+  sh ample-receipts-service-0.8.1-macos-arm64/check-release.sh \
+    ample-receipts-service-0.8.1-macos-arm64 ./release-signing-key.pub ./SHA256SUMS.sig
+  cd ample-receipts-service-0.8.1-macos-arm64
   ```
 
   Install as user LaunchAgents (default) or system LaunchDaemons (`sudo ./macos-kit/install-kit.sh --service-user "$USER" --clear-quarantine`):
