@@ -75,9 +75,9 @@ OK: ample-receipts-verifier-0.8.0 is the release SHA256SUMS describes, signed by
 
 Install the verified `0.8.0` wheel offline with `pip install --no-index --no-deps ./ample-receipts-verifier-0.8.0/ample_receipts_verifier-0.8.0-py3-none-any.whl` (and run `./ample-receipts-verifier-0.8.0/auditor-kit/run-audit.sh /tmp/ample-audit-out` for the 2-minute sample audit).
 
-### TypeScript Edge Client (`edge-client-v0.1.0`, Apache-2.0)
+### TypeScript Edge Client (`edge-client-v0.1.0` & npm `ample-receipts-client@0.1.0`, Apache-2.0)
 
-The single-file TypeScript Edge SDK (`ample-receipts-edge-0.1.0.tar.gz`, containing `ample-receipts-edge.mjs`, `ample-receipts-edge.d.mts`, and `ample-ts-init.mjs`) is verified against the exact same pinned `release-signing-key.pub` and `check-release.sh`:
+`ample-receipts-client@0.1.0` is published on public npm (`npm install ample-receipts-client@0.1.0`, `shasum: 113be375b6d449c11f5cf3a3f013f5788089a30b`) and as a signed, air-gapped single-file archive (`ample-receipts-edge-0.1.0.tar.gz`, containing `ample-receipts-edge.mjs`, `ample-receipts-edge.d.mts`, and `ample-ts-init.mjs`) verified against the exact same pinned `release-signing-key.pub` and `check-release.sh`:
 
 ```bash
 curl -fsSLO https://releases.ample.isrm.ai/releases/edge-client-v0.1.0/ample-receipts-edge-0.1.0.tar.gz
@@ -156,6 +156,7 @@ cosign verify-blob --key ./cosign.pub --bundle ./oci-digests.json.bundle ./oci-d
 
 - **Public signed archives on `releases.ample.isrm.ai` (Apache-2.0):** `ample-receipts-verifier` (**`verifier-v0.8.0`**, including `ample_receipts_verifier-0.8.0-py3-none-any.whl` and `auditor-kit/`) and the single-file TypeScript Edge bundle (**`edge-client-v0.1.0`**, `ample-receipts-edge-0.1.0.tar.gz`). Both are publicly downloadable with no pull token and verified with `release-signing-key.pub` and `check-release.sh`.
 - **Public PyPI (`v0.8.0`, Apache-2.0):** `ample-receipts-verifier==0.8.0` and `ample-receipts-client==0.8.0` (matching the exact wheels bundled in `verifier-v0.8.0` on `releases.ample.isrm.ai` and `service-v0.8.0` on `downloads.ample.isrm.ai`).
+- **Public npm (`v0.1.0`, Apache-2.0):** `ample-receipts-client@0.1.0` (`npm install ample-receipts-client@0.1.0`, including `ample-receipts-client/edge` and the `ample-ts-init` CLI, matching the signed `edge-client-v0.1.0` archive on `releases.ample.isrm.ai`).
 - **Proprietary (`v0.8.0`, `LicenseRef-Ample-Proprietary`):** `ample-receipts-service` (Linux `x86_64` `ample-receipts-service-0.8.0.tar.gz` and native macOS Apple Silicon `ample-receipts-service-0.8.0-macos-arm64.tar.gz` — both bundling `ample_receipts_client-0.8.0-py3-none-any.whl` and `auditor-kit/`), `receipts-proxy`, Ample Console, built-in Model Proof launchers, and deployment kits. These are distributed via `https://downloads.ample.isrm.ai` under written agreement with ISRM Labs AB and verified offline against the exact same `release-signing-key.pub` and `check-release.sh` shown in Section 02.
 
 <Note>

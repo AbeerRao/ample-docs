@@ -3,18 +3,33 @@ title: "TypeScript & Edge Client SDK"
 description: "Zero-plaintext TypeScript client for Cloudflare Workers, Deno, Vercel Edge, Lovable, and Node.js with runtime attestation."
 ---
 
-`@isrm/ample-receipts-client` (`0.1.0`, Apache-2.0) is a zero-plaintext, tamper-evident TypeScript client built for serverless and edge runtimes (**Cloudflare Workers / `workerd`**, **Lovable `runner.server.ts`**, **Deno**, **Vercel Edge**, **Supabase Edge Functions**, and **Node.js 20+**).
+`ample-receipts-client` (`0.1.0`, Apache-2.0) is a zero-plaintext, tamper-evident TypeScript client built for serverless and edge runtimes (**Cloudflare Workers / `workerd`**, **Lovable `runner.server.ts`**, **Deno**, **Vercel Edge**, **Supabase Edge Functions**, and **Node.js 20+**).
 
 Its runtime uses **zero Node built-ins** and requires **zero `nodejs_compat` flags** — it relies solely on standard Web Crypto (`crypto.subtle`), `fetch`, `TextEncoder`, and `crypto.randomUUID()`, with `@noble/ed25519` inlined into the single-file edge bundle.
 
 ## Install & bundle delivery
 
-`@isrm/ample-receipts-client` (`0.1.0`, Apache-2.0) is distributed today as a **signed, self-serve release archive** (`edge-client-v0.1.0`) on [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (no pull token required; it is not yet published to the public npm registry).
-
-Always verify ISRM Labs' pinned release signing key (`release-signing-key.pub`), `check-release.sh`, and the detached `SHA256SUMS.sig` signature **before** unpacking `ample-receipts-edge-0.1.0.tar.gz` and copying `ample-receipts-edge.mjs` + `ample-receipts-edge.d.mts` into your application:
+`ample-receipts-client` (`0.1.0`, Apache-2.0) is published on **npm** (`npm install ample-receipts-client`) and as a **signed, self-serve release archive** (`edge-client-v0.1.0`) on [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (no pull token required):
 
 <Tabs>
-  <Tab title="Single-file edge bundle (Recommended — Workers, Lovable, Deno)">
+  <Tab title="npm (Recommended — Workers, Lovable, Deno, Node 20+)">
+    Install directly from the public npm registry:
+
+    ```bash
+    npm install ample-receipts-client@0.1.0
+    ```
+
+    Import the standard ESM entry point — or the self-contained single-file `ample-receipts-client/edge` entry point (with `@noble/ed25519` inlined and zero external imports):
+
+    ```ts
+    import { AmpleEdgeClient, InMemorySequenceStore } from "ample-receipts-client";
+    // Or zero-dependency single-file edge bundle:
+    // import { AmpleEdgeClient } from "ample-receipts-client/edge";
+    ```
+  </Tab>
+  <Tab title="Signed single-file archive (Air-gapped / zero-npm)">
+    Always verify ISRM Labs' pinned release signing key (`release-signing-key.pub`), `check-release.sh`, and the detached `SHA256SUMS.sig` signature **before** unpacking `ample-receipts-edge-0.1.0.tar.gz` and copying `ample-receipts-edge.mjs` + `ample-receipts-edge.d.mts` into your application.
+
     1. Download the pinned release signing key, verification script, archive, checksums, and detached OpenSSH signature:
 
     ```bash
@@ -52,19 +67,6 @@ Always verify ISRM Labs' pinned release signing key (`release-signing-key.pub`),
     import { AmpleEdgeClient } from "./vendor/ample-receipts-edge.mjs";
     ```
   </Tab>
-  <Tab title="Local npm tarball (Node 20+, monorepos, bundlers)">
-    Because `@isrm/ample-receipts-client` is not yet published on public npm, do not run `npm install @isrm/ample-receipts-client` against the public registry. If you built `isrm-ample-receipts-client-0.1.0.tgz` from `sdk/typescript` via `npm pack` (or received it in customer release assets), install the local tarball directly:
-
-    ```bash
-    npm install ./isrm-ample-receipts-client-0.1.0.tgz
-    ```
-
-    Import the standard ESM entry point (or the self-contained `@isrm/ample-receipts-client/edge` entry point):
-
-    ```ts
-    import { AmpleEdgeClient, InMemorySequenceStore } from "@isrm/ample-receipts-client";
-    ```
-  </Tab>
 </Tabs>
 
 <Accordion title="Building from source (if you have repository access)">
@@ -73,22 +75,24 @@ Always verify ISRM Labs' pinned release signing key (`release-signing-key.pub`),
   npm ci
   npm run build && npm run bundle:single && npm run pack:edge
   ```
-  This outputs `dist/ample-receipts-edge-0.1.0.tar.gz` and `dist/ample-receipts-edge-0.1.0.tar.gz.sha256`. Run `npm pack` in `sdk/typescript` to build `isrm-ample-receipts-client-0.1.0.tgz`.
+  This outputs `dist/ample-receipts-edge-0.1.0.tar.gz` and `dist/ample-receipts-edge-0.1.0.tar.gz.sha256`. Run `npm pack` in `sdk/typescript` to build `ample-receipts-client-0.1.0.tgz`.
 </Accordion>
 
-## One-time key generation & introduction (`ample-ts-init.mjs`)
+## One-time key generation & introduction (`ample-ts-init`)
 
 Generate an Ed25519 client signing key and 32-byte tenant `SaltKey` once from a trusted admin workstation with Node.js 20+, introduce the public key to your `ample-receipts-service`, and store the secrets in your edge runtime's secret manager.
 
-Run the standalone, zero-dependency `ample-ts-init.mjs` CLI packed right inside `ample-receipts-edge-0.1.0/` — no `npm install` or `npx` is required:
+Run `npx ample-ts-init` (included in the npm package) — or `node ./ample-receipts-edge-0.1.0/ample-ts-init.mjs` directly from the signed release archive with zero `npm install`:
 
 ```bash
-node ./ample-receipts-edge-0.1.0/ample-ts-init.mjs \
+npx ample-ts-init \
   --tenant acme-eu \
   --service-url https://receipts.example.com/receipts/t/acme-eu/ \
   --api-key-file ./api.token \
   --out ./ample-keys
 ```
+
+*(If using the air-gapped signed archive instead of npm, replace `npx ample-ts-init` with `node ./ample-receipts-edge-0.1.0/ample-ts-init.mjs`.)*
 
 What `ample-ts-init.mjs` does:
 - Generates a fresh Ed25519 client key pair and 32-byte tenant `SaltKey`.
@@ -224,7 +228,7 @@ Payload upload **never throws and never loses an `ACKED` receipt**. Inspect `res
 - **Contiguous per-instance chains (`SequenceStore`):** Pass `InMemorySequenceStore` (for long-lived processes/tests) or a custom `SequenceStore` backed by Durable Objects, KV, Redis, or PostgreSQL to maintain continuous per-instance sequence chains across invocations:
 
 ```ts
-import { AmpleEdgeClient, type SequenceStore, type SequenceState } from "@isrm/ample-receipts-client";
+import { AmpleEdgeClient, type SequenceStore, type SequenceState } from "ample-receipts-client";
 
 const durableSequenceStore: SequenceStore = {
   async next(tenant: string): Promise<SequenceState> {
@@ -270,7 +274,7 @@ const verdictResp = await ample.submitVerdict({
 
 ## Verification levels & explicit non-claims
 
-Statements emitted by `@isrm/ample-receipts-client` (`schema_version: "2"`, `capture_basis: "REPORTED_AFTER_THE_FACT"`, `hold: "OFF"`) achieve **`C1`** (client signature), **`C2`** (ledger chain), **`C3`** (RFC 3161 TSA), and **`C4`** (independent `COMPLIANCE` WORM bucket) in the offline verifier.
+Statements emitted by `ample-receipts-client` (`schema_version: "2"`, `capture_basis: "REPORTED_AFTER_THE_FACT"`, `hold: "OFF"`) achieve **`C1`** (client signature), **`C2`** (ledger chain), **`C3`** (RFC 3161 TSA), and **`C4`** (independent `COMPLIANCE` WORM bucket) in the offline verifier.
 
 **Explicit boundaries:**
 - **After-the-fact reporting:** Proves what your edge runtime committed and signed, not that the upstream provider sent those bytes or that no unrecorded calls occurred.
