@@ -33,31 +33,31 @@ Never trust keys bundled inside the zip alone — obtain the public keys and opt
 `ample-receipts-verifier` (Apache-2.0) requires Python `3.12+`, has **zero third-party runtime dependencies**, and makes zero network requests:
 
 ```bash
-pip install ample-receipts-verifier==0.8.2
+pip install ample-receipts-verifier==0.8.3
 ```
 
-*(On hosts where `ample-receipts-service` `0.8.2` is already installed, the same verifier is available as `ample verify ...`.)*
+*(On hosts where `ample-receipts-service` `0.8.3` is already installed, the same verifier is available as `ample verify ...`.)*
 
 <Accordion title="Air-gapped / cryptographically verified offline install (releases.ample.isrm.ai, SSHSIG)">
-  For air-gapped or strictly regulated auditor workstations, download the public signed **`verifier-v0.8.2`** archive (which also includes the pre-built `auditor-kit/` sample bundles) and verify ISRM Labs' pinned OpenSSH signing key and `SHA256SUMS.sig` **before** unpacking:
+  For air-gapped or strictly regulated auditor workstations, download the public signed **`verifier-v0.8.3`** archive (which also includes the pre-built `auditor-kit/` sample bundles) and verify ISRM Labs' pinned OpenSSH signing key and `SHA256SUMS.sig` **before** unpacking:
 
   ```bash
   curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
   curl -fsSLO https://releases.ample.isrm.ai/check-release.sh
-  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.2/ample-receipts-verifier-0.8.2.tar.gz
-  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.2/SHA256SUMS
-  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.2/SHA256SUMS.sig
+  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.3/ample-receipts-verifier-0.8.3.tar.gz
+  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.3/SHA256SUMS
+  curl -fsSLO https://releases.ample.isrm.ai/releases/verifier-v0.8.3/SHA256SUMS.sig
 
   printf '%s  %s\n%s  %s\n' \
     '948e8ec764eaa263c94a6ef2a064842b734f666b0554f9a351eb56af348f6543' 'release-signing-key.pub' \
     '2035947b71b507f61b7355a0cfef6ab35d69a6d44548206431b8d3e2ccc68f0f' 'check-release.sh' \
     | shasum -a 256 -c -
   ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release -s SHA256SUMS.sig < SHA256SUMS
-  tar -xzf ample-receipts-verifier-0.8.2.tar.gz
-  cmp -s SHA256SUMS ample-receipts-verifier-0.8.2/SHA256SUMS
-  sh check-release.sh ample-receipts-verifier-0.8.2 release-signing-key.pub SHA256SUMS.sig
+  tar -xzf ample-receipts-verifier-0.8.3.tar.gz
+  cmp -s SHA256SUMS ample-receipts-verifier-0.8.3/SHA256SUMS
+  sh check-release.sh ample-receipts-verifier-0.8.3 release-signing-key.pub SHA256SUMS.sig
 
-  pip install --no-index --no-deps ./ample-receipts-verifier-0.8.2/ample_receipts_verifier-0.8.2-py3-none-any.whl
+  pip install --no-index --no-deps ./ample-receipts-verifier-0.8.3/ample_receipts_verifier-0.8.3-py3-none-any.whl
   ```
 </Accordion>
 
@@ -144,12 +144,12 @@ python3 -I -B -m ample_replay.verify.audit \
 
 ## Try it now: 2-minute intact vs. 1-byte tampered sample kit
 
-Want to test the verifier immediately without waiting for a live organization bundle? The public signed **`verifier-v0.8.2`** archive on [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (no pull token required) includes `auditor-kit/` with synthetic `bundle-intact/`, `bundle-tampered/` (1-byte flip in `receipts.jsonl` `seq 3`), `agent-run-reveal/`, and `run-audit.sh`.
+Want to test the verifier immediately without waiting for a live organization bundle? The public signed **`verifier-v0.8.3`** archive on [`releases.ample.isrm.ai`](https://releases.ample.isrm.ai) (no pull token required) includes `auditor-kit/` with synthetic `bundle-intact/`, `bundle-tampered/` (1-byte flip in `receipts.jsonl` `seq 3`), `agent-run-reveal/`, and `run-audit.sh`.
 
-1. Download and verify `verifier-v0.8.2` using the air-gapped accordion above, then run:
+1. Download and verify `verifier-v0.8.3` using the air-gapped accordion above, then run:
 
 ```bash
-cd ample-receipts-verifier-0.8.2/auditor-kit
+cd ample-receipts-verifier-0.8.3/auditor-kit
 ./run-audit.sh /tmp/ample-audit-out
 ```
 

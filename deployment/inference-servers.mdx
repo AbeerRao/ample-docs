@@ -35,11 +35,11 @@ For how `SignedLoadRecord`, TOPLOC proofs, calibrated logprobs, `call_join` veri
 
 ## Common prerequisites (all self-hosted engines)
 
-Built-in Model Proof ships inside every `ample-receipts-service` `0.8.2` release bundle (`model-proof/ample_model_proof_hook-0.8.2-py3-none-any.whl`) — no separate plugin download is required.
+Built-in Model Proof ships inside every `ample-receipts-service` `0.8.3` release bundle (`model-proof/ample_model_proof_hook-0.8.3-py3-none-any.whl`) — no separate plugin download is required.
 
 1. **Install the service wheel and startup hook** inside your inference server's Python environment (already installed automatically on macOS/Ubuntu by `install.sh` and `install-kit.sh`):
    ```bash
-   pip install --no-deps ./ample_receipts_service-0.8.2-*.whl ./model-proof/ample_model_proof_hook-0.8.2-py3-none-any.whl
+   pip install --no-deps ./ample_receipts_service-0.8.3-*.whl ./model-proof/ample_model_proof_hook-0.8.3-py3-none-any.whl
    ```
 2. **Generate a dedicated host Ed25519 key** (`model-proof-host.key`, mode `0600`) and pinned host public key set (`model-proof-host-keys.json`, schema **`ample.weights-host-keys.v1`** — distinct from ledger keys' `ample.ledger-public-keys.v1`) if not already created by `ample-ctl init-keys` or `ample-init`:
    ```bash
@@ -247,7 +247,7 @@ ample-splash launch \
 Closed-weight cloud APIs do not expose model weights or hidden states, so receipts reach up to **`C4`** (plus agent tool-run verification) and intentionally omit `C5`.
 
 - **Proxy sidecar:** Point `receipts-proxy` at the provider base URL with `RECEIPTS_PROXY_MODEL_PROOF=false` (see [Proxy sidecar](/sdk/proxy-sidecar)).
-- **Python SDK:** Install `ample-receipts-client[httpx2]==0.8.2` from PyPI (or the byte-identical `ample_receipts_client-0.8.2-py3-none-any.whl` bundled in `service-v0.8.2`) for native Vertex/Gemini `GENERATE_CONTENT`, OpenAI, Anthropic, and `OPAQUE` capture (see [Python client SDK](/sdk/python-client)).
+- **Python SDK:** Install `ample-receipts-client[httpx2]==0.8.3` from PyPI (or the byte-identical `ample_receipts_client-0.8.3-py3-none-any.whl` bundled in `service-v0.8.3`) for native Vertex/Gemini `GENERATE_CONTENT`, OpenAI, Anthropic, and `OPAQUE` capture (see [Python client SDK](/sdk/python-client)).
 - **TypeScript / Edge SDK:** See [TypeScript & Edge Client SDK](/sdk/typescript-edge-client).
 
 ## Next steps

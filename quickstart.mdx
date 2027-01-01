@@ -29,11 +29,11 @@ Need a platform comparison, Cloud/Edge Workers setup, or Kubernetes guide instea
 
         <InstallCommand />
 
-        `install.sh` verifies ISRM Labs' pinned OpenSSH signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`) and `SHA256SUMS.sig` fail-closed before unpacking anything, ensures Python `3.12` and PostgreSQL `16`, installs `ample-receipts-service` (`0.8.2`), protects your license and pull token (`0600`), opens the append-only ledger, starts local services, and launches interactive **`ample setup`**.
+        `install.sh` verifies ISRM Labs' pinned OpenSSH signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`) and `SHA256SUMS.sig` fail-closed before unpacking anything, ensures Python `3.12` and PostgreSQL `16`, installs `ample-receipts-service` (`0.8.3`), protects your license and pull token (`0600`), opens the append-only ledger, starts local services, and launches interactive **`ample setup`**.
       </Tab>
 
       <Tab title="Docker Compose (Linux / macOS / CI)">
-        Requires Docker Engine + Docker Compose v2 and standard-library `python3`. Download `ample-docker-kit-0.8.2.tar.gz`, verify its detached OpenSSH signature **before** unpacking, log in to `registry.ample.isrm.ai`, and run `bash setup.sh`:
+        Requires Docker Engine + Docker Compose v2 and standard-library `python3`. Download `ample-docker-kit-0.8.3.tar.gz`, verify its detached OpenSSH signature **before** unpacking, log in to `registry.ample.isrm.ai`, and run `bash setup.sh`:
 
         ```bash
         export AMPLE_PULL_TOKEN="ample_dl_v1_REPLACE_WITH_TOKEN"
@@ -131,11 +131,11 @@ Need a platform comparison, Cloud/Edge Workers setup, or Kubernetes guide instea
 
     <CodeGroup>
     ```bash pip
-    pip install "ample-receipts-client[httpx2]==0.8.2" ample-receipts-verifier==0.8.2 openai
+    pip install "ample-receipts-client[httpx2]==0.8.3" ample-receipts-verifier==0.8.3 openai
     ```
 
     ```bash uv
-    uv pip install "ample-receipts-client[httpx2]==0.8.2" ample-receipts-verifier==0.8.2 openai
+    uv pip install "ample-receipts-client[httpx2]==0.8.3" ample-receipts-verifier==0.8.3 openai
     ```
     </CodeGroup>
 

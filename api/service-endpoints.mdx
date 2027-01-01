@@ -1,9 +1,9 @@
 ---
 title: "Service HTTP API"
-description: "Complete HTTP endpoint reference, Ample domains, pre-routing Bearer authentication precedence, scoped tenant API tokens, verified curl and JSON examples, refusal tokens, and environment variables for ample-receipts-service 0.8.2."
+description: "Complete HTTP endpoint reference, Ample domains, pre-routing Bearer authentication precedence, scoped tenant API tokens, verified curl and JSON examples, refusal tokens, and environment variables for ample-receipts-service 0.8.3."
 ---
 
-`ample-receipts-service` (`0.8.2`) listens on **`http://127.0.0.1:8480`** by default (or an optional Unix domain socket via `--uds` / `AMPLE_RECEIPTS_UDS`). It disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with canonical RFC 8785 JSON (`application/json`).
+`ample-receipts-service` (`0.8.3`) listens on **`http://127.0.0.1:8480`** by default (or an optional Unix domain socket via `--uds` / `AMPLE_RECEIPTS_UDS`). It disables OpenAPI/Swagger/ReDoc routes and serializes every JSON response with canonical RFC 8785 JSON (`application/json`).
 
 Application workloads normally integrate through [`receipts-proxy`](/sdk/proxy-sidecar) or the [Python SDK](/sdk/python-client) / [TypeScript Edge client](/sdk/typescript-edge-client) rather than hand-crafting base64url statements and Ed25519 signatures directly. For interactive audit browsing and searchable history, use [Ample Console (`ample-console`)](/deployment/console-and-history).
 
@@ -12,7 +12,7 @@ Application workloads normally integrate through [`receipts-proxy`](/sdk/proxy-s
 | Host | Role | Access notes |
 |---|---|---|
 | `portal.isrm.ai` | Ample Customer Portal | Manage offline licenses, pull tokens, billing, and team roles. |
-| `releases.ample.isrm.ai` | Public signed release mirror | Serves public verifier (`verifier-v0.8.2` with `auditor-kit/`) and TypeScript Edge (`edge-client-v0.1.0`) archives, `install.sh`, `check-release.sh`, and `release-signing-key.pub`. |
+| `releases.ample.isrm.ai` | Public signed release mirror | Serves public verifier (`verifier-v0.8.3` with `auditor-kit/`) and TypeScript Edge (`edge-client-v0.1.0`) archives, `install.sh`, `check-release.sh`, and `release-signing-key.pub`. |
 | `downloads.ample.isrm.ai` | Commercial release download API | **API-only** — requires a `Bearer` pull token (`ample_dl_v1_...`); returns `404` when opened in a browser. See [Downloads & pull tokens](/portal/downloads-and-tokens). |
 | `registry.ample.isrm.ai` | Commercial OCI container & Helm registry | Hosts digest-pinned commercial Docker images and Helm charts. |
 | `ample.isrm.ai/docs` | Technical documentation | Public reference for architecture, deployment, SDKs, and offline verification. |
@@ -62,7 +62,7 @@ Any listed scope authorizes the route (unscoped keys pass all routes):
 | `GET /v1/attestation/verdicts` | `attestation:read` or `verdicts:write` |
 | `POST /v1/attestation/verdicts` | `verdicts:write` |
 | `POST /v1/proxy/heartbeat` | `proxy:write` |
-| `GET /v1/proxy/status`, `GET`/`POST /v1/alerts/webhooks`, `DELETE /v1/alerts/webhooks/{id}`, `POST /v1/alerts/test` | `alerts:admin` |
+| `GET /v1/proxy/status`, `POST /v1/proxy/retire`, `GET`/`POST /v1/alerts/webhooks`, `DELETE /v1/alerts/webhooks/{id}`, `POST /v1/alerts/test` | `alerts:admin` |
 
 ### Minting scoped tokens (`python -m ample_receipts.keys api-key`)
 
@@ -123,7 +123,8 @@ python3 -I -m ample_receipts.keys api-key \
 | Method | Path | Body cap | Purpose & response |
 |---|---|---|---|
 | `POST` | `/v1/proxy/heartbeat` | `8,192` B | Accepts Ed25519-signed `ample.proxy_heartbeat.v1` liveness pings from `receipts-proxy`, upserts `proxy_heartbeats`, and appends a tamper-evident `PROXY_RECOVERED` ledger notice if recovering from `offline`. Rejects bad signatures (`401 INVALID_SIGNATURE`), unknown/rotated keys (`401 UNKNOWN_CLIENT_KEY`), or `> 300s` clock skew (`400 TIMESTAMP_SKEW`). |
-| `GET` | `/v1/proxy/status` | — | Returns per-proxy liveness summary (`proxies`, `any_offline`, `offline_count`, `online_count`, `total_count`, `checked_at`). |
+| `GET` | `/v1/proxy/status` | — | Returns per-proxy liveness summary (`proxies`, `retired_proxies`, `retired_count`, `any_offline`, `offline_count`, `online_count`, `total_count`, `checked_at`). |
+| `POST` | `/v1/proxy/retire` | `8,192` B | Retires an `offline` or `stopping` proxy instance (`{"proxy_id": "..."}`), clearing it from active offline alerts while leaving historical `PROXY_OFFLINE` ledger notices untouched. Returns `409 PROXY_STILL_ONLINE` if the proxy is currently online. |
 | `GET` / `POST` | `/v1/alerts/webhooks` | `16,384` B | Lists configured outbound alert webhooks (masked URLs from `db` and `env`) or registers a new HTTPS webhook (`generic\|slack\|teams\|pagerduty`, SSRF-validated; returns `201 {"webhook": {...}}`). |
 | `DELETE` | `/v1/alerts/webhooks/{id}` | — | Deletes a DB-stored alert webhook (`200 {"deleted": true, "id": "..."}` or `404`). |
 | `POST` | `/v1/alerts/test` | `16,384` B | Sends a synchronous test alert to a specific `webhook_id`, candidate `url`, or all enabled webhooks and returns per-target delivery results. |
@@ -484,7 +485,7 @@ Configuration is read strictly from environment variables (never CLI `argv`) so 
 | Variable | Required | Default / notes |
 |---|---|---|
 | `AMPLE_RECEIPTS_LICENSE_FILE` | Commercial: Yes | Absolute path to offline Ed25519-signed `ample-license.json` (`ample.license.v1`). |
-| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | No | `false` in source/dev runs; commercial release wheels and installers enforce offline licensing (`true`) by default and fail closed on missing, invalid, or expired licenses. *(ISRM Labs' production licensing public keys are embedded directly inside the `0.8.2` binary.)* |
+| `AMPLE_RECEIPTS_LICENSE_REQUIRED` | No | `false` in source/dev runs; commercial release wheels and installers enforce offline licensing (`true`) by default and fail closed on missing, invalid, or expired licenses. *(ISRM Labs' production licensing public keys are embedded directly inside the `0.8.3` binary.)* |
 
 ### Searchable History & TTL
 

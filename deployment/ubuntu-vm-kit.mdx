@@ -23,7 +23,7 @@ Sign in to [`portal.isrm.ai`](https://portal.isrm.ai), download `ample-license.j
 curl -fsSL https://releases.ample.isrm.ai/install.sh | sh -s -- --token "ample_dl_v1_REPLACE_WITH_TOKEN" --license ~/Downloads/ample-license.json
 ```
 
-`install.sh` pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the `service-v0.8.2` Linux tarball, verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, installs under `~/.local/ample` (or `/opt/ample` when run as root), places your license at `<prefix>/etc/license.json` (`0600`), initializes PostgreSQL 16 + the ledger (writing the pinned ledger public key set to `<prefix>/etc/keys/ledger-public.json`), and launches interactive `ample setup`.
+`install.sh` pins ISRM Labs' OpenSSH release signing key (`SHA256:ofrssrA+VVnRPfAgAkyA1k1unMqLQ8WwQ5Pxf8tBk+U`), downloads the `service-v0.8.3` Linux tarball, verifies `ssh-keygen -Y verify` and `check-release.sh` fail-closed, installs under `~/.local/ample` (or `/opt/ample` when run as root), places your license at `<prefix>/etc/license.json` (`0600`), initializes PostgreSQL 16 + the ledger (writing the pinned ledger public key set to `<prefix>/etc/keys/ledger-public.json`), and launches interactive `ample setup`.
 
 Interactive `ample setup` configures:
 - **Inference engine (`C5` / `C5-Lite` or hosted):** Auto-discovers running local inference servers (`vLLM`, `SGLang`, `Unsloth`, `llama.cpp`, `Ollama`) or hosted APIs.
@@ -49,20 +49,20 @@ Open inbound TCP ports **`443`** (HTTPS API/Console traffic) and **`80`** (only 
 
 ### 2. Download, verify, and unpack the release bundle
 
-Download `ample-receipts-service-0.8.2.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens & private downloads](/portal/downloads-and-tokens)), then verify the detached OpenSSH signature **before** unpacking:
+Download `ample-receipts-service-0.8.3.tar.gz`, `SHA256SUMS`, and `SHA256SUMS.sig` from `downloads.ample.isrm.ai` (see [Pull tokens & private downloads](/portal/downloads-and-tokens)), then verify the detached OpenSSH signature **before** unpacking:
 
 ```bash
 curl -fsSLO https://releases.ample.isrm.ai/release-signing-key.pub
 ssh-keygen -Y verify -f release-signing-key.pub -I ample-release -n ample-release \
   -s SHA256SUMS.sig < SHA256SUMS
-tar -xzf ample-receipts-service-0.8.2.tar.gz
-cmp -s SHA256SUMS ample-receipts-service-0.8.2/SHA256SUMS
-sh ample-receipts-service-0.8.2/check-release.sh \
-  ample-receipts-service-0.8.2 ./release-signing-key.pub ./SHA256SUMS.sig
-cd ample-receipts-service-0.8.2
+tar -xzf ample-receipts-service-0.8.3.tar.gz
+cmp -s SHA256SUMS ample-receipts-service-0.8.3/SHA256SUMS
+sh ample-receipts-service-0.8.3/check-release.sh \
+  ample-receipts-service-0.8.3 ./release-signing-key.pub ./SHA256SUMS.sig
+cd ample-receipts-service-0.8.3
 ```
 
-Run `./receipts-kit/receipts-kit` from inside the unpacked `ample-receipts-service-0.8.2/` directory so `install` verifies the wheel and pinned dependencies against `SHA256SUMS`. You will stage `ample-license.json` into `/var/lib/ample-receipts/<tenant>/license.json` (`root:receipts`, `0440`) immediately after `receipts-kit install` creates the `receipts` group and tenant directory in Step 4.
+Run `./receipts-kit/receipts-kit` from inside the unpacked `ample-receipts-service-0.8.3/` directory so `install` verifies the wheel and pinned dependencies against `SHA256SUMS`. You will stage `ample-license.json` into `/var/lib/ample-receipts/<tenant>/license.json` (`root:receipts`, `0440`) immediately after `receipts-kit install` creates the `receipts` group and tenant directory in Step 4.
 
 ### 3. Configure `customer.toml`
 

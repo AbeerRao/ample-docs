@@ -47,7 +47,7 @@ Every limit below holds at every level (`C1`–`C4`):
 - **Unsalted `tool_results` fingerprints:** Each entry in v2 `tool_results` carries an unsalted SHA-256 digest of the tool result value, so anyone shown a revealed `tool_results` part can test guesses against low-entropy values such as `"yes"`, `"no"`, or small integers. (The `tool_results` part itself is salted on the ledger, so the operator still sees nothing.)
 - **P2 tool-run records compare customer-signed records:** `agent-run` verifies that the tool result passed into step `N+1` matches the P2 record written when the tool ran, catching post-recording rewrites or swaps — not a customer fabricating the same result in both records.
 - **Server-side provider history:** History stored by a provider behind `previous_response_id` is in no committed part.
-- **Verifier compatibility:** Older verifier releases that predate the v2 tool-use schema reject `v2` receipts; use `ample-receipts-verifier` `0.5.1` or newer (current: `0.8.2`).
+- **Verifier compatibility:** Older verifier releases that predate the v2 tool-use schema reject `v2` receipts; use `ample-receipts-verifier` `0.5.1` or newer (current: `0.8.3`).
 
 ---
 
