@@ -1,9 +1,9 @@
 ---
 title: "Docker Compose Kit"
-description: "Run the self-hosted, rootless Ample stack on any Docker host with ample-docker-kit-0.8.3.tar.gz, interactive setup.sh, C3/C4 anchoring, and Model Proof overrides."
+description: "Run the self-hosted, rootless Ample stack on any Docker host with ample-docker-kit-0.8.4.tar.gz, interactive setup.sh, C3/C4 anchoring, and Model Proof overrides."
 ---
 
-The **Ample Docker Compose Kit** (`ample-docker-kit-0.8.3.tar.gz`) runs the complete self-hosted Ample stack with Docker Compose v2 on Linux (`amd64`/`arm64`), macOS (Docker Desktop or OrbStack), and Windows (WSL 2):
+The **Ample Docker Compose Kit** (`ample-docker-kit-0.8.4.tar.gz`) runs the complete self-hosted Ample stack with Docker Compose v2 on Linux (`amd64`/`arm64`), macOS (Docker Desktop or OrbStack), and Windows (WSL 2):
 
 - **`postgres`:** PostgreSQL 16 ledger database (internal network only, no host port).
 - **`ample-init`:** One-shot idempotent bootstrapper that generates keys, runs database migrations, creates the least-privilege runtime database role (`ample_service`), installs your license, seeds the initial Console admin, and writes the anchoring config.
@@ -69,7 +69,7 @@ Then choose either the interactive wizard or headless configuration:
 
 <Tabs>
   <Tab title="Interactive wizard (recommended)">
-    Run `bash setup.sh` inside `ample-docker-kit-0.8.3/`. It validates and base64-encodes `ample-license.json`, generates `$`-free database and Console passwords into `.env` (`0600`), lets you select your inference engine / Model Proof override and `C4` WORM bucket, links the `ample` CLI onto your `PATH`, and pulls/starts the stack:
+    Run `bash setup.sh` inside `ample-docker-kit-0.8.4/`. It validates and base64-encodes `ample-license.json`, generates `$`-free database and Console passwords into `.env` (`0600`), lets you select your inference engine / Model Proof override and `C4` WORM bucket, links the `ample` CLI onto your `PATH`, and pulls/starts the stack:
 
     ```bash
     bash setup.sh
@@ -216,8 +216,8 @@ Add overrides via `-f` (or set a colon-separated `COMPOSE_FILE` in `.env`, which
 | Override file | Purpose |
 |---|---|
 | `docker-compose.secrets.yml` | Mount passwords, license, and AWS credentials as `0400` Docker secret files instead of `.env` values. |
-| `docker-compose.gguf-c5.yml` | Containerized Full-`C5` TOPLOC `llama-server` (`ample-llama-toploc:0.8.3-cpu`, `linux/amd64`). |
-| `docker-compose.gguf-c5.nvidia.yml` | Adds NVIDIA CUDA image (`:0.8.3-cuda`) and GPU reservation on top of `docker-compose.gguf-c5.yml`. |
+| `docker-compose.gguf-c5.yml` | Containerized Full-`C5` TOPLOC `llama-server` (`ample-llama-toploc:0.8.4-cpu`, `linux/amd64`). |
+| `docker-compose.gguf-c5.nvidia.yml` | Adds NVIDIA CUDA image (`:0.8.4-cuda`) and GPU reservation on top of `docker-compose.gguf-c5.yml`. |
 | `docker-compose.byo-c5-lite.yml` | Operator-signed `C5-Lite` load records for any host engine (`llama.cpp`, Ollama, vLLM, SGLang, MLX, Splash) from a read-only weights mount. |
 | `docker-compose.ollama-c5-lite.yml` | Operator-signed `C5-Lite` load records for models loaded in a host Ollama daemon (`/api/ps`). |
 | `docker-compose.local-worm.yml` | Single-host MinIO Object Lock for local `C4` pipeline testing only (not independent `C4`). |
